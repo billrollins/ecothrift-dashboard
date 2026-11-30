@@ -5,7 +5,9 @@ import api from './client';
  * item or check-in. Server: `apps/inventory/services/row_disputes.py`, `apps/inventory/api_row_disputes.py`.
  */
 
-export type RowDisputeReason = 'did_not_come' | 'broken' | 'wrong_item' | 'missing_parts' | 'other';
+export type RowDisputeReason =
+  | 'did_not_come' | 'not_as_described' | 'minor_difference' | 'broken' | 'bad_unsellable' | 'bad_sellable'
+  | 'wrong_item' | 'missing_parts' | 'other';
 
 export interface RowDisputePhotoDTO {
   id: number;
@@ -15,13 +17,15 @@ export interface RowDisputePhotoDTO {
 
 export interface RowDisputeDTO {
   id: number;
-  /** Photos of the problem (Dash Update #101): every reason but did_not_come has at least one. */
+  /** Photos of the problem (Dash Update #101): every disputed reason but did_not_come has at least one. */
   photos: RowDisputePhotoDTO[];
   /** Set when the dispute is about one checked-in item (Dash Update #102). */
   item_id: number | null;
   item_sku: string;
   reason: RowDisputeReason;
   reason_label: string;
+  /** What B-Stock sees for it; empty = not disputed. */
+  bstock?: string;
   units: number;
   pct_lost: number;
   note: string;
@@ -44,7 +48,7 @@ export interface RowDisputesResponse {
     disputed: number;
   };
   disputes: RowDisputeDTO[];
-  reasons: Array<{ value: RowDisputeReason; label: string; partial: boolean; photos: boolean }>;
+  reasons: Array<{ value: RowDisputeReason; label: string; partial: boolean; photos: boolean; bstock?: string }>;
   default_pct_lost: number;
   photos_max: number;
 }

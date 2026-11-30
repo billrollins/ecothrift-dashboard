@@ -20,7 +20,7 @@ class BusinessDaysTests(TruckSummaryBase):
 
 
 class CloseTruckBase(TruckSummaryBase):
-    """Manifest $1,000 (10 x $50, 5 x $100); price $200 + fees $20; shipping $300 is never in a claim."""
+    """Manifest $1,000 (10 x $50, 5 x $100); price $200; fees $20 and shipping $300 are never in a dispute."""
 
     def _close(self):
         self.order.refresh_from_db()
@@ -47,23 +47,23 @@ class ClaimTests(CloseTruckBase):
         p = self._close()
         n = p['numbers']
         self.assertEqual(n['parts']['not_received'], {'units': 2, 'retail': '100.00'})
-        self.assertEqual(n['parts']['broken'], {'units': 1, 'retail': '100.00'})
+        self.assertEqual(n['parts']['broken'], {'units': 1, 'retail': '85.00'})
         self.assertEqual(n['parts']['damaged'], {'units': 1, 'retail': '50.00'})
-        # By hand: ($250 - 5% of $1,000) / $1,000 x ($200 + $20) = 0.20 x $220.
-        self.assertEqual((n['retail'], n['worth']), ('250.00', '44.00'))
+        # By hand: $200 x (23.5% - 5%).
+        self.assertEqual((n['retail'], n['worth']), ('235.00', '37.00'))
         self.assertEqual(p['state'], 'to_file')
         # The list to copy carries every line, its reason, and the same total.
         self.assertEqual(
             [(line['row_number'], line['reason'], line['units'], line['total_retail']) for line in p['lines']],
-            [(1, 'Not received', 2, '100.00'), (2, 'Broken', 1, '100.00'), (2, 'Damaged', 0.5, '50.00')],
+            [(1, 'Did not receive', 2, '100.00'), (2, 'Damaged', 1, '100.00'), (2, 'Damaged', 1, '100.00')],
         )
-        self.assertEqual(sum(Decimal(line['total_retail']) for line in p['lines']), Decimal(n['retail']))
-        self.assertIn('Total: 3.5 units, $250.00 manifest retail', p['copy_text'])
-        self.assertIn('Not received', p['copy_text'])
+        self.assertEqual(sum(Decimal(line['disputed_value']) for line in p['lines']), Decimal(n['retail']))
+        self.assertIn('Total: 4 units, $235.00 disputed retail', p['copy_text'])
+        self.assertIn('Did not receive', p['copy_text'])
         # Ready to paste: no empty UPC or pallet column, the truck's share, and the amount to ask.
         self.assertIn('Reason' + chr(10), p['copy_text'])    # the header row ends at Reason: no empty UPC or pallet column
         self.assertIn("of the truck's $1,000.00 manifest retail.", p['copy_text'])
-        self.assertTrue(p['copy_text'].endswith('Amount asked: $44.00'))
+        self.assertTrue(p['copy_text'].endswith('Dispute value: $200.00 x (23.5% - 5%) = $37.00'))
         # The header shows the same claim once the work is done; until then the window says what is open.
         self.assertEqual(set(p['working']), {'pending_items', 'pallets_open', 'pallets_total'})
         self.assertIn('so_far_worth', p)
@@ -74,13 +74,13 @@ class ClaimTests(CloseTruckBase):
         close = self._close()['numbers']
         # While processing, the header only counts what was marked, so it shows less than the truck would claim.
         self.assertEqual(truck_summary(self.order)['disputes']['worth'], '0.00')
-        self.assertEqual(close['worth'], '55.00')    # ($300 - $50) / $1,000 x $220
+        self.assertEqual(close['worth'], '50.00')    # $200 x (30% - 5%)
         # Once the truck is done (here: finalized), the header shows the same number, from the same function.
         self.assertEqual(self._post('finalize').status_code, 200)
         self.order.refresh_from_db()
         header = truck_summary(self.order)['disputes']
         self.assertEqual(header, self._close()['numbers'])
-        self.assertEqual(header['worth'], '55.00')
+        self.assertEqual(header['worth'], '50.00')
 
     def test_added_items_are_listed_apart(self):
         self._check_in(0, 10)
@@ -119,7 +119,7 @@ class FiledAndPaidTests(CloseTruckBase):
     def setUp(self):
         super().setUp()
         self._check_in(0, 8)
-        self._check_in(1, 3)    # the claim is $55.00
+        self._check_in(1, 3)    # the claim is $50.00
 
     def test_filed_keeps_the_day_the_amount_and_freezes_the_lines(self):
         day = (timezone.localdate() - timedelta(days=1)).isoformat()
@@ -127,7 +127,7 @@ class FiledAndPaidTests(CloseTruckBase):
         self.assertEqual(r.status_code, 200, r.data)
         c = r.data['claim']
         # No amount typed: the claim by the header's rule is what we asked for.
-        self.assertEqual((c['filed'], c['filed_on'], c['amount_asked'], c['bstock_dispute_id']), (True, day, '55.00', 'DSP-9'))
+        self.assertEqual((c['filed'], c['filed_on'], c['amount_asked'], c['bstock_dispute_id']), (True, day, '50.00', 'DSP-9'))
         self.assertEqual(r.data['state'], 'filed')
         self.assertTrue(r.data['public_url'].endswith('/'))
         self.assertEqual(BStockDispute.objects.filter(purchase_order=self.order).count(), 1)
@@ -148,10 +148,10 @@ class FiledAndPaidTests(CloseTruckBase):
     def test_money_back_in_full_in_part_and_denied(self):
         self._post('filed', {})
         day = timezone.localdate().isoformat()
-        r = self._post('money-back', {'amount_back': '55.00', 'back_on': day})
+        r = self._post('money-back', {'amount_back': '50.00', 'back_on': day})
         self.assertEqual(r.status_code, 200, r.data)
         self.assertEqual((r.data['state'], r.data['claim']['amount_back'], r.data['claim']['back_on'], r.data['claim']['status']),
-                         ('answered', '55.00', day, 'refunded'))
+                         ('answered', '50.00', day, 'refunded'))
         self.assertEqual(self._post('money-back', {'amount_back': '20'}).data['claim']['status'], 'partial')
         self.assertEqual(self._post('money-back', {'amount_back': '0'}).data['claim']['status'], 'denied')
         # Cleared: waiting for an answer again.
@@ -212,17 +212,17 @@ class CountDownTests(CloseTruckBase):
         PurchaseOrder.objects.filter(pk=self.order.pk).update(delivered_date=timezone.localdate())
         self._check_in(0, 8)
         self._check_in(1, 3)
-        # Two units of line 2 were marked not received: $200, worth ($200 - $50) / $1,000 x $220 = $33 so far.
+        # Two units of line 2 were marked not received: $200, worth $200 x (20% - 5%) = $30 so far.
         left = Item.objects.filter(manifest_row=self.rows[1][0]).order_by('pk')[:2]
         Item.objects.filter(pk__in=[i.pk for i in left]).update(status='lost', dispute_type='undelivered')
 
     def test_an_unfiled_claim_counts_down(self):
         self.order.refresh_from_db()
         claim = truck_summary(self.order)['claim']
-        self.assertEqual((claim['filed'], claim['not_filed']), (False, '33.00'))
+        self.assertEqual((claim['filed'], claim['not_filed']), (False, '30.00'))
         rows = [r for r in unfiled_claims() if r['order_id'] == self.order.pk]
         self.assertEqual(len(rows), 1)
-        self.assertEqual((rows[0]['worth'], rows[0]['order_number']), ('33.00', 'PO-PLAN'))
+        self.assertEqual((rows[0]['worth'], rows[0]['order_number']), ('30.00', 'PO-PLAN'))
         self.assertIsNotNone(rows[0]['days_left'])
         self.assertFalse(rows[0]['missed'])
         r = self.client.get('/api/inventory/orders/unfiled-claims/')
@@ -232,7 +232,7 @@ class CountDownTests(CloseTruckBase):
         from apps.core.services import owner_page
         item = next(i for i in owner_page.needs_you()['items'] if i['key'] == 'truck_claims')
         self.assertEqual(item['count'], 1)
-        self.assertIn('PO-PLAN $33.00', item['detail'])
+        self.assertIn('PO-PLAN $30.00', item['detail'])
 
     def test_a_dispute_past_its_day_is_missed_not_counted_down(self):
         PurchaseOrder.objects.filter(pk=self.order.pk).update(delivered_date=timezone.localdate() - timedelta(days=14))
@@ -245,7 +245,7 @@ class CountDownTests(CloseTruckBase):
         items = {i['key']: i for i in owner_page.needs_you()['items']}
         self.assertNotIn('truck_claims', items)
         self.assertEqual(items['truck_claims_missed']['label'], 'Dispute day passed')
-        self.assertIn('PO-PLAN $33.00 not filed', items['truck_claims_missed']['detail'])
+        self.assertIn('PO-PLAN $30.00 not filed', items['truck_claims_missed']['detail'])
 
         # Closing it without filing is the normal step, and the window says so.
         self.order.refresh_from_db()

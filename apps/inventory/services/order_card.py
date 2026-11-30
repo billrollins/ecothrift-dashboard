@@ -16,6 +16,7 @@ from decimal import Decimal
 from django.db.models import Count, Q, Sum
 
 from apps.inventory.models import BStockDispute, Dispute, Item, ManifestRow, PurchaseOrder
+from apps.inventory.services.bstock_disputes import expected_back
 
 
 def _money(v) -> str | None:
@@ -121,7 +122,7 @@ def order_card(order_id: int) -> dict | None:
             'pallets': po.pallet_count,
         },
         'claim': {'status': claim.status, 'status_label': claim.get_status_display(),
-                  'refund_expected': _money(claim.refund_expected), 'refund_received': _money(claim.refund_received)}
+                  'refund_expected': _money(expected_back(claim)), 'refund_received': _money(claim.refund_received)}
         if claim else None,
         'disputed_claim': _disputed_claim(po) if stats['disputed'] else None,
         'truck_plan': _truck_plan(po),

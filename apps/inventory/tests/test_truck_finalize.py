@@ -9,7 +9,7 @@ from rest_framework.test import APIClient
 
 from apps.core.models import AppSetting
 from apps.inventory.models import ManifestRow, ProcessingRow, PurchaseOrder, Vendor
-from apps.inventory.services.truck_finalize import expected_refund, truck_report
+from apps.inventory.services.truck_finalize import truck_report
 
 
 class TruckFinalizeBase(TestCase):
@@ -56,31 +56,6 @@ class TruckFinalizeBase(TestCase):
         return f'/api/inventory/orders/{self.order.id}/truck-finalize/{tail}'
 
 
-class RefundMathTests(TestCase):
-    def test_first_five_percent_is_not_refunded(self):
-        r = expected_refund(
-            sale_price=Decimal('1000'), manifest_retail=Decimal('10000'), claimed_retail=Decimal('1500'),
-            rate=Decimal('0.95'), deductible=Decimal('0.05'),
-        )
-        # 1500 claimed - 500 kept = 1000 of 10000 = 10% of the sale price, x 95%.
-        self.assertEqual(r['amount'], '95.00')
-        self.assertEqual(r['not_refunded_retail'], '500.00')
-
-    def test_claim_under_deductible_gets_nothing(self):
-        r = expected_refund(
-            sale_price=Decimal('1000'), manifest_retail=Decimal('10000'), claimed_retail=Decimal('300'),
-            rate=Decimal('0.95'), deductible=Decimal('0.05'),
-        )
-        self.assertEqual(r['amount'], '0.00')
-
-    def test_unknown_sale_price(self):
-        r = expected_refund(
-            sale_price=None, manifest_retail=Decimal('100'), claimed_retail=Decimal('50'),
-            rate=Decimal('0.95'), deductible=Decimal('0.05'),
-        )
-        self.assertIsNone(r['amount'])
-
-
 class TruckReportTests(TruckFinalizeBase):
     def test_missing_broken_added_and_refund(self):
         self._check_in(0, 8)            # line 1: 2 missing ($100)
@@ -95,8 +70,8 @@ class TruckReportTests(TruckFinalizeBase):
         self.assertEqual(t['retail']['missing'], '100.00')
         self.assertEqual(t['units']['broken'], 1)
         self.assertEqual(t['retail']['broken'], '100.00')
-        # Claimed $200 - $50 kept (5% of $1,000) = $150 of $1,000 = 15% of $200 hammer x 95%.
-        self.assertEqual(rep['refund']['amount'], '28.50')
+        # $100 not received + $100 damaged at 85% = 18.5% of $1,000: $200 x (18.5% - 5%).
+        self.assertEqual(rep['refund']['amount'], '27.00')
         self.assertEqual(rep['refund']['sale_price'], '200.00')
         self.assertEqual([line['row_number'] for line in rep['lines']], [1, 2])
 
@@ -126,7 +101,8 @@ class TruckReportTests(TruckFinalizeBase):
 
         from apps.inventory.services.bstock_disputes import ISSUE_DISPUTED, affected_lines
         line, = affected_lines(self.order)
-        self.assertEqual((line['issue'], line['units'], line['total_retail']), (ISSUE_DISPUTED, 0.8, '80.00'))
+        self.assertEqual((line['issue'], line['units'], line['total_retail']), (ISSUE_DISPUTED, 2, '200.00'))
+        self.assertEqual((line['disputed_pct'], line['disputed_value']), (40.0, '80.00'))
 
         from apps.inventory.services.order_card import order_card
         self.assertEqual(order_card(self.order.pk)['disputed_claim'], {'items': 2, 'retail': '80.00'})
@@ -181,13 +157,12 @@ class TruckReportTests(TruckFinalizeBase):
         self.assertEqual(rep['totals']['added_units'], 2)
 
     def test_refund_settings_are_editable(self):
-        AppSetting.objects.update_or_create(key='truck_refund_rate', defaults={'value': 0.9})
         AppSetting.objects.update_or_create(key='truck_refund_deductible', defaults={'value': 0})
         self._check_in(0, 8)
         self._check_in(1, 5)
         rep = truck_report(self.order)
-        # $100 missing of $1,000 = 10% of $200 x 90%.
-        self.assertEqual(rep['refund']['amount'], '18.00')
+        # $100 missing of $1,000 = 10% of $200, nothing kept back.
+        self.assertEqual(rep['refund']['amount'], '20.00')
 
 
 class FinalizeTests(TruckFinalizeBase):

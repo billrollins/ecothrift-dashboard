@@ -288,25 +288,20 @@ describe('TimeClockTab', () => {
     expect(await screen.findByText('Days off are unpaid.')).toBeInTheDocument();
   });
 
-  it('Store schedule is a link to its own page, not drawn inside the tab (#239)', async () => {
+  it.each([false, true])('Store schedule is the one link to the Schedule page (manager: %s, #239)', async (manager) => {
+    state.manager = manager;
     const user = userEvent.setup();
     renderTab();
-    expect(screen.queryByTestId('build-schedule')).not.toBeInTheDocument();
-    const link = screen.getByTestId('open-store-schedule');
-    expect(link).toHaveAttribute('href', '/schedule');
-    await user.click(link);
-    expect(screen.getByTestId('where')).toHaveTextContent(/^\/schedule$/);
-  });
-
-  it('managers also get Build', () => {
-    state.manager = true;
-    renderTab();
-    expect(screen.getByTestId('build-schedule')).toBeInTheDocument();
+    const links = within(screen.getByTestId('my-schedule')).getAllByRole('link');
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute('href', '/people/schedule');
+    await user.click(links[0]);
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/people\/schedule$/);
   });
 
   it('an old store schedule link goes to the page and draws none of the tab (#239)', () => {
     renderTab('/dashboard?tab=myday&view=everyone');
-    expect(screen.getByTestId('where')).toHaveTextContent(/^\/schedule$/);
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/people\/schedule$/);
     expect(screen.queryByTestId('time-clock-mine')).not.toBeInTheDocument();
   });
 

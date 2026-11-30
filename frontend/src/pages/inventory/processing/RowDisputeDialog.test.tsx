@@ -68,9 +68,14 @@ describe('row dispute rules', () => {
   it('every reason but "did not come" needs a photo', () => {
     for (const reason of ['broken', 'wrong_item', 'missing_parts', 'other'] as const) {
       expect(rowDisputeProblems(form({ reason }), 5)).toEqual([
-        'Add a photo of the problem. Every reason but "did not come" needs at least one.',
+        'Add a photo of the problem. A disputed item needs at least one.',
       ]);
       expect(rowDisputeProblems(form({ reason, photos: [photo()] }), 5)).toEqual([]);
+    }
+    // Marked for us, not disputed: no photo.
+    for (const reason of ['minor_difference', 'bad_sellable'] as const) {
+      expect(rowDisputeProblems({ ...form({ reason }), itemId: 4 }, 5)).toEqual([]);
+      expect(disputeRetail({ ...form({ reason }), itemId: 4 }, '80.00')).toBeNull();
     }
     // Photos picked and then switched back to "did not come" are not sent.
     expect(rowDisputePhotos(form({ reason: 'did_not_come', photos: [photo()] }))).toEqual([]);
@@ -119,7 +124,7 @@ describe('Dispute row window', () => {
     await userEvent.clear(units);
     await userEvent.type(units, '1');
     await userEvent.click(screen.getByRole('button', { name: 'Dispute 1 unit' }));
-    expect(screen.getByText('Add a photo of the problem. Every reason but "did not come" needs at least one.')).toBeInTheDocument();
+    expect(screen.getByText('Add a photo of the problem. A disputed item needs at least one.')).toBeInTheDocument();
     expect(api.createRowDispute).not.toHaveBeenCalled();
 
     const file = photo();

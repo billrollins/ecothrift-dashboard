@@ -2296,6 +2296,7 @@ _PURCHASE_ORDER_SLIM_DETAIL_ACTIONS = frozenset(
         'truck_finalize_step',
         'bstock_disputes',
         'bstock_dispute_update',
+        'bstock_dispute_line',
         'truck_summary',
         'truck_plan',
         'truck_plan_target',
@@ -2872,9 +2873,9 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
         data = [svc.dispute_out(d, request.build_absolute_uri(f'/dispute/{d.token}/')) for d in rows]
         return Response({'disputes': data}, status=status.HTTP_201_CREATED if request.method == 'POST' else 200)
 
-    @action(detail=True, methods=['patch'], url_path=r'bstock-disputes/(?P<dispute_id>\d+)')
+    @action(detail=True, methods=['get', 'patch'], url_path=r'bstock-disputes/(?P<dispute_id>\d+)')
     def bstock_dispute_update(self, request, pk=None, dispute_id=None):
-        """Status (filing freezes the lines), B-Stock's dispute id, the note we send, refund received."""
+        """GET: the whole dispute page. PATCH: status (filing freezes the lines), B-Stock's dispute id, the note, refund received."""
         from apps.inventory.models import BStockDispute
         from apps.inventory.services import bstock_disputes as svc
 
@@ -2882,8 +2883,29 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
         dispute = BStockDispute.objects.filter(purchase_order=order, pk=int(dispute_id)).first()
         if dispute is None:
             return Response({'detail': 'Dispute not found.'}, status=status.HTTP_404_NOT_FOUND)
+        if request.method == 'GET':
+            return Response(svc.dispute_detail(dispute, request.build_absolute_uri(f'/dispute/{dispute.token}/')))
         try:
             svc.update_dispute(dispute, request.data)
+        except ValueError as e:
+            return Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(svc.dispute_out(dispute, request.build_absolute_uri(f'/dispute/{dispute.token}/')))
+
+    @action(detail=True, methods=['post'], url_path=r'bstock-disputes/(?P<dispute_id>\d+)/lines')
+    def bstock_dispute_line(self, request, pk=None, dispute_id=None):
+        """Take one line off a draft dispute, or put it back. Nothing in Processing changes."""
+        from apps.inventory.models import BStockDispute
+        from apps.inventory.services import bstock_disputes as svc
+
+        order = self.get_object()
+        dispute = BStockDispute.objects.filter(purchase_order=order, pk=int(dispute_id)).first()
+        if dispute is None:
+            return Response({'detail': 'Dispute not found.'}, status=status.HTTP_404_NOT_FOUND)
+        removed = request.data.get('removed')
+        if not isinstance(removed, bool):
+            return Response({'detail': 'removed must be true or false.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            svc.set_line_removed(dispute, request.data.get('manifest_row_id'), str(request.data.get('issue') or ''), removed)
         except ValueError as e:
             return Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(svc.dispute_out(dispute, request.build_absolute_uri(f'/dispute/{dispute.token}/')))

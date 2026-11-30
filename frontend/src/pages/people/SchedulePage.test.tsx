@@ -1,11 +1,12 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SnackbarProvider } from 'notistack';
+import { addDays, format, parseISO } from 'date-fns';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScheduleRequest, ScheduleWeek } from '../../api/schedule.api';
 import { groupByWeek } from '../../components/hr/MyWeek';
-import SchedulePage, { STORE_MIN_W, weekLabel } from './SchedulePage';
+import SchedulePage, { STORE_MIN_W, storeFit, weekLabel } from './SchedulePage';
 
 const api = vi.hoisted(() => ({
   getScheduleWeek: vi.fn(),
@@ -62,13 +63,40 @@ function setWide(wide: boolean) {
   })) as unknown as typeof window.matchMedia;
 }
 
-/** The Schedule builder by default (#140: the only place the week changes); `build: false` is the Store schedule (#239). */
-function renderPage({ build = true }: { build?: boolean } = {}) {
+/** An empty week at `start`. */
+function emptyWeek(start: string, from: ScheduleWeek): ScheduleWeek {
+  const days = [0, 1, 2, 3, 4, 5, 6].map((n) => format(addDays(parseISO(start), n), 'yyyy-MM-dd'));
+  return {
+    ...from, start, end: days[6], days, shifts: [], actual: [], call_ins: [], requests: [], now: {},
+    store_hours: days.map((date, i) => ({ date, open: i < 6, start: '09:00', end: '18:00' })),
+    people: from.people.map((p) => ({ ...p, hours: 0, actual_hours: null })),
+  };
+}
+
+/** The API: each week given at its own start, every other week empty. */
+function serve(...weeks: ScheduleWeek[]) {
+  api.getScheduleWeek.mockImplementation((start: string) => Promise.resolve({
+    data: weeks.find((w) => w.start === start) ?? emptyWeek(start, weeks[0]),
+  }));
+}
+
+/** What staff get: no call-ins, no counts, and can_edit false. */
+const staffWeek = (over: Partial<ScheduleWeek> = {}): ScheduleWeek => ({
+  ...WEEK, people: WEEK.people.map(({ call_ins: _c, ...p }) => p), call_ins: [], can_edit: false, ...over,
+});
+
+function setToday(when: Date) {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(when);
+}
+
+/** One page for everyone (#239): WEEK is a manager's (can_edit), staffWeek() everyone else's. */
+function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <SnackbarProvider>
-        <SchedulePage build={build} />
+        <SchedulePage />
       </SnackbarProvider>
     </QueryClientProvider>,
   );
@@ -78,12 +106,15 @@ describe('SchedulePage', () => {
   beforeEach(() => {
     localStorage.clear();
     Object.values(api).forEach((fn) => fn.mockReset());
-    api.getScheduleWeek.mockResolvedValue({ data: WEEK });
+    serve(WEEK);
+    // Sunday evening of WEEK: the whole week is due.
+    setToday(new Date(2026, 9, 25, 20, 0));
     api.createScheduledShift.mockResolvedValue({ data: {} });
     api.copyScheduleWeek.mockResolvedValue({ data: { made: 4 } });
     api.getScheduleRequests.mockResolvedValue({ data: [] });
     setWide(true);
   });
+  afterEach(() => vi.useRealTimers());
 
   it('groups by department, Retail first, and every department draws green bars', async () => {
     renderPage();
@@ -165,6 +196,9 @@ describe('SchedulePage', () => {
     fireEvent.pointerDown(handle, { clientX: 100 });
     window.dispatchEvent(new MouseEvent('pointermove', { clientX: 140 })); // +26.7 min → snaps to +30
     window.dispatchEvent(new MouseEvent('pointerup', { clientX: 140 }));
+    // The click that ends the drag, landing on the bar, is not a tap: the day stays shut.
+    fireEvent.click(screen.getByTestId('bar-11'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     // The change waits, orange, until Save (Bill 11-05): nothing is sent yet.
     const bar = await screen.findByTestId('save-bar');
     expect(bar).toHaveTextContent('1 change not saved');
@@ -215,13 +249,8 @@ describe('SchedulePage', () => {
     const user = userEvent.setup();
     renderPage();
     await screen.findByTestId('schedule-row-5');
-    const start = api.getScheduleWeek.mock.calls[0][0] as string;
     await user.click(screen.getByRole('button', { name: 'Copy last week' }));
-    await waitFor(() => expect(api.copyScheduleWeek).toHaveBeenCalled());
-    const [from, to] = api.copyScheduleWeek.mock.calls[0];
-    expect(to).toBe(start);
-    // UTC, so a week with a clock change (Nov 1) is still 7 days.
-    expect(new Date(`${to}T12:00Z`).getTime() - new Date(`${from}T12:00Z`).getTime()).toBe(7 * 86_400_000);
+    await waitFor(() => expect(api.copyScheduleWeek).toHaveBeenCalledWith('2026-10-12', '2026-10-19'));
   });
 
   it('clears the week only after the manager types the word', async () => {
@@ -242,61 +271,194 @@ describe('SchedulePage', () => {
     await waitFor(() => expect(api.clearScheduleWeek).toHaveBeenCalledWith('2026-10-19'));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
-  it('the Store schedule is read-only for a manager too, and the top bar names it (#140, #239)', async () => {
-    // can_edit is true (a manager), but only the HR workspace's Schedule builder changes the week.
-    renderPage({ build: false });
-    const dave = await screen.findByTestId('schedule-row-6');
-    expect(screen.queryByRole('heading')).toBeNull();
-    expect(screen.queryByText('Copy last week')).not.toBeInTheDocument();
-    expect(screen.queryByText('Clear week')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('handle-end-12')).toBeNull();
-    // TimeClock has the requests.
-    expect(screen.queryByTestId('requests-button')).toBeNull();
-    await userEvent.click(dave.querySelectorAll('td')[2]);
-    // The reader's own day asks for nothing here either.
-    await userEvent.click(screen.getByTestId('cell-5-2026-10-24'));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  });
-
-  it('the builder leaves its name to the top bar (kit page)', async () => {
+  it('whoever may edit gets the builder; the top bar names the page and there is no info button (#239)', async () => {
     renderPage();
     await screen.findByTestId('schedule-row-6');
-    expect(screen.queryByRole('heading', { name: 'Schedule' })).toBeNull();
+    expect(screen.queryByRole('heading')).toBeNull();
+    expect(screen.queryByTestId('InfoOutlinedIcon')).toBeNull();
     expect(screen.getByRole('button', { name: 'Copy last week' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Fill from usual shifts' })).toBeInTheDocument();
+    expect(screen.getByTestId('requests-button')).toHaveTextContent('Requests');
+    expect(screen.getByTestId('handle-end-12')).toBeInTheDocument();
+  });
+
+  it('everyone else reads the same page: nothing on it changes the week (#239)', async () => {
+    serve(staffWeek());
+    renderPage();
+    const carrie = await screen.findByTestId('schedule-row-5');
+    expect(within(carrie).getByTestId('bar-label-11')).toHaveTextContent('9-3');
+    for (const name of ['Copy last week', 'Fill from usual shifts', 'Clear week']) expect(screen.queryByText(name)).toBeNull();
+    expect(screen.queryByTestId(/^handle-/)).toBeNull();
+    expect(screen.queryByTestId('requests-button')).toBeNull();
+    // Someone else's shift, an empty day, and the reader's own day: a tap does nothing.
+    for (const id of ['bar-12', 'cell-6-2026-10-19', 'cell-5-2026-10-25']) await userEvent.click(screen.getByTestId(id));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(api.getScheduleRequests).not.toHaveBeenCalled();
   });
 });
 
-describe('two weeks in one scroll (Bill, Dash Updates #74, 2026-11-05)', () => {
-  const NEXT_DAYS = ['2026-10-26', '2026-10-27', '2026-10-28', '2026-10-29', '2026-10-30', '2026-10-31', '2026-11-01'];
+describe('the desk (Bill, Dash Update #239, 2026-11-30)', () => {
   const NEXT: ScheduleWeek = {
-    ...WEEK, start: '2026-10-26', end: '2026-11-01',
-    days: NEXT_DAYS,
-    store_hours: WEEK.store_hours.map((h, i) => ({ ...h, date: NEXT_DAYS[i] })),
-    people: WEEK.people.map((p) => ({ ...p, actual_hours: null })),
+    ...emptyWeek('2026-10-26', WEEK),
     shifts: [{ ...WEEK.shifts[0], id: 41, date: '2026-10-27', start_time: '10:00', end_time: '16:00', text: '10am-4pm' }],
-    actual: [], call_ins: [], requests: [],
+  };
+  const LAST: ScheduleWeek = {
+    ...emptyWeek('2026-10-12', WEEK),
+    shifts: [{ ...WEEK.shifts[0], id: 42, date: '2026-10-17', start_time: '05:30', end_time: '12:00', text: '5:30am-12pm' }],
+  };
+  /** Twelve weeks of days left of this Monday. */
+  const MONDAY = 84;
+  function setScrollerWidth(width: number) {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(width);
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  }
+  const slide = (day: number, dayW = 112) => {
+    const el = screen.getByTestId('schedule-scroll');
+    el.scrollLeft = day * dayW;
+    fireEvent.scroll(el);
   };
   beforeEach(() => {
     localStorage.clear();
     Object.values(api).forEach((fn) => fn.mockReset());
-    api.getScheduleWeek.mockImplementation((start: string) => Promise.resolve({ data: start === '2026-10-26' ? NEXT : WEEK }));
+    serve(WEEK, NEXT, LAST);
     api.getScheduleRequests.mockResolvedValue({ data: [] });
     setWide(true);
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date(2026, 9, 20, 10, 0));
+    setToday(new Date(2026, 9, 20, 10, 0)); // a Tuesday
   });
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    setWide(true);
+  });
 
-  it('runs on into next week; the header and hours follow once next Monday is reached', async () => {
+  // The scroller's own width, measured in a real window: 1366 px wide is 1081, 1536 is 1266, 1920 is 1650.
+  it.each([['1366', 1081], ['1536', 1266], ['1920', 1650]] as const)('opens on Monday to Sunday, seven whole days across a %s px window', async (_window, width) => {
+    setScrollerWidth(width);
     renderPage();
-    expect(await screen.findByTestId('cell-5-2026-10-27')).toBeInTheDocument(); // next Tuesday, same scroll
+    await screen.findByTestId('schedule-row-5');
+    const { dayW, nameW } = storeFit(width);
+    expect(nameW + 138 + dayW * 7).toBe(width); // names, hours, seven days: the whole width, nothing cut
+    for (const id of ['schedule-head', 'schedule-grid']) {
+      within(screen.getByTestId(id)).getAllByTestId('day-col').forEach((col) => expect(col.style.width).toBe(`${dayW}px`));
+    }
+    expect(screen.getByTestId('schedule-scroll').scrollLeft).toBe(MONDAY * dayW);
     expect(screen.getByTestId('schedule-week-label')).toHaveTextContent('Oct 19-25');
+    expect(screen.getByTestId('hours-5')).toBeInTheDocument();
+  });
+
+  it('a window too narrow for seven readable days keeps them readable', () => {
+    expect(storeFit(STORE_MIN_W).dayW).toBe(84);
+    expect(storeFit(STORE_MIN_W - 200)).toEqual({ dayW: 84, nameW: 156 });
+  });
+
+  it('slides forward and backward; the label and hours follow the first day in view', async () => {
+    setScrollerWidth(1081);
+    renderPage();
+    await screen.findByTestId('schedule-row-5');
     expect(screen.getByTestId('so-far-5')).toHaveTextContent('6.3');
-    const scroller = screen.getByTestId('schedule-scroll');
-    scroller.scrollLeft = 7 * 220;
-    fireEvent.scroll(scroller);
+    slide(MONDAY + 7);
     expect(await screen.findByText('Oct 26-Nov 1')).toBeInTheDocument();
-    expect(screen.getByTestId('hours-5')).toHaveTextContent(/6$/); // next week: 6 planned
+    expect(await screen.findByTestId('bar-label-41')).toHaveTextContent('10-4');
+    await waitFor(() => expect(screen.getByTestId('hours-5')).toHaveTextContent(/6$/)); // next week: 6 planned
+    slide(MONDAY - 7);
+    expect(await screen.findByText('Oct 12-18')).toBeInTheDocument();
+    expect(await screen.findByTestId('bar-label-42')).toHaveTextContent('5:30-12');
+  });
+
+  it('has no end either way: near an edge it makes room, and the days in view stay put', async () => {
+    setScrollerWidth(1081);
+    renderPage();
+    await screen.findByTestId('schedule-row-5');
+    const el = screen.getByTestId('schedule-scroll');
+    const head = () => screen.getByTestId('schedule-week-label').textContent;
+    // The scroll is over (the browser says so when the wheel or the scrollbar lets go).
+    const letGo = () => act(() => { el.dispatchEvent(new Event('scrollend')); });
+    slide(3); // twelve weeks back, the Thursday
+    await waitFor(() => expect(head()).toBe('Jul 27-Aug 2'));
+    letGo();
+    expect(el.scrollLeft).toBe((MONDAY + 3) * 112);
+    expect(head()).toBe('Jul 27-Aug 2');
+    expect(api.getScheduleWeek).toHaveBeenCalledWith('2026-07-20'); // the week before is there already
+    slide(168); // and as far forward as there is, twice
+    await waitFor(() => expect(head()).toBe('Oct 19-25'));
+    letGo();
+    expect(el.scrollLeft).toBe(MONDAY * 112);
+    slide(168);
+    await waitFor(() => expect(head()).toBe('Jan 11-17'));
+    letGo();
+    expect(el.scrollLeft).toBe(MONDAY * 112);
+    expect(head()).toBe('Jan 11-17');
+  });
+
+  it('a notch of the wheel over the days is one day', async () => {
+    setScrollerWidth(1081);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 1081 } as DOMRect);
+    renderPage();
+    await screen.findByTestId('schedule-row-5');
+    const el = screen.getByTestId('schedule-scroll');
+    fireEvent.wheel(el, { deltaY: 100, clientX: 600 });
+    expect(el.scrollLeft).toBe((MONDAY + 1) * 112);
+    // Over the names the page scrolls up and down as usual.
+    expect(fireEvent.wheel(el, { deltaY: 100, clientX: 40 })).toBe(true);
+    expect(el.scrollLeft).toBe((MONDAY + 1) * 112);
+  });
+
+  it('the day arrows step one day, Today puts today first and This week puts Monday first', async () => {
+    setScrollerWidth(1081);
+    renderPage();
+    await screen.findByTestId('schedule-row-5');
+    const el = screen.getByTestId('schedule-scroll');
+    expect(screen.getByRole('button', { name: 'This week' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Today' }));
+    expect(el.scrollLeft).toBe((MONDAY + 1) * 112);
+    fireEvent.scroll(el);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Today' })).toBeDisabled());
+    await userEvent.click(screen.getByRole('button', { name: 'Later day' }));
+    expect(el.scrollLeft).toBe((MONDAY + 2) * 112);
+    fireEvent.scroll(el);
+    await userEvent.click(screen.getByRole('button', { name: 'This week' }));
+    expect(el.scrollLeft).toBe(MONDAY * 112);
+    fireEvent.scroll(el);
+    await userEvent.click(screen.getByRole('button', { name: 'Next week' }));
+    expect(el.scrollLeft).toBe((MONDAY + 7) * 112);
+  });
+
+  it('each week keeps its own timeline, so a bar never moves when another week loads', async () => {
+    setScrollerWidth(1081);
+    renderPage();
+    const bar = await screen.findByTestId('bar-11');
+    const left = getComputedStyle(bar).left;
+    await screen.findByTestId('bar-42'); // last week starts at 5:30
+    expect(getComputedStyle(screen.getByTestId('bar-11')).left).toBe(left);
+    expect(left).toBe('10%'); // 9 on an 8 to 6 week
+  });
+
+  it('puts the times on their own line at one size, and a called-in shift keeps its bar', async () => {
+    renderPage();
+    await screen.findByTestId('schedule-row-5');
+    const label = screen.getByTestId('bar-label-11');
+    expect(label).toHaveTextContent('9-3');
+    expect(getComputedStyle(label.parentElement!).fontSize).toBe('13px');
+    expect(getComputedStyle(screen.getByTestId('bar-11')).top).toBe('18px');
+    const thu = within(screen.getByTestId('cell-5-2026-10-22'));
+    expect(thu.getByTestId('bar-14')).toBeInTheDocument();
+    expect(thu.getByTestId('callin-mark-14')).toBeInTheDocument();
+  });
+
+  it('a phone gets the phone layout, editors and readers alike', async () => {
+    setWide(false);
+    const { unmount } = renderPage();
+    expect(await screen.findByTestId('schedule-phone')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Week tools' })).toBeInTheDocument();
+    expect(screen.queryByTestId('schedule-grid')).toBeNull();
+    unmount();
+    serve(staffWeek());
+    renderPage();
+    expect(await screen.findByTestId('schedule-phone')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Week tools' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Next week' }));
+    expect(await screen.findByText('Oct 26-Nov 1')).toBeInTheDocument();
   });
 
   it('Cancel drops every unsaved change', async () => {
@@ -315,96 +477,13 @@ describe('two weeks in one scroll (Bill, Dash Updates #74, 2026-11-05)', () => {
   });
 });
 
-describe('the Store schedule on a desk (Bill, Dash Update #239, 2026-11-30)', () => {
-  const NEXT: ScheduleWeek = {
-    ...WEEK, start: '2026-10-26', end: '2026-11-01',
-    days: ['2026-10-26', '2026-10-27', '2026-10-28', '2026-10-29', '2026-10-30', '2026-10-31', '2026-11-01'],
-    shifts: [], actual: [], call_ins: [], requests: [],
-  };
-  /** The scroller's own width, measured in a real window: 1366 px wide is 1081, 1536 is 1266, 1920 is 1650. */
-  function setScrollerWidth(width: number) {
-    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(width);
-    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
-  }
-  beforeEach(() => {
-    localStorage.clear();
-    Object.values(api).forEach((fn) => fn.mockReset());
-    api.getScheduleWeek.mockImplementation((start: string) => Promise.resolve({ data: start === '2026-10-26' ? NEXT : WEEK }));
-    setWide(true);
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date(2026, 9, 20, 10, 0));
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
-    setWide(true);
-  });
-
-  it.each([[1366, 1081], [1536, 1266], [1920, 1650]])('lays out Monday to Sunday inside a %i px window, hours kept', async (_window, width) => {
-    setScrollerWidth(width);
-    renderPage({ build: false });
-    await screen.findByTestId('schedule-row-5');
-    expect(screen.getAllByRole('columnheader').map((th) => th.textContent)).toEqual([
-      '', 'WorkedDueWeek', 'Mon 19', 'Tue 20', 'Wed 21', 'Thu 22', 'Fri 23', 'Sat 24', 'Sun 25',
-    ]);
-    expect(screen.getByTestId('hours-5')).toBeInTheDocument();
-    for (const id of ['schedule-head', 'schedule-grid']) {
-      const table = screen.getByTestId(id);
-      // As wide as the scroller, the seven day columns sharing what the name and hours leave: they fit by construction.
-      expect(getComputedStyle(table).width).toBe('100%');
-      expect(getComputedStyle(table).tableLayout).toBe('fixed');
-      expect(parseFloat(getComputedStyle(table).minWidth)).toBe(STORE_MIN_W);
-      expect(STORE_MIN_W).toBeLessThanOrEqual(width);
-      const days = within(table).getAllByTestId('day-col');
-      expect(days).toHaveLength(7);
-      days.forEach((col) => expect(col.style.width).toBe(''));
-    }
-    // Nothing to slide: no day arrows, no Today button.
-    expect(screen.queryByRole('button', { name: 'Later day' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Today' })).toBeNull();
-  });
-
-  it('a window too narrow for seven readable days keeps them all and slides them with the arrows', async () => {
-    setScrollerWidth(STORE_MIN_W - 1);
-    renderPage({ build: false });
-    await screen.findByTestId('schedule-row-5');
-    expect(within(screen.getByTestId('schedule-grid')).getAllByTestId('day-col')).toHaveLength(7);
-    expect(await screen.findByRole('button', { name: 'Later day' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Today' })).toBeInTheDocument();
-  });
-
-  it('puts the times on their own line at one size, and a called-in shift keeps its bar', async () => {
-    renderPage({ build: false });
-    await screen.findByTestId('schedule-row-5');
-    const label = screen.getByTestId('bar-label-11');
-    expect(label).toHaveTextContent('9-3');
-    expect(getComputedStyle(label.parentElement!).fontSize).toBe('13px');
-    expect(getComputedStyle(screen.getByTestId('bar-11')).top).toBe('18px');
-    const thu = within(screen.getByTestId('cell-5-2026-10-22'));
-    expect(thu.getByTestId('bar-14')).toBeInTheDocument();
-    expect(thu.getByTestId('callin-mark-14')).toBeInTheDocument();
-  });
-
-  it('next week is one click away', async () => {
-    renderPage({ build: false });
-    await screen.findByTestId('schedule-row-5');
-    expect(screen.queryByTestId('cell-5-2026-10-27')).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Next week' }));
-    expect(await screen.findByTestId('cell-5-2026-10-27')).toBeInTheDocument();
-    expect(screen.getByTestId('schedule-week-label')).toHaveTextContent('Oct 26-Nov 1');
-    expect(screen.queryByTestId('cell-5-2026-10-20')).toBeNull();
-  });
-
-  it('a phone gets the phone layout', async () => {
-    setWide(false);
-    renderPage({ build: false });
-    expect(await screen.findByTestId('schedule-phone')).toBeInTheDocument();
-    expect(screen.queryByTestId('schedule-grid')).toBeNull();
-  });
-});
-
 describe('schedule helpers', () => {
+  beforeEach(() => {
+    Object.values(api).forEach((fn) => fn.mockReset());
+    setToday(new Date(2026, 9, 20, 10, 0));
+  });
+  afterEach(() => vi.useRealTimers());
+
   it('labels a week and splits my two weeks', () => {
     expect(weekLabel('2026-10-19')).toBe('Oct 19-25');
     expect(weekLabel('2026-10-26')).toBe('Oct 26-Nov 1');
@@ -414,10 +493,7 @@ describe('schedule helpers', () => {
 
   it('staff see the week read-only, with who is on right now', async () => {
     // Dash Updates #6: no call-ins, no counts, no edit buttons; a chip for each person's state now.
-    const people = WEEK.people.map(({ call_ins: _c, ...p }) => p);
-    api.getScheduleWeek.mockResolvedValue({
-      data: { ...WEEK, people, call_ins: [], can_edit: false, now: { '5': 'late', '6': 'on_shift' } },
-    });
+    serve(staffWeek({ now: { '5': 'late', '6': 'on_shift' } }));
     renderPage();
     const carrie = await screen.findByTestId('schedule-row-5');
     expect(within(carrie).getByTestId('now-late')).toHaveAttribute('aria-label', 'Late');
@@ -450,7 +526,7 @@ describe('schedule requests (Dash Updates #60, #61)', () => {
   afterEach(() => vi.useRealTimers());
 
   it('a manager sees a waiting request on the week and approves it', async () => {
-    api.getScheduleWeek.mockResolvedValue({ data: { ...WEEK, requests: [ASK] } });
+    serve({ ...WEEK, requests: [ASK] });
     api.getScheduleRequests.mockResolvedValue({ data: [ASK] });
     api.decideScheduleRequest.mockResolvedValue({ data: { ...ASK, status: 'approved' } });
     renderPage();
@@ -470,7 +546,7 @@ describe('schedule requests (Dash Updates #60, #61)', () => {
   });
 
   it('a manager answers a request from the day it is on', async () => {
-    api.getScheduleWeek.mockResolvedValue({ data: { ...WEEK, requests: [ASK] } });
+    serve({ ...WEEK, requests: [ASK] });
     api.decideScheduleRequest.mockResolvedValue({ data: { ...ASK, status: 'declined' } });
     renderPage();
     await userEvent.click(await screen.findByTestId('cell-6-2026-10-23'));
@@ -479,47 +555,6 @@ describe('schedule requests (Dash Updates #60, #61)', () => {
     await waitFor(() => expect(api.decideScheduleRequest).toHaveBeenCalledWith(31, false, ''));
   });
 
-  it('staff ask for new times on a day of their own, today or later', async () => {
-    const people = WEEK.people.map(({ call_ins: _c, ...p }) => p);
-    api.getScheduleWeek.mockResolvedValue({ data: { ...WEEK, people, call_ins: [], can_edit: false, requests: [] } });
-    api.askScheduleChange.mockResolvedValue({ data: {} });
-    renderPage();
-    // Yesterday, and someone else's day, do nothing.
-    await userEvent.click(await screen.findByTestId('cell-5-2026-10-19'));
-    await userEvent.click(screen.getByTestId('cell-6-2026-10-23'));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    // Thursday: her 9-3 shift fills the times.
-    await userEvent.click(screen.getByTestId('cell-5-2026-10-22'));
-    const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('Ask for a change');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'New times' }));
-    expect(within(dialog).getByLabelText('Start')).toHaveValue('09:00');
-    fireEvent.change(within(dialog).getByLabelText('End'), { target: { value: '13:00' } });
-    await userEvent.type(within(dialog).getByLabelText('Note for your manager'), 'Class at 2');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Send' }));
-    await waitFor(() => expect(api.askScheduleChange).toHaveBeenCalledWith({
-      kind: 'times', date: '2026-10-22', start_time: '09:00', end_time: '13:00', note: 'Class at 2',
-    }));
-  });
-
-  it('staff see their own requests with the answer, and withdraw one that waits', async () => {
-    const people = WEEK.people.map(({ call_ins: _c, ...p }) => p);
-    api.getScheduleWeek.mockResolvedValue({ data: { ...WEEK, people, call_ins: [], can_edit: false } });
-    api.getScheduleRequests.mockResolvedValue({ data: [
-      { ...ASK, id: 40, employee: 5, employee_name: 'Carrie T', status: 'declined', reply: 'Short that day', decided_by_name: 'Bill R', decided_at: '2026-10-19T12:00:00Z' },
-      { ...ASK, id: 41, employee: 5, employee_name: 'Carrie T', created_at: '2026-10-20T09:00:00Z' },
-    ] });
-    api.withdrawScheduleRequest.mockResolvedValue({ data: {} });
-    renderPage();
-    await userEvent.click(await screen.findByRole('button', { name: 'My requests' }));
-    const answered = await screen.findByTestId('request-40');
-    expect(answered).toHaveTextContent('Declined');
-    expect(answered).toHaveTextContent('Bill R');
-    expect(answered).toHaveTextContent('Short that day');
-    expect(within(answered).queryByRole('button', { name: 'Withdraw' })).toBeNull();
-    await userEvent.click(within(screen.getByTestId('request-41')).getByRole('button', { name: 'Withdraw' }));
-    await waitFor(() => expect(api.withdrawScheduleRequest).toHaveBeenCalledWith(41));
-  });
 });
 
 // Bill's 11-17 case (#181): approved new times that left the shift as it was, the hours off in the note.
@@ -541,7 +576,7 @@ describe('request timelines on the schedule (Dash Update #181)', () => {
   afterEach(() => vi.useRealTimers());
 
   it('an answered request leaves a dot on its day, and the day shows its timeline', async () => {
-    api.getScheduleWeek.mockResolvedValue({ data: { ...WEEK, requests: [SAME] } });
+    serve({ ...WEEK, requests: [SAME] });
     renderPage();
     const cell = await screen.findByTestId('cell-6-2026-10-22');
     expect(await within(cell).findByTestId('answered-mark')).toBeInTheDocument();
@@ -556,9 +591,8 @@ describe('request timelines on the schedule (Dash Update #181)', () => {
   });
 
   it('staff open their own answered request from its dot; an old one says the change was not recorded', async () => {
-    const people = WEEK.people.map(({ call_ins: _c, ...p }) => p);
     const mine = { ...SAME, employee: 5, employee_name: 'Carrie T', date: '2026-10-23', end_date: '2026-10-23', change: null };
-    api.getScheduleWeek.mockResolvedValue({ data: { ...WEEK, people, call_ins: [], can_edit: false, requests: [mine] } });
+    serve(staffWeek({ requests: [mine] }));
     renderPage();
     const cell = await screen.findByTestId('cell-5-2026-10-23');
     await userEvent.click(await within(cell).findByTestId('answered-mark'));

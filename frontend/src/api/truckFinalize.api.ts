@@ -28,13 +28,12 @@ export interface TruckAdjustmentDTO {
 
 export interface TruckRefundDTO {
   sale_price: string | null;
-  rate: number;
   deductible: number;
   claimed_retail: string | null;
   claimed_pct: number | null;
-  not_refunded_retail: string | null;
-  refundable_retail: string | null;
-  refundable_share: number;
+  manifest_retail: string | null;
+  /** The sum in plain numbers: "$2,802.00 x (32.6% - 5%) = $773.85". */
+  sum: string;
   amount: string | null;
 }
 

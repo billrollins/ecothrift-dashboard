@@ -24,7 +24,8 @@ from decimal import Decimal
 from typing import Any
 
 from django.db import transaction
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, Q, Sum, Value
+from django.db.models.functions import Coalesce, Least
 from django.utils import timezone
 
 from apps.inventory.models import (
@@ -349,11 +350,15 @@ def manifest_line_accounting(order: PurchaseOrder) -> list[dict[str, Any]]:
     # broken, marked with a dispute and its % of value lost. Counted as that share of a unit.
     disputed_n: dict[int, int] = defaultdict(int)
     disputed_pct: dict[int, int] = defaultdict(int)
+    listed: dict[int, int] = defaultdict(int)       # came, but not as described (counts like not received)
+    minor: set[int] = set()                         # a person said the difference is minor
     # One dispute record (Dash Update #102): an item a row dispute is about (or was, before an undo) is counted by that
     # row dispute only, never again by its own marks. Item marks still count for items no row dispute names (older
     # data until `fold_item_disputes` runs, and status changes made elsewhere).
+    from apps.inventory.services.dispute_value import damaged_pct
     from apps.inventory.services.row_disputes import accounting_by_manifest_row, items_with_row_disputes
 
+    cap = int(damaged_pct() * 100)      # a partly damaged item never counts above the damaged % (Dash Update #238)
     named = items_with_row_disputes(order)
     own_marks = ~Q(pk__in=named) if named else Q()
     # Salvage is a selling condition, not a dispute (Dash Update #102, Mainline 2026-11-12, guessed for Bill): a salvage
@@ -369,7 +374,7 @@ def manifest_line_accounting(order: PurchaseOrder) -> list[dict[str, Any]]:
             broken=Count('pk', filter=~Q(status__in=_NOT_RECEIVED_STATUSES) & is_broken),
             lost=Count('pk', filter=Q(status='lost') & own_marks),
             disputed=Count('pk', filter=is_disputed),
-            disputed_pct=Sum('dispute_pct_loss', filter=is_disputed),
+            disputed_pct=Sum(Least(Coalesce('dispute_pct_loss', 0), Value(cap)), filter=is_disputed),
         )
     ):
         received[row['manifest_row_id']] = row['here']
@@ -381,12 +386,15 @@ def manifest_line_accounting(order: PurchaseOrder) -> list[dict[str, Any]]:
     # Row disputes (Dash Updates #100, #102): did not come = not received (marked missing); broken / wrong item =
     # received broken; the rest = received, partly damaged at their % lost. A dispute about a checked-in item adds
     # nothing to received (the item is already counted there).
-    for mr_id, b in accounting_by_manifest_row(order).items():
+    for mr_id, b in accounting_by_manifest_row(order, pct_cap=cap).items():
         lost[mr_id] += b['missing']
         received[mr_id] += b['received']
         broken[mr_id] += b['broken']
         disputed_n[mr_id] += b['partial']
         disputed_pct[mr_id] += b['partial_pct']
+        listed[mr_id] += b['listed']
+        if b['minor']:
+            minor.add(mr_id)
 
     _pool_combined_lines(order, expected, received)
 
@@ -418,6 +426,8 @@ def manifest_line_accounting(order: PurchaseOrder) -> list[dict[str, Any]]:
             'broken_units': broken.get(mr['id'], 0),
             'lost_units': lost.get(mr['id'], 0),
             'disputed_items': disputed_n.get(mr['id'], 0),
+            'listed_units': listed.get(mr['id'], 0),
+            'minor_difference': mr['id'] in minor,
             'disputed_units': Decimal(disputed_pct.get(mr['id'], 0)) / 100,
         })
     return out

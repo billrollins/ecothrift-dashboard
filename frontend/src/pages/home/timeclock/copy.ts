@@ -19,7 +19,6 @@ const COPY = {
   // My schedule
   mySchedule: { en: 'My schedule', es: 'Mi horario' },
   storeSchedule: { en: 'Store schedule', es: 'Horario de la tienda' },
-  buildSchedule: { en: 'Build', es: 'Armar' },
   today: { en: 'Today', es: 'Hoy' },
   nextWeek: { en: 'Next week', es: 'La próxima semana' },
   nothingScheduled: { en: 'Nothing scheduled yet', es: 'Nada en el horario aún' },

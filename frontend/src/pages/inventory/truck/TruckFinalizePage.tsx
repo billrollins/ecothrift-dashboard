@@ -38,7 +38,7 @@ import { canAccess } from '../../../auth/access';
 import { useAuth } from '../../../hooks/useAuth';
 import { IconClose as Close } from '../../../icons/ecoIcons';
 import { formatCurrency, formatCurrencyWhole } from '../../../utils/format';
-import { finalizeWarnings, pctText, refundRuleText, unitsText } from './truckFinalizeDisplay';
+import { finalizeWarnings, pctText, unitsText } from './truckFinalizeDisplay';
 import { BStockDisputePanel } from './BStockDisputePanel';
 
 const SUMMARY: { key: TruckMeasure; label: string; help: string }[] = [
@@ -193,16 +193,12 @@ export default function TruckFinalizePage() {
       </Paper>
 
       <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
-        <Typography variant="subtitle1" sx={{ fontWeight: 800 }}>What we can expect back</Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-          {refundRuleText(data.refund.rate, data.refund.deductible)}
-        </Typography>
+        <Typography variant="subtitle1" sx={{ fontWeight: 800, mb: 1 }}>What we can expect back</Typography>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, alignItems: 'baseline' }}>
-          <Fact label="Sale price" value={formatCurrency(data.refund.sale_price)} />
-          <Fact label="Claimed (missing + broken + disputed)" value={`${formatCurrency(data.refund.claimed_retail)} · ${pctText(data.refund.claimed_pct)}`} />
-          <Fact label="Not refunded (first part)" value={formatCurrency(data.refund.not_refunded_retail)} />
-          <Fact label="Refundable share of sale" value={`${data.refund.refundable_share.toFixed(2)}%`} />
-          <Fact label="Expect back" value={formatCurrency(data.refund.amount)} strong />
+          <Fact label="Price paid" value={formatCurrency(data.refund.sale_price)} />
+          <Fact label="Disputed retail" value={`${formatCurrency(data.refund.claimed_retail)} · ${pctText(data.refund.claimed_pct)}`} />
+          <Fact label="Dispute value" value={formatCurrency(data.refund.amount)} strong />
+          <Typography variant="body2" color="text.secondary">{data.refund.sum}</Typography>
           {Number(t.adjusted_refund) > 0 ? (
             <Fact label="Already adjusted (unfulfilled)" value={formatCurrency(t.adjusted_refund)} />
           ) : null}

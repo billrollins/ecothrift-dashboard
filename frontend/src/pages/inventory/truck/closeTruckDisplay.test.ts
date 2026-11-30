@@ -7,7 +7,7 @@ function data(over: Partial<TruckCloseDTO> = {}): TruckCloseDTO {
     order: { id: 1, order_number: 'PO-1', vendor: 'Target', description: 'Toys', delivered: '2026-11-05' },
     numbers: {
       items: 3, retail: '250.00', retail_pct: 25, truck_retail: '1000.00', threshold_pct: 5, threshold_retail: '50.00',
-      over_threshold: true, price_plus_fees: '220.00', worth: '44.00', lines_without_retail: 0,
+      over_threshold: true, price_paid: '200.00', worth: '44.00', sum: '', lines_without_retail: 0,
       parts: {
         not_received: { units: 2, retail: '100.00' }, broken: { units: 1, retail: '100.00' },
         damaged: { units: 1, retail: '50.00' },

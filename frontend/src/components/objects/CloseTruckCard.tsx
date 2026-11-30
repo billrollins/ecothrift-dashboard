@@ -441,7 +441,7 @@ function CloseView({ orderId, data }: { orderId: number; data: TruckCloseDTO }) 
         <Section title="2. The dispute">
           <Typography sx={{ fontSize: 28, fontWeight: 900, lineHeight: 1.1 }}>{money(n.worth)}</Typography>
           <Typography sx={{ fontSize: 13, color: 'text.secondary', mt: 0.25 }}>
-            {money(n.retail)} did not come or came broken, {n.retail_pct != null ? `${n.retail_pct}% of the truck` : 'of the truck'}.
+            {money(n.retail)} disputed retail, {n.retail_pct != null ? `${n.retail_pct}% of the truck` : 'of the truck'}.
             {differs ? ` The top of Processing shows ${money(data.so_far_worth)} until the truck is closed.` : ''}
           </Typography>
           <Link component="button" type="button" underline="hover" onClick={() => setShowSum((v) => !v)} sx={{ mt: 0.75, fontSize: 13 }}>
@@ -452,7 +452,7 @@ function CloseView({ orderId, data }: { orderId: number; data: TruckCloseDTO }) 
               <Facts rows={[
                 ['Disputed retail', `${money(n.retail)}${n.retail_pct != null ? ` (${n.retail_pct}% of the truck)` : ''}`],
                 ['5% line', n.threshold_retail != null ? `${money(n.threshold_retail)} of ${money(n.truck_retail)} truck retail` : null],
-                ['Price + fees', n.price_plus_fees != null ? `${money(n.price_plus_fees)} (shipping is not in it)` : null],
+                ['Price paid', n.price_paid != null ? `${money(n.price_paid)} (shipping and fees are not in it)` : null],
                 ['The sum', worthSum(n)],
               ]} />
               <Typography sx={{ mt: 1, fontSize: 13, color: 'text.secondary' }}>

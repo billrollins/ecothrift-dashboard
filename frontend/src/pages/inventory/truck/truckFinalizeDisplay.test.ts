@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TruckFinalizeDTO } from '../../../api/truckFinalize.api';
-import { finalizeWarnings, pctText, refundRuleText, unitsText } from './truckFinalizeDisplay';
+import { finalizeWarnings, pctText, unitsText } from './truckFinalizeDisplay';
 
 const zero = { manifest: 0, unfulfilled: 0, expected: 0, received: 0, missing: 0, over: 0, broken: 0, disputed: 0 };
 const zeroMoney = {
@@ -19,8 +19,8 @@ const base = (over: Partial<TruckFinalizeDTO> = {}): TruckFinalizeDTO => ({
     disputed_items: 0, missing_pct: 0, adjusted_refund: '0.00',
   },
   refund: {
-    sale_price: '200.00', rate: 0.95, deductible: 0.05, claimed_retail: '0.00', claimed_pct: 0,
-    not_refunded_retail: '0.00', refundable_retail: '0.00', refundable_share: 0, amount: '0.00',
+    sale_price: '200.00', deductible: 0.05, claimed_retail: '0.00', claimed_pct: 0,
+    manifest_retail: '1000.00', sum: '', amount: '0.00',
   },
   pallets: { total: 2, arrived: 2, done: 2 },
   pending_units: 0,
@@ -51,7 +51,5 @@ describe('truckFinalizeDisplay', () => {
     expect(pctText(null)).toBe('-');
     expect(pctText(4.25)).toBe('4.3%');
     expect(unitsText(1200)).toBe('1,200');
-    expect(refundRuleText(0.95, 0.05)).toContain('95% of the sale price');
-    expect(refundRuleText(0.95, 0.05)).toContain('first 5% of the manifest retail');
   });
 });

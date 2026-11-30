@@ -48,8 +48,12 @@ export interface TruckDisputesDTO {
   threshold_pct: number;
   threshold_retail: string | null;
   over_threshold: boolean;
-  price_plus_fees: string | null;
+  /** The share of MSRP a damaged item is disputed at (85). */
+  damaged_pct?: number;
+  price_paid: string | null;
   worth: string | null;
+  /** The sum in plain numbers: "$2,802.00 x (32.6% - 5%) = $773.85". */
+  sum: string;
   lines_without_retail: number;
 }
 

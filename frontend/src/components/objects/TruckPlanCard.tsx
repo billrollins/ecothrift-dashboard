@@ -494,7 +494,7 @@ function PlanView({ orderId, data }: { orderId: number; data: TruckPlanWindowDTO
                 ? `${count(d.items)} ${d.items === 1 ? 'item' : 'items'}, ${money(d.retail)} retail`
                 : 'Nothing so far'],
               ['5% line', d.threshold_retail != null ? `${money(d.threshold_retail)} of retail. B-Stock takes a dispute above it.` : null],
-              ['Worth so far', <span key="worth"><b>{money(d.worth)}</b> (shipping is not in it)</span>],
+              ['Worth so far', <span key="worth"><b>{money(d.worth)}</b> (shipping and fees are not in it)</span>],
             ]} />
             {d.items > 0 ? (
               <Typography sx={{ mt: 1, fontSize: 13, color: 'text.secondary' }}>{worthSum(d)}</Typography>

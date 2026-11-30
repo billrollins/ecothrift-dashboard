@@ -1,4 +1,4 @@
-<!-- Last updated: 2026-11-24 (Processing quick wins, #223) -->
+<!-- Last updated: 2026-11-30 (B-Stock dispute editor and value, #238) -->
 
 # Inventory Pipeline — Extended Context
 
@@ -70,10 +70,10 @@ manifest order), then blanks up to the larger of `PurchaseOrder.pallet_count` an
   `ManifestAdjustment`: line, units, before/after arrival, refund if known, note), **expected** (manifest less
   unfulfilled), **received**, **missing** (expected not received), **broken**, **over**; **added** = items with no
   manifest line (their own retail). Lines with a problem show by default; **All lines** shows every line.
-- **What we can expect back** (B-Stock's rule): refund = rate x sale price x max(0, claimed $ - deductible x
-  manifest $) / manifest $, where claimed = missing + broken $ and the sale price is `purchase_cost` (no fees, no
-  shipping). Rate and deductible are owner settings `truck_refund_rate` (0.95) and `truck_refund_deductible`
-  (0.05), Settings → Inventory → Truck finalize.
+- **What we can expect back** = the dispute value (`services/dispute_value.py`, D36): price paid x (disputed % - 5%),
+  on the kept lines of the truck's newest B-Stock dispute, or on everything missing and damaged when there is none.
+  MSRP is the seller's own (D40). Settings → Inventory → Truck disputes: `truck_refund_deductible` (0.05),
+  `truck_dispute_damaged_pct` (0.85), `truck_dispute_retail_cut_pct` (0.30, D41).
 - **Mark finalized** (`POST …/truck-finalize/finalize/`) stamps `truck_finalized_at/by`, sets
   `closeout_status='finalized'` and freezes the totals and refund in `truck_finalize_snapshot`; adjustments are locked
   until a manager reopens it (`…/reopen/`). Warnings (units still pending, pallets not done, no sale price) never
@@ -89,16 +89,27 @@ again (owner walkthrough: `.ai/reference/bstock-disputes/`). Dash builds that on
 
 - **Start dispute** on the truck page creates a `BStockDispute` with an unguessable token. Its page
   `/dispute/<token>/` needs no sign-in (`views_public_dispute.py`, template `inventory/bstock_dispute.html`,
-  `noindex`, `no-store`): summary, **Items affected** in B-Stock's columns plus pallet id and LPN (missing units =
-  "Not received", broken = "Damaged"), the BOL and truck photo, each pallet's photos with its label, and already
-  adjusted (unfulfilled) lines. Downloads: Excel (Items affected, Summary, Full manifest), CSV, and a streamed zip
-  (Excel + CSV + full-size photos).
+  `noindex`, `no-store`), in this order: the order line, Summary (price paid, manifest retail, disputed units, retail
+  and %, the value with its sum, **Download packet**), **Manifest**, **Photos** (BOL, truck, each pallet, then each damaged
+  line's own). The manifest is the one table: every line of the seller's file with Disputed, Disputed %, Disputed value
+  and Dispute type in front, by the map `row_disputes.REASONS` (D43: "Did not receive", "Damaged"), search, filters
+  (disputed, dispute type, pallet, category) and sort; only the rows in sight are drawn. `bstock_disputes.manifest_view`.
+  Downloads: the packet (streamed zip: Excel, BOL.jpg, Truck.jpg, `Pallet photos/`, `Damaged item photos/`, full size), the Excel alone (Summary, Manifest), and `items.csv`.
+  Nothing there says how the dispute was put together (D38, tested).
+- **The editor** (`/inventory/orders/:id/dispute/:disputeId`, from the Truck page; `BStockDisputePage.tsx`; Dash Update
+  #238): the same summary, table and photos, plus **Remove from dispute** / **Put back** and **What happened** (our own words; opens the Processing dispute window)
+  per line on a draft, **B-Stock
+  view** (their very page full screen, with an X) and the filing part (link, note, status, refund). A removed line turns
+  grey and stays in its place. Kept in `BStockDispute.removed_lines` (line + issue); Processing is not touched; filing
+  freezes the dispute. The value is `dispute_value` (D36). A row dispute made in Processing shows on a draft by itself.
 - Staff copy the link and a suggested note into B-Stock's "Additional information". **Status** draft → filed →
   refunded / partly refunded / denied / closed unresolved; filing freezes the lines and totals in `snapshot`; back to
   draft makes them live again (a new manifest from B-Stock). B-Stock's dispute ID and the refund received are kept.
 - Every open and download is logged (`BStockDisputeEvent`: kind, a 16-character hash of IP + browser, the browser
   name); our own previews carry `?from=dash` and do not count. The panel says how often B-Stock opened it and what.
-- APIs: `GET/POST /inventory/orders/{id}/bstock-disputes/`, `PATCH …/bstock-disputes/{dispute_id}/`.
+- APIs: `GET/POST /inventory/orders/{id}/bstock-disputes/`, `PATCH …/bstock-disputes/{dispute_id}/`,
+  `POST …/bstock-disputes/{dispute_id}/lines/` `{manifest_row_id, issue: all | missing | listed | broken | disputed,
+  removed}`; `GET …/bstock-disputes/{dispute_id}/` = the whole page (table and photos).
 
 ### Processing header numbers and the Truck Plan (Dash Update #81, 2026-11-10)
 
@@ -113,11 +124,10 @@ The top of Processing shows one set of numbers, worked out in `services/truck_pl
   with none, retail x a rate: the truck's own price-to-retail rate once 10 items are priced, before that the plan's
   pricing start. Combined lines count as one group. Units with no way to estimate are counted, never guessed.
   Shown as "$X over" / "$X under" the target.
-- **Disputes so far** = what a processor marked: not received and broken at manifest retail, damaged at each item's
-  % of value lost. A finished pallet (or truck) counts everything not received on it. **Worth** = (disputed retail -
-  5% of the truck's retail) / the truck's retail x (price + fees), never below $0, shipping left out. The 5% is the
-  `truck_refund_deductible` setting. The Truck page's expected refund is a different sum (95% of the price alone,
-  all missing units); the two will differ until the truck is finished.
+- **Disputes so far** = what a processor marked: not received at manifest retail, broken at 85% of it, damaged at each
+  item's % of value lost (at most 85%). A finished pallet (or truck) counts everything not received on it. **Worth** =
+  the dispute value (`dispute_value`, D36): price paid x (disputed % - 5%), never below $0. The header counts everything
+  marked on the truck, whatever lines its B-Stock dispute keeps.
 - **Dispute due** = the plan's own date, else 4 business days after delivery.
 - **Truck Plan** (`TruckPlan`, one per order): pricing start (% of retail), what to watch for, who is on it, dispute
   due, known issues. `GET/PUT …/truck-plan/` (any staff). No row = "No truck plan yet" on the header with a button;
@@ -131,11 +141,11 @@ One guided step over what already existed (the Truck page, `BStockDispute`, `fin
 system. `services/truck_close.py`, window `components/objects/CloseTruckCard.tsx` (object type `close-truck`, id =
 the order's), opened from the Processing header, the Order window, the Truck page and the Orders list count-down.
 
-- **The claim** is the header's rule (D7) from the same function: `truck_plan.dispute_numbers(order,
-  as_closed=True)`, where everything not checked in counts as not received. On a finished or finalized truck the
-  header shows the same number. The Truck page's "expected refund" (95% of the price) is still its own sum.
-- **The list to copy** = `bstock_disputes.affected_lines` (line, units, retail, reason, total), live until filed,
-  then the lines frozen at filing. The public dispute page link shows once a claim record exists.
+- **The claim** is the header's rule (D36) from the same function: `truck_plan.dispute_numbers(order,
+  as_closed=True)`, where everything not checked in counts as not received, without the lines taken off the truck's
+  dispute (#238). On a finished or finalized truck with none taken off the header shows the same number.
+- **The list to copy** = `bstock_disputes.kept_lines` (line, units, retail, Disputed % and value, reason, total), live
+  until filed, then the lines frozen at filing. The public dispute page link shows once a claim record exists.
 - **Filed / money back** are kept on the truck's newest `BStockDispute`: `filed_at`, `amount_asked` (new; empty =
   the claim), `refund_received`, `refund_received_on` (new). $0 back = denied, less than asked = partly refunded.
   A person files on B-Stock; Dash sends nothing. APIs: `GET …/truck-close/`, `POST

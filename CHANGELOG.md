@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.346.0] -->
-<!-- Last reviewed: 2026-11-30 (2.346.0) -->
+<!-- Line 1 release: ## [2.347.0] -->
+<!-- Last reviewed: 2026-11-30 (2.347.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,27 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.347.0] - 2026-11-30
+
+User-facing theme: **B-Stock dispute page, and one Schedule page**
+
+> **For Bill:** Truck page > Open the dispute: the summary with what the dispute is worth, one table of the whole manifest to search, filter and sort, Remove from dispute / Put back on each line, the photos, and a B-Stock view button that shows exactly what they see. Schedule is now one page for everyone at the same address: you edit it, staff read it; it opens on Monday to Sunday, the days slide both ways, Today puts today first.
+
+### Added
+- **B-Stock dispute page in Dash** (Dash Update #238, owner 11-30). Summary, Manifest, Photos: the same as B-Stock's page, plus Remove from dispute / Put back on every disputed line of a draft. A removed line greys out in its place, the top changes with the click, nothing moves. Nothing in Processing changes; filing freezes the dispute as before.
+- **B-Stock view.** One button shows their very page full screen, with an X to leave.
+- **One table, fast** on both pages: the whole manifest with Disputed, Disputed %, Disputed value and Dispute type in front; search, filter (disputed, dispute type, pallet, category) and sort by any column.
+- **What happened -> what B-Stock sees** (owner 11-30: "create a map so we can mark what really happend and Bstock facgin maps"). The dispute window in Processing has new choices (not as described significant / minor, bad condition sells as is / cannot sell near normal price) and says what B-Stock sees for each; the dispute table shows What happened per line and opens that window. B-Stock reads only Did not receive or Damaged.
+- **A retail cut counts as not as described** (owner 11-30: "if we change retail by more than 30% DOWN it is the same as missing"). Such a line counts 100% of the MSRP the seller listed.
+- Settings (Truck disputes): damaged line 85%, retail cut 30%.
+
+### Changed
+- **One rule for what a dispute is worth**: price paid (the bid; no shipping, no fees) x (disputed % - 5%), never below $0. Not received counts 100%, damaged 85%, partly damaged its own % up to 85%. The Processing header, Close the truck, the Truck page, the Order window and the dispute all use it; the old 95% rate and the price + fees sum are gone.
+- **The MSRP is the seller's own** (owner 11-30: "the MSRP is the one used in the manifest NOT our adjusted msrp") wherever a dispute is worked out and on the Truck page.
+- **B-Stock's page and packet are simpler** (owner 11-30: "Extremely simple for Bstock"). Summary, Manifest, Photos (BOL, truck, pallets), one Download packet (Excel, BOL.jpg, Truck.jpg, and the folders Pallet photos and Damaged item photos, with clear names); no counts of what came, no adjustments, no notes.
+- **Schedule: one page for everyone** (Dash Update #239, owner 11-30: "this IS the page that should open. NOT a secpond page. As owner/super this should open for me as a editable schedul not as read only"). Store schedule on TimeClock and the sidebar's Schedule both open `/people/schedule`: whoever may edit builds the week there, everyone else reads the same page. The read-only `/schedule` page of v2.346.0 is gone; it and the older links land on the one page, and the Build link on TimeClock went with it. Every staff login can open the page; saving is still refused by the server for anyone but the schedule's managers and the owner.
+- **Schedule on a desktop: Monday to Sunday, sliding without an end** (owner 11-30: "remove the (i)", "scroll still needs to work; forward backword all", "Today also needs to exist this puts today as the first day"). It opens on Monday to Sunday with all seven days in view across the whole window (this replaces about five), each shift's times on their own line over its bar. The wheel, a trackpad, the scrollbar and the arrows slide the days forward and back without an end; Today puts today first. Dragging a bar's ends, orange until Save, works as before. The info button is gone. A phone keeps the one-day layout.
 
 ## [2.346.0] - 2026-11-30
 

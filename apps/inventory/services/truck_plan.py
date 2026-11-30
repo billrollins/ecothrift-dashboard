@@ -13,9 +13,7 @@ One call gives the Processing header and the Truck Plan window the same numbers:
   over / under.
 - **Disputes so far** = what a processor has marked: not received (manifest retail), broken (manifest retail) and
   damaged (each item's % of value lost). A finished pallet counts everything not received on it, marked or not.
-  **Worth** = (disputed retail - 5% of the truck's retail) / the truck's retail x (price + fees), never below $0.
-  Shipping is not in it. Bill's example: 50 missing on a 100 truck = (50 - 5) / 100 x (price + fees).
-  The 5% is the same setting the Truck page uses (``truck_refund_deductible``).
+  **Worth** = the dispute value, price paid x (disputed % - 5%): one rule, in ``dispute_value`` (Dash Update #238).
 - **Dispute due** = the plan's own date, else 4 business days after delivery.
 
 The Truck Plan (``TruckPlan``, one per order) holds the pricing start point, what to watch for, who is on it, the
@@ -37,7 +35,8 @@ from django.db.models import Count, Q, Sum
 from django.utils import timezone
 
 from apps.inventory.models import Item, ProcessingRow, PurchaseOrder, TruckPallet, TruckPlan
-from apps.inventory.services.truck_finalize import refund_settings, truck_lines
+from apps.inventory.services.dispute_value import Removed, dispute_totals, not_as_listed, retail_cut
+from apps.inventory.services.truck_finalize import truck_lines
 
 TARGET_MULTIPLE = Decimal('2')
 DISPUTE_BUSINESS_DAYS = 4
@@ -174,21 +173,6 @@ def on_track_total(priced_so_far: Decimal, estimated_left: Decimal) -> Decimal:
 def vs_target(on_track: Decimal, target: Decimal | None) -> Decimal | None:
     """Positive = over the target, negative = under."""
     return None if target is None else (Decimal(on_track) - Decimal(target)).quantize(_CENT)
-
-
-def dispute_worth(*, disputed_retail: Decimal, truck_retail: Decimal | None, price: Decimal | None,
-                  fees: Decimal | None, threshold: Decimal = Decimal('0.05')) -> Decimal | None:
-    """(disputed retail - 5% of the truck's retail) / the truck's retail x (price + fees). Never below $0.
-
-    Shipping is not part of it. ``None`` when the truck's retail or the price is unknown.
-    """
-    if truck_retail is None or truck_retail <= 0 or price is None:
-        return None
-    over = Decimal(disputed_retail) - threshold * Decimal(truck_retail)
-    if over <= 0:
-        return Decimal('0.00')
-    paid = Decimal(price) + Decimal(fees or 0)
-    return (over / Decimal(truck_retail) * paid).quantize(_CENT)
 
 
 def add_business_days(start: date, days: int) -> date:
@@ -344,11 +328,13 @@ def _pallet_key(code: str) -> str:
     return str(code or '').strip().lower()
 
 
-def dispute_numbers(order: PurchaseOrder, *, as_closed: bool = False, lines: list | None = None) -> dict[str, Any]:
-    """Disputed retail and what it is worth (D7), for the Processing header and for Close the truck (#88).
+def dispute_numbers(order: PurchaseOrder, *, as_closed: bool = False, lines: list | None = None,
+                    removed: Removed = frozenset()) -> dict[str, Any]:
+    """Disputed retail and what it is worth (``dispute_value``), for the Processing header and Close the truck (#88).
 
-    One rule, one function: ``as_closed`` counts everything not received, as it will be once the truck is closed.
-    A finished or finalized truck gives the same numbers either way.
+    ``as_closed`` counts everything not received, as it will be once the truck is closed. A finished or finalized truck
+    gives the same numbers either way. ``removed``: the lines taken off the truck's dispute (Close the truck passes
+    them; the header counts everything marked on the truck).
     """
     if lines is None:
         lines = truck_lines(order)
@@ -362,60 +348,40 @@ def dispute_numbers(order: PurchaseOrder, *, as_closed: bool = False, lines: lis
         or bool(pallets and all(p['done_at'] for p in pallets))
     )
 
-    truck_retail = _ZERO
-    lines_without_retail = 0
-    sums = {k: {'units': _ZERO, 'retail': _ZERO} for k in ('not_received', 'broken', 'damaged')}
-    damaged_items = 0
-    for line in lines:
-        ur = line['unit_retail']
-        if ur is None:
-            lines_without_retail += 1
-        else:
-            truck_retail += line['units']['manifest'] * ur
+    def missing_units(line: dict[str, Any]) -> Decimal:
         # A finished pallet (or truck): everything not received counts. Before that, only what was marked.
         finished = truck_done or (line['pallet_code'] and _pallet_key(line['pallet_code']) in done_codes)
-        parts = {
-            'not_received': line['units']['missing'] if finished else line['marked_missing'],
-            'broken': line['units']['broken'],
-            'damaged': line['units']['disputed'],
-        }
-        damaged_items += line['disputed_items']
-        for key, units in parts.items():
-            sums[key]['units'] += units
-            if ur is not None:
-                sums[key]['retail'] += units * ur
-    if not truck_retail and order.retail_value:
-        truck_retail = order.retail_value
+        return line['units']['missing'] if finished else line['marked_missing']
 
-    threshold = refund_settings()['deductible']
-    disputed_retail = sum((s['retail'] for s in sums.values()), _ZERO)
-    threshold_retail = threshold * truck_retail
-    worth = dispute_worth(
-        disputed_retail=disputed_retail,
-        truck_retail=truck_retail or None,
-        price=order.purchase_cost,
-        fees=order.fees,
-        threshold=threshold,
+    t = dispute_totals(order, lines, removed=removed, missing_units=missing_units)
+    parts = t['parts']
+    cut = retail_cut()
+    damaged_items = sum(
+        line['disputed_items'] for line in lines
+        if (line['manifest_row_id'], 'disputed') not in removed and not not_as_listed(line, cut)
     )
-    items = sums['not_received']['units'] + sums['broken']['units'] + Decimal(damaged_items)
+    # Not as listed counts as not received.
+    gone_units = parts['missing']['units'] + parts['listed']['units']
+    gone_value = parts['missing']['value'] + parts['listed']['value']
+    items = gone_units + parts['broken']['units'] + Decimal(damaged_items)
     return {
         'items': _units(items),
-        'retail': _money(disputed_retail),
-        'retail_pct': round(float(disputed_retail) * 100 / float(truck_retail), 1) if truck_retail else None,
+        'retail': _money(t['disputed_retail']),
+        'retail_pct': t['disputed_pct'],
         'parts': {
-            'not_received': {'units': _units(sums['not_received']['units']), 'retail': _money(sums['not_received']['retail'])},
-            'broken': {'units': _units(sums['broken']['units']), 'retail': _money(sums['broken']['retail'])},
-            'damaged': {'units': damaged_items, 'retail': _money(sums['damaged']['retail'])},
+            'not_received': {'units': _units(gone_units), 'retail': _money(gone_value)},
+            'broken': {'units': _units(parts['broken']['units']), 'retail': _money(parts['broken']['value'])},
+            'damaged': {'units': damaged_items, 'retail': _money(parts['disputed']['value'])},
         },
-        'truck_retail': _money(truck_retail) if truck_retail else None,
-        'threshold_pct': round(float(threshold) * 100, 1),
-        'threshold_retail': _money(threshold_retail) if truck_retail else None,
-        'over_threshold': bool(truck_retail) and disputed_retail > threshold_retail,
-        'price_plus_fees': (
-            _money((order.purchase_cost or _ZERO) + (order.fees or _ZERO)) if order.purchase_cost is not None else None
-        ),
-        'worth': _money(worth),
-        'lines_without_retail': lines_without_retail,
+        'truck_retail': _money(t['manifest_retail']),
+        'threshold_pct': round(float(t['first_pct']) * 100, 1),
+        'damaged_pct': round(float(t['damaged_pct']) * 100, 1),
+        'threshold_retail': _money(t['first_retail']) if t['manifest_retail'] else None,
+        'over_threshold': bool(t['manifest_retail']) and t['disputed_retail'] > t['first_retail'],
+        'price_paid': _money(t['price']),
+        'worth': _money(t['value']),
+        'sum': t['sum'],
+        'lines_without_retail': t['lines_without_retail'],
     }
 
 

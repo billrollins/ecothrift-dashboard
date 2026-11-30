@@ -5,8 +5,8 @@ The step, for one order:
 
 1. **What did not come, what came broken or damaged, what was added**, each with retail
    (``truck_finalize.truck_lines``, the Truck page's own lines).
-2. **The claim** by the header's rule (D7): ``truck_plan.dispute_numbers(order, as_closed=True)``. One rule in one
-   function; on a finished truck it is the very number the Processing header shows.
+2. **The claim** by the header's rule (``dispute_value``): ``truck_plan.dispute_numbers(order, as_closed=True)``, without
+   the lines taken off the truck's dispute (Dash Update #238).
 3. **A claim list to copy** into B-Stock (``bstock_disputes.affected_lines``: line, units, retail, reason, total), and
    the link to the public dispute page once a claim record exists.
 4. **Filed on / amount asked**, later **amount back / the date**. They are kept on the truck's ``BStockDispute``
@@ -31,6 +31,7 @@ from django.utils import timezone
 
 from apps.inventory.models import BStockDispute, Item, PurchaseOrder, TruckPallet
 from apps.inventory.services import bstock_disputes
+from apps.inventory.services.dispute_value import newest_dispute, removed_keys
 from apps.inventory.services.truck_finalize import truck_lines
 from apps.inventory.services.truck_plan import dispute_due_date, dispute_numbers, own_plan
 
@@ -38,11 +39,6 @@ _CENT = Decimal('0.01')
 _ZERO = Decimal('0')
 # The count-down looks at trucks delivered this recently; older ones are on the Truck page, not nagged about.
 UNFILED_LOOKBACK_DAYS = 30
-_REASONS = {
-    bstock_disputes.ISSUE_MISSING: 'Not received',
-    bstock_disputes.ISSUE_BROKEN: 'Broken',
-    bstock_disputes.ISSUE_DISPUTED: 'Damaged',
-}
 
 
 def _money(v: Decimal | None) -> str | None:
@@ -86,7 +82,7 @@ def business_days_left(due: date, today: date) -> int:
 
 def claim_record(order: PurchaseOrder) -> BStockDispute | None:
     """The truck's claim: its newest B-Stock dispute record."""
-    return BStockDispute.objects.filter(purchase_order=order).order_by('-created_at', '-pk').first()
+    return newest_dispute(order)
 
 
 def _record_out(record: BStockDispute | None) -> dict[str, Any]:
@@ -137,15 +133,17 @@ def claim_lines(order: PurchaseOrder, record: BStockDispute | None) -> list[dict
     if record is not None and record.status != BStockDispute.STATUS_DRAFT and record.snapshot.get('lines') is not None:
         lines = record.snapshot['lines']
     else:
-        lines = bstock_disputes.affected_lines(order)
+        lines = bstock_disputes.kept_lines(order, removed_keys(record))
     return [
         {
             'row_number': line['row_number'],
             'title': line['title'],
-            'reason': _REASONS.get(line['issue'], line['issue']),
+            'reason': line['issue'],
             'units': line['units'],
             'unit_retail': line['unit_retail'],
             'total_retail': line['total_retail'],
+            'disputed_pct': line.get('disputed_pct'),
+            'disputed_value': line.get('disputed_value'),
             'upc': line.get('upc') or '',
             'pallet_id': line.get('pallet_id') or '',
             'lpn': line.get('lpn') or '',
@@ -164,19 +162,24 @@ def copy_text(order: PurchaseOrder, lines: list[dict[str, Any]], numbers: dict[s
 
     extra = [(name, key) for name, key in (('UPC', 'upc'), ('Pallet', 'pallet_id')) if any(line[key] for line in lines)]
     out = [f'Order {order.order_number}: items not received or damaged', '']
-    out.append('\t'.join(['Line', 'Item', 'Units', 'Retail each', 'Retail total', 'Reason'] + [name for name, _key in extra]))
+    out.append('\t'.join(
+        ['Line', 'Item', 'Units', 'Retail each', 'Retail total', 'Disputed %', 'Disputed value', 'Reason']
+        + [name for name, _key in extra]
+    ))
     for line in lines:
         out.append('\t'.join([
             str(line['row_number']), line['title'], units(line['units']),
-            dollars(line['unit_retail']), dollars(line['total_retail']), line['reason'],
+            dollars(line['unit_retail']), dollars(line['total_retail']),
+            f"{line['disputed_pct']:g}%" if line.get('disputed_pct') is not None else '', dollars(line.get('disputed_value')),
+            line['reason'],
         ] + [line[key] for _name, key in extra]))
     total_units = sum(Decimal(str(line['units'])) for line in lines)
-    total_retail = sum((Decimal(line['total_retail']) for line in lines if line['total_retail']), _ZERO)
-    out += ['', f'Total: {units(total_units)} units, {dollars(total_retail) or "$0.00"} manifest retail']
+    total_value = sum((Decimal(line['disputed_value']) for line in lines if line.get('disputed_value')), _ZERO)
+    out += ['', f'Total: {units(total_units)} units, {dollars(total_value) or "$0.00"} disputed retail']
     if numbers.get('truck_retail') and numbers.get('retail_pct') is not None:
         out.append(f"That is {numbers['retail_pct']}% of the truck's {dollars(numbers['truck_retail'])} manifest retail.")
     if numbers.get('worth') and Decimal(numbers['worth']) > 0:
-        out.append(f"Amount asked: {dollars(numbers['worth'])}")
+        out.append(f"Dispute value: {numbers['sum']}")
     return '\n'.join(out)
 
 
@@ -213,8 +216,8 @@ def _warnings(order: PurchaseOrder, state: str, late: bool = False) -> list[str]
 def close_payload(order: PurchaseOrder, *, link_for=None) -> dict[str, Any]:
     """Everything the Close the truck step shows."""
     lines = truck_lines(order)
-    numbers = dispute_numbers(order, as_closed=True, lines=lines)
     record = claim_record(order)
+    numbers = dispute_numbers(order, as_closed=True, lines=lines, removed=removed_keys(record))
     state = claim_state(order, numbers, record)
     added = Item.objects.filter(purchase_order=order, manifest_row__isnull=True).exclude(
         status__in=('intake', 'processing', 'lost'),
@@ -263,7 +266,7 @@ def close_payload(order: PurchaseOrder, *, link_for=None) -> dict[str, Any]:
 def record_filed(user, order: PurchaseOrder, data: dict) -> BStockDispute:
     """The claim was filed on B-Stock (by a person, there): keep the day, the amount asked and B-Stock's id.
 
-    Filing freezes the claim lines (the existing ``update_dispute`` rule). No amount given = the claim by D7.
+    Filing freezes the claim lines (the existing ``update_dispute`` rule). No amount given = the dispute value.
     """
     filed_on = _day(data.get('filed_on'), 'Filed on') or timezone.localdate()
     if filed_on > timezone.localdate():
@@ -274,7 +277,7 @@ def record_filed(user, order: PurchaseOrder, data: dict) -> BStockDispute:
         if record is None or record.status in BStockDispute.CLOSED_STATUSES:
             record = bstock_disputes.create_dispute(user, order)
         if asked is None:
-            worth = dispute_numbers(order, as_closed=True)['worth']
+            worth = dispute_numbers(order, as_closed=True, removed=removed_keys(record))['worth']
             asked = Decimal(worth) if worth else None
         patch: dict[str, Any] = {}
         if record.status == BStockDispute.STATUS_DRAFT:
@@ -332,7 +335,7 @@ def record_money_back(order: PurchaseOrder, data: dict) -> BStockDispute:
 
 
 def unfiled_claims(today: date | None = None) -> list[dict[str, Any]]:
-    """Trucks delivered lately with a claim worth filing (above $0 so far, by D7) that is not filed, soonest due first."""
+    """Trucks delivered lately with a claim worth filing (above $0 so far) that is not filed, soonest due first."""
     today = today or timezone.localdate()
     since = today - timedelta(days=UNFILED_LOOKBACK_DAYS)
     filed_ids = set(

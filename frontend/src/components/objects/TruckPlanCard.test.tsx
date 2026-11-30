@@ -27,7 +27,7 @@ function windowData(plan: TruckPlanDTO, over: Partial<TruckPlanWindowDTO> = {}):
     },
     disputes: {
       items: 0, retail: '0.00', retail_pct: 0, truck_retail: '1000.00', threshold_pct: 5, threshold_retail: '50.00',
-      over_threshold: false, price_plus_fees: '220.00', worth: '0.00', lines_without_retail: 0,
+      over_threshold: false, price_paid: '200.00', worth: '0.00', sum: '', lines_without_retail: 0,
       parts: { not_received: { units: 0, retail: '0.00' }, broken: { units: 0, retail: '0.00' }, damaged: { units: 0, retail: '0.00' } },
     },
     dates: { delivered: '2026-11-05', expected_delivery: null, dispute_due: '2026-11-11', dispute_due_from_plan: false, dispute_business_days: 4 },

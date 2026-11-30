@@ -201,9 +201,9 @@ export const SETTINGS_LAYOUT: SettingsTabDef[] = [
       },
       {
         id: 'trucks',
-        title: 'Truck finalize',
-        help: "How 'what we can expect back' is worked out for missing and broken goods (B-Stock's rule).",
-        keys: ['truck_refund_rate', 'truck_refund_deductible'],
+        title: 'Truck disputes',
+        help: 'What a dispute is worth: price paid x (disputed % - the first share).',
+        keys: ['truck_refund_deductible', 'truck_dispute_damaged_pct', 'truck_dispute_retail_cut_pct'],
       },
       {
         id: 'shrink-age',

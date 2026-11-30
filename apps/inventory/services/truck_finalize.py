@@ -13,13 +13,10 @@ Per manifest line (from ``truck_pallets.manifest_line_accounting``):
   lost, in manifest units (Dash Update #1, Bill 2026-11-03: disputed items count toward the claim).
 - **Added** = items checked in with no manifest line (units and their own retail).
 
-All $ are at the manifest unit retail. Lines with no unit retail count in units only (flagged).
+All $ are at the seller's own MSRP on the manifest (``dispute_value.seller_msrp``). Lines with no unit retail count in units only (flagged).
 
-**What we can expect back** follows B-Stock's rule: the seller refunds ``truck_refund_rate`` (95%) of the sale
-price (the hammer price: no fees, no shipping) for the share of manifest retail claimed (missing + broken + disputed), after
-the first ``truck_refund_deductible`` (5%) of manifest retail, which is never refunded:
-
-    refund = rate x sale price x max(0, claimed $ - deductible x manifest $) / manifest $
+**What we can expect back** is the one rule in ``dispute_value``: price paid x (disputed % - 5%). When the truck has a
+B-Stock dispute, only the lines kept on it count.
 """
 
 from __future__ import annotations
@@ -32,34 +29,15 @@ from django.db import transaction
 from django.db.models import Count, Sum
 from django.utils import timezone
 
-from apps.core.models import AppSetting
 from apps.inventory.models import Item, ManifestAdjustment, ManifestRow, PurchaseOrder
+from apps.inventory.services.dispute_value import dispute_totals, newest_dispute, our_retail, removed_keys, seller_msrp
 from apps.inventory.services.truck_pallets import _user_name, manifest_line_accounting, pallet_ledger
 
-DEFAULT_REFUND_RATE = Decimal('0.95')
-DEFAULT_DEDUCTIBLE = Decimal('0.05')
 _ZERO = Decimal('0')
 _CENT = Decimal('0.01')
 _TOTAL_KEYS = (
     'manifest', 'unfulfilled', 'expected', 'received', 'missing', 'over', 'broken', 'disputed',
 )
-
-
-def _fraction_setting(key: str, default: Decimal) -> Decimal:
-    try:
-        value = Decimal(str(AppSetting.objects.get(key=key).value))
-    except (AppSetting.DoesNotExist, ArithmeticError, TypeError, ValueError):
-        return default
-    if value < 0 or value > 1:
-        return default
-    return value
-
-
-def refund_settings() -> dict[str, Decimal]:
-    return {
-        'rate': _fraction_setting('truck_refund_rate', DEFAULT_REFUND_RATE),
-        'deductible': _fraction_setting('truck_refund_deductible', DEFAULT_DEDUCTIBLE),
-    }
 
 
 def _money(v: Decimal | None) -> str | None:
@@ -71,23 +49,19 @@ def _units(v: Decimal) -> float:
     return round(q, 1) if abs(q - round(q)) > 0.05 else float(round(q))
 
 
-def expected_refund(*, sale_price: Decimal | None, manifest_retail: Decimal, claimed_retail: Decimal,
-                    rate: Decimal, deductible: Decimal) -> dict[str, Any]:
-    """B-Stock's refund for a claim (see module docstring). ``None`` amounts when the sale price is unknown."""
-    kept = deductible * manifest_retail
-    refundable_retail = max(_ZERO, claimed_retail - kept)
-    share = (refundable_retail / manifest_retail) if manifest_retail else _ZERO
-    amount = (rate * sale_price * share) if sale_price is not None else None
+def refund_out(t: dict[str, Any]) -> dict[str, Any]:
+    """The Truck page's "What we can expect back", from ``dispute_value.dispute_totals``."""
     return {
-        'sale_price': _money(sale_price),
-        'rate': float(rate),
-        'deductible': float(deductible),
-        'claimed_retail': _money(claimed_retail),
-        'claimed_pct': round(float(claimed_retail) * 100 / float(manifest_retail), 1) if manifest_retail else None,
-        'not_refunded_retail': _money(min(kept, claimed_retail)),
-        'refundable_retail': _money(refundable_retail),
-        'refundable_share': round(float(share) * 100, 2),
-        'amount': _money(amount),
+        'sale_price': _money(t['price']),
+        'deductible': float(t['first_pct']),
+        'claimed_retail': _money(t['disputed_retail']),
+        'claimed_pct': t['disputed_pct'],
+        'manifest_retail': _money(t['manifest_retail']),
+        'sum': t['sum'],
+        'amount': _money(t['value']),
+        # Read by a Truck page left open over the release that dropped them (Dash Update #238).
+        'rate': 1.0,
+        'refundable_share': round(max(0.0, (t['disputed_pct'] or 0.0) - float(t['first_pct']) * 100), 2),
     }
 
 
@@ -106,6 +80,8 @@ def _adjusted_units(order: PurchaseOrder) -> tuple[dict[int, int], dict[int, Dec
 def truck_lines(order: PurchaseOrder) -> list[dict[str, Any]]:
     """Every manifest line with unfulfilled / expected / received / missing / over / broken, units and $."""
     adj_units, adj_refunds = _adjusted_units(order)
+    msrp = seller_msrp(order)
+    ours = our_retail(order) if msrp else {}
     out = []
     for line in manifest_line_accounting(order):
         m_units = line['manifest_units']
@@ -126,7 +102,7 @@ def truck_lines(order: PurchaseOrder) -> list[dict[str, Any]]:
             min(m_units - broken, m_units * line['disputed_units'] / Decimal(exp_proc))
             if exp_proc else line['disputed_units']
         )
-        ur = line['unit_retail']
+        ur = msrp.get(line['row_number'], line['unit_retail'])
 
         def dollars(u: Decimal) -> Decimal | None:
             return None if ur is None else u * ur
@@ -137,6 +113,8 @@ def truck_lines(order: PurchaseOrder) -> list[dict[str, Any]]:
             'title': line['title'],
             'pallet_code': line['pallet_code'],
             'unit_retail': ur,
+            'seller_msrp': msrp.get(line['row_number']),
+            'our_retail': ours.get(line['manifest_row_id'], line['unit_retail']),
             'units': {
                 'manifest': m_units, 'unfulfilled': unf, 'expected': expected, 'received': received,
                 'missing': missing, 'over': over, 'broken': broken, 'disputed': disputed,
@@ -147,6 +125,17 @@ def truck_lines(order: PurchaseOrder) -> list[dict[str, Any]]:
                 'broken': dollars(broken), 'disputed': dollars(disputed),
             },
             'disputed_items': line['disputed_items'],
+            # The partly damaged items themselves, in manifest units (``units['disputed']`` is their value lost).
+            'partial_units': (
+                min(m_units - broken, m_units * Decimal(line['disputed_items']) / Decimal(exp_proc))
+                if exp_proc else Decimal(line['disputed_items'])
+            ),
+            # Came, but not as described, in manifest units (``dispute_value`` counts them like not received).
+            'listed_units': (
+                min(m_units - broken, m_units * Decimal(line['listed_units']) / Decimal(exp_proc))
+                if exp_proc else Decimal(line['listed_units'])
+            ),
+            'minor_difference': line['minor_difference'],
             # Items a processor marked not received, in manifest units (the Processing header's "so far" count).
             'marked_missing': min(
                 missing,
@@ -216,14 +205,7 @@ def truck_report(order: PurchaseOrder, *, all_lines: bool = False) -> dict[str, 
         status__in=('intake', 'processing', 'lost'),
     ).aggregate(n=Count('pk'), retail=Sum('retail'))
 
-    settings = refund_settings()
-    refund = expected_refund(
-        sale_price=order.purchase_cost,
-        manifest_retail=retail['manifest'],
-        claimed_retail=retail['missing'] + retail['broken'] + retail['disputed'],
-        rate=settings['rate'],
-        deductible=settings['deductible'],
-    )
+    refund = refund_out(dispute_totals(order, lines, removed=removed_keys(newest_dispute(order))))
     ledger = pallet_ledger(order)
     shown = [line for line in lines if all_lines or _has_problem(line)]
     finalized_by = order.truck_finalized_by

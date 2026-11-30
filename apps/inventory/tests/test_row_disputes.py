@@ -71,7 +71,7 @@ class RowDisputeTests(TruckFinalizeBase):
         parts = truck_summary(self.order)['disputes']['parts']
         self.assertEqual(parts['not_received']['units'], 3)                # the header's Disputed figure
         lines = affected_lines(self.order)
-        mine = [ln for ln in lines if ln['row_number'] == 1 and ln['issue'] == 'Not received']
+        mine = [ln for ln in lines if ln['row_number'] == 1 and ln['issue'] == 'Did not receive']
         self.assertEqual(len(mine), 1)
         self.assertGreaterEqual(mine[0]['units'], 3)          # unprocessed units count as missing too, as before
 
@@ -82,17 +82,25 @@ class RowDisputeTests(TruckFinalizeBase):
         u = self._line()['units']
         self.assertEqual((u['missing'], u['broken'], u['disputed']), (Decimal('0'), Decimal('2'), Decimal('0.5')))
         issues = {ln['issue'] for ln in affected_lines(self.order) if ln['row_number'] == 1}
-        self.assertEqual(issues, {'Damaged', 'Damaged (partial)'})
+        self.assertEqual(issues, {'Damaged', 'Damaged'})
 
     def test_left_to_process_drops_by_exactly_the_disputed_units(self):
         before = truck_summary(self.order)['on_track']['units_left']
         self._dispute(reason='did_not_come', units=3)
         self.assertEqual(truck_summary(self.order)['on_track']['units_left'], before - 3)   # the row's other 7 still count
 
-    def test_wrong_item_counts_as_damaged(self):
+    def test_wrong_item_counts_as_not_as_described(self):
         self._dispute(idx=1, reason='wrong_item', units=5)
-        u = self._line(1)['units']
-        self.assertEqual((u['broken'], u['missing']), (Decimal('5'), Decimal('0')))
+        line = self._line(1)
+        self.assertEqual((line['units']['broken'], line['units']['missing'], line['listed_units']), (0, 0, 5))
+
+    def test_a_reason_that_is_not_disputed_needs_a_checked_in_item_and_no_photo(self):
+        r = self._dispute(reason='bad_sellable', units=1)
+        self.assertIn('check the item in first', r.data['detail'])
+        self._check_in(0, 10)
+        r = self._dispute(reason='bad_sellable', units=1, item_id=self._items()[0].pk, photos=0)
+        self.assertEqual(r.data['dispute']['bstock'], '')
+        self.assertEqual(affected_lines(self.order), [ln for ln in affected_lines(self.order) if ln['row_number'] != 1])
 
     def test_the_disputed_units_leave_the_row_and_a_check_in_finishes_it(self):
         self._dispute(reason='did_not_come', units=8)
@@ -121,7 +129,7 @@ class RowDisputeTests(TruckFinalizeBase):
         self.assertEqual(again.status_code, 400)
 
     def test_plain_refusals(self):
-        self.assertIn('Pick what is wrong', self._dispute(reason='lost', units=1).data['detail'])
+        self.assertIn('Pick what happened', self._dispute(reason='lost', units=1).data['detail'])
         self.assertIn('how many', self._dispute(reason='broken', units=0).data['detail'])
         self.assertIn('10 units left', self._dispute(reason='broken', units=11).data['detail'])
         self.assertIn('between 1% and 100%', self._dispute(reason='other', units=1, pct_lost=0).data['detail'])
@@ -206,26 +214,25 @@ class RowDisputeTests(TruckFinalizeBase):
         self._dispute(reason='broken', units=2, photos=2)
         self._dispute(reason='missing_parts', units=1, pct_lost=40, photos=1)
         self._dispute(reason='did_not_come', units=3)
-        by_issue = {ln['issue']: ln for ln in affected_lines(self.order) if ln['row_number'] == 1}
-        self.assertEqual(len(by_issue['Damaged']['photo_ids']), 2)
-        self.assertEqual(len(by_issue['Damaged (partial)']['photo_ids']), 1)
-        self.assertEqual(by_issue['Not received']['photo_ids'], [])
+        by_issue = {ln['issue_key']: ln for ln in affected_lines(self.order) if ln['row_number'] == 1}
+        self.assertEqual(len(by_issue['broken']['photo_ids']), 2)
+        self.assertEqual(len(by_issue['disputed']['photo_ids']), 1)
+        self.assertEqual(by_issue['missing']['photo_ids'], [])
 
         dispute = create_dispute(self.user, self.order)
         anon = APIClient()
         page = anon.get(f'/dispute/{dispute.token}/')
         self.assertEqual(page.status_code, 200)
         html = page.content.decode()
-        self.assertIn('Photos of the damage, by line', html)
-        self.assertIn('Line 1 · Damaged (partial)', html)
-        self.assertIn('2 photos below', html)
-        first = by_issue['Damaged']['photo_ids'][0]
+        self.assertIn('Line 1 - Damaged - photo 2', html)
+        self.assertIn('Line 1 - Damaged - photo 1', html)
+        first = by_issue['broken']['photo_ids'][0]
         self.assertIn(f'/dispute/{dispute.token}/line-photo/{first}/', html)
         self.assertEqual(anon.get(f'/dispute/{dispute.token}/line-photo/{first}/').status_code, 302)
         zf = zipfile.ZipFile(io.BytesIO(b''.join(anon.get(f'/dispute/{dispute.token}/dispute.zip').streaming_content)))
-        shots = [n for n in zf.namelist() if n.startswith('photos/')]
+        shots = [n for n in zf.namelist() if n.startswith('Damaged item photos/')]
         self.assertEqual(len(shots), 3)
-        self.assertTrue(any('Line 1 - Damaged - photo 1' in n for n in shots), shots)
+        self.assertTrue(any(n.endswith(' photo 3.jpg') for n in shots), shots)
 
     def test_undone_and_other_trucks_photos_stay_off_the_list(self):
         r = self._dispute(reason='broken', units=1)

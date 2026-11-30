@@ -88,7 +88,7 @@ export function templateInfo(id: PageTemplate): TemplateInfo | undefined {
 const TEMPLATE: Record<string, PageTemplate> = {
   // Home and account
   dashboard: 'overview', today: 'overview', routines: 'form', documents: 'list-detail', dashFixes: 'list-detail',
-  hrRequests: 'list-detail', profile: 'record', storeSchedule: 'calendar',
+  hrRequests: 'list-detail', profile: 'record',
   // Dash Home tabs (2026-11-13): HR (staff view), Calendar (being designed), Messages
   homeHr: 'overview', homeCalendar: 'calendar', homeMessages: 'list-detail',
   photoDrops: 'list-detail',
@@ -152,7 +152,6 @@ export const NO_WORKSPACE = { id: 'none', label: 'Not in a workspace sidebar' };
 /** Home pages and the avatar menu: for everyone, outside the workspaces. HR > Requests (staff view) opens from Home > HR. */
 const HOME_IDS = new Set([
   'dashboard', 'today', 'routines', 'documents', 'dashFixes', 'profile', 'homeHr', 'homeCalendar', 'homeMessages', 'hrRequests',
-  'storeSchedule',
 ]);
 
 /** The workspace that lists the page as its own; for a page only ever a shortcut (owner tools), the first that links it. */

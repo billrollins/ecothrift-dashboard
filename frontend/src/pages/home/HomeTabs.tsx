@@ -7,7 +7,7 @@ import { useInPhoneShell } from '../../components/layout/phoneShell';
 import { dutyColors } from '../../components/duty/tokens';
 import { t } from '../../i18n/routines';
 import { useAuth } from '../../hooks/useAuth';
-import { STORE_SCHEDULE_PATH } from '../people/storeSchedule';
+import { SCHEDULE_PATH } from '../people/schedulePath';
 import { ProfileTab } from './ProfileTab';
 
 /*
@@ -65,7 +65,7 @@ export function CalendarHomeTab() {
     <FloorPage title={t('calendarTab', lang)} subtitle="Store events, my shifts, trucks and meetings in one place">
       <Box sx={grid}>
         <Tile title="Coming soon" text="The calendar is being designed: store hours and holidays, your shifts, meetings, trucks arriving and sales, with filters you can stack." soon />
-        <Tile title="This week's schedule" text="Who works when, for now." to={STORE_SCHEDULE_PATH} />
+        <Tile title="This week's schedule" text="Who works when, for now." to={SCHEDULE_PATH} />
       </Box>
     </FloorPage>
   );

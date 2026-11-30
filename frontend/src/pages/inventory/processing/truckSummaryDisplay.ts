@@ -127,7 +127,7 @@ export function disputeDetail(d: TruckDisputesDTO): string[] {
   const p = d.parts;
   const out = [
     `Not received: ${plural(p.not_received.units, 'unit', 'units')}, ${money(p.not_received.retail)} retail.`,
-    `Broken: ${plural(p.broken.units, 'unit', 'units')}, ${money(p.broken.retail)} retail.`,
+    `Broken: ${plural(p.broken.units, 'unit', 'units')}, ${money(p.broken.retail)} retail${d.damaged_pct != null ? ` (at ${count(d.damaged_pct)}%)` : ''}.`,
     `Damaged: ${plural(p.damaged.units, 'item', 'items')}, ${money(p.damaged.retail)} retail (each at its share of value lost).`,
     `Disputed so far: ${money(d.retail)}${d.retail_pct != null ? `, ${d.retail_pct}% of the truck's ${money(d.truck_retail)} retail` : ''}.`,
   ];
@@ -140,14 +140,14 @@ export function disputeDetail(d: TruckDisputesDTO): string[] {
   return out;
 }
 
-/** The sum behind "Dispute worth", in the order Bill says it. */
+/** The sum behind "Dispute worth": price paid x (disputed % - 5%), worked out on the server. */
 export function worthSum(d: TruckDisputesDTO): string {
   if (d.worth == null || d.truck_retail == null || d.threshold_retail == null) return 'Needs the truck retail and the price we paid.';
   // Under the line the sum would come out below $0, so say that instead of a sum that "equals" $0.00.
   if ((num(d.retail) ?? 0) <= (num(d.threshold_retail) ?? 0)) {
     return `${money(d.retail)} disputed is under the ${money(d.threshold_retail)} line, so $0.00`;
   }
-  return `(${money(d.retail)} - ${money(d.threshold_retail)}) / ${money(d.truck_retail)} x ${money(d.price_plus_fees)} = ${money(d.worth)}`;
+  return d.sum;
 }
 
 export function worthHeadline(s: TruckSummaryDTO | undefined): SummaryHeadline {
@@ -155,9 +155,9 @@ export function worthHeadline(s: TruckSummaryDTO | undefined): SummaryHeadline {
   const d = s.disputes;
   const worth = num(d.worth);
   const detail = [
-    `(Disputed retail - the ${count(d.threshold_pct)}% line) / truck retail x (price + fees).`,
+    `Price paid x (disputed % - ${count(d.threshold_pct)}%).`,
     worthSum(d),
-    'Never below $0. Shipping is not in it.',
+    'Never below $0. Shipping and fees are not in it.',
   ];
   const gap = (num(d.threshold_retail) ?? 0) - (num(d.retail) ?? 0);
   if (d.threshold_retail != null && gap > 0) detail.push(`${money(gap)} more disputed retail reaches the line.`);

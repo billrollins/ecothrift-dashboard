@@ -9,11 +9,11 @@ from django.test import SimpleTestCase, TestCase
 from rest_framework.test import APIClient
 
 from apps.inventory.models import Item, ManifestRow, ProcessingRow, PurchaseOrder, TruckPlan, Vendor
+from apps.inventory.services.dispute_value import dispute_value, line_parts, sum_text
 from apps.inventory.services.truck_plan import (
     MIN_RATE_ITEMS,
     add_business_days,
     default_target,
-    dispute_worth,
     estimate_left,
     on_track_total,
     pick_rate,
@@ -104,32 +104,59 @@ class OnTrackMathTests(SimpleTestCase):
                          (None, ''))
 
 
-class DisputeWorthTests(SimpleTestCase):
-    def test_fifty_missing_on_a_hundred_truck(self):
-        # Bill's example: 50 missing on a 100 truck = (50 - 5) / 100 x (price + fees).
-        worth = dispute_worth(
-            disputed_retail=Decimal('50'), truck_retail=Decimal('100'), price=Decimal('300'), fees=Decimal('20'),
-        )
-        self.assertEqual(worth, Decimal('144.00'))   # 45% of $320
+class DisputeValueTests(SimpleTestCase):
+    """Dash Update #238: price paid x (disputed % - 5%), never below $0."""
 
-    def test_shipping_is_not_in_it(self):
-        # The function has no shipping to add: a truck with $0 fees is worth its share of the price alone.
-        worth = dispute_worth(
-            disputed_retail=Decimal('50'), truck_retail=Decimal('100'), price=Decimal('300'), fees=None,
+    def _value(self, disputed, manifest='100', price='300'):
+        return dispute_value(
+            price=Decimal(price) if price is not None else None, disputed_retail=Decimal(disputed),
+            manifest_retail=Decimal(manifest) if manifest is not None else None, first=Decimal('0.05'),
         )
-        self.assertEqual(worth, Decimal('135.00'))
+
+    def test_fifty_missing_on_a_hundred_truck(self):
+        self.assertEqual(self._value('50'), Decimal('135.00'))   # $300 x (50% - 5%)
 
     def test_never_below_zero(self):
         for disputed in ('0', '3', '5'):   # nothing, under the 5% line, exactly on it
-            worth = dispute_worth(
-                disputed_retail=Decimal(disputed), truck_retail=Decimal('100'), price=Decimal('300'), fees=Decimal('20'),
-            )
-            self.assertEqual(worth, Decimal('0.00'))
+            self.assertEqual(self._value(disputed), Decimal('0.00'))
 
     def test_unknown_retail_or_price(self):
-        self.assertIsNone(dispute_worth(disputed_retail=Decimal('50'), truck_retail=None, price=Decimal('1'), fees=None))
-        self.assertIsNone(dispute_worth(disputed_retail=Decimal('50'), truck_retail=Decimal('0'), price=Decimal('1'), fees=None))
-        self.assertIsNone(dispute_worth(disputed_retail=Decimal('50'), truck_retail=Decimal('100'), price=None, fees=Decimal('9')))
+        self.assertIsNone(self._value('50', manifest=None))
+        self.assertIsNone(self._value('50', manifest='0'))
+        self.assertIsNone(self._value('50', price=None))
+
+    def test_the_sum_in_plain_numbers(self):
+        self.assertEqual(
+            sum_text(price=Decimal('2802'), pct=32.6, first=Decimal('0.05'), value=Decimal('773.85')),
+            '$2,802.00 x (32.6% - 5%) = $773.85',
+        )
+
+    def _line(self, **units):
+        u = {'manifest': Decimal(10), 'expected': Decimal(10), 'missing': Decimal(0), 'broken': Decimal(0), 'disputed': Decimal(0)}
+        u.update({k: Decimal(str(v)) for k, v in units.items() if k in u})
+        return {'units': u, 'unit_retail': Decimal('100'), 'partial_units': Decimal(str(units.get('partial', 0)))}
+
+    def test_a_lines_percent(self):
+        parts = line_parts(self._line(missing=2, broken=1, disputed='0.5', partial=1), damaged=Decimal('0.85'), cut=Decimal('0.30'))
+        self.assertEqual(
+            [(p['key'], p['units'], p['pct'], p['value']) for p in parts],
+            [('missing', 2, 1, 200), ('broken', 1, Decimal('0.85'), 85), ('disputed', 1, Decimal('0.5'), 50)],
+        )
+
+    def test_partial_damage_is_never_above_the_damaged_percent(self):
+        parts = line_parts(self._line(disputed='1.9', partial=2), damaged=Decimal('0.85'), cut=Decimal('0.30'))
+        self.assertEqual((parts[0]['pct'], parts[0]['value']), (Decimal('0.85'), Decimal('170')))
+
+
+    def test_a_retail_cut_of_more_than_thirty_percent_is_the_same_as_missing(self):
+        # Bill 11-30: a $9,999 item that is worth $299.99 did not come, whatever state the one that came is in.
+        line = {**self._line(missing=2, broken=1), 'seller_msrp': Decimal('100'), 'our_retail': Decimal('69.99')}
+        parts = line_parts(line, damaged=Decimal('0.85'), cut=Decimal('0.30'))
+        self.assertEqual([(p['key'], p['units'], p['pct'], p['value']) for p in parts], [('missing', 2, 1, 200), ('listed', 8, 1, 800)])
+        # Exactly 30% down, a rise, or an unknown retail is not a cut.
+        for ours in ('70.00', '250.00', None, '0'):
+            line['our_retail'] = None if ours is None else Decimal(ours)
+            self.assertNotIn('listed', [p['key'] for p in line_parts(line, damaged=Decimal('0.85'), cut=Decimal('0.30'))])
 
 
 class DisputeDueTests(SimpleTestCase):
@@ -245,12 +272,13 @@ class DisputesSoFarTests(TruckSummaryBase):
         Item.objects.filter(pk=line2[2].pk).update(dispute_type='cosmetic_damage', dispute_pct_loss=50)   # $50
         d = self._summary()['disputes']
         self.assertEqual(d['parts']['not_received'], {'units': 1, 'retail': '100.00'})
-        self.assertEqual(d['parts']['broken'], {'units': 1, 'retail': '100.00'})
+        self.assertEqual(d['parts']['broken'], {'units': 1, 'retail': '85.00'})      # damaged counts at 85%
         self.assertEqual(d['parts']['damaged'], {'units': 1, 'retail': '50.00'})
-        self.assertEqual((d['items'], d['retail'], d['retail_pct']), (3, '250.00', 25.0))
+        self.assertEqual((d['items'], d['retail'], d['retail_pct']), (3, '235.00', 23.5))
         self.assertTrue(d['over_threshold'])
-        # ($250 - $50) / $1,000 x ($200 price + $20 fees). The $300 shipping is not in it.
-        self.assertEqual((d['price_plus_fees'], d['worth']), ('220.00', '44.00'))
+        # $200 x (23.5% - 5%). The $20 fees and $300 shipping are not in it.
+        self.assertEqual((d['price_paid'], d['worth']), ('200.00', '37.00'))
+        self.assertEqual(d['sum'], '$200.00 x (23.5% - 5%) = $37.00')
 
     def test_under_the_five_percent_line_is_worth_nothing(self):
         self._check_in(0, 10)
@@ -266,7 +294,7 @@ class DisputesSoFarTests(TruckSummaryBase):
         d = self._summary()['disputes']
         # 2 x $50 and 5 x $100 never arrived.
         self.assertEqual(d['parts']['not_received'], {'units': 7, 'retail': '600.00'})
-        self.assertEqual(d['worth'], '121.00')   # ($600 - $50) / $1,000 x $220
+        self.assertEqual(d['worth'], '110.00')   # $200 x (60% - 5%)
 
 
 class TruckPlanApiTests(TruckSummaryBase):

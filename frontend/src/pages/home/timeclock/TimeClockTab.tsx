@@ -3,13 +3,13 @@
  * a glance"). One screen, five cards, no switch:
  *
  *   Now          clock in, break, clock out; this week's hours against the limit (the overtime warning)
- *   My schedule  my shifts from today on; Store schedule opens its own page (pages/people/SchedulePage)
+ *   My schedule  my shifts from today on; Store schedule opens the Schedule page (/people/schedule)
  *   Pay          so far and expected this pay period (hidden until the eye; off payroll sees hours)
  *   Time off     ask, see the answer, withdraw
  *   Past shifts  this pay period, newest first, each with Fix (a time change request)
  *
  * On a desk: Now | My schedule | Pay over Time off, then Past shifts across. On a phone: one column in that order.
- * The store's week is not drawn in here (#239): an old `?view=everyone` link goes to the Store schedule page. The band
+ * The store's week is not drawn in here (#239): an old `?view=everyone` link goes to the Schedule page. The band
  * (desk) or the top bar (phone) names the tab.
  */
 import { Alert, Box, useMediaQuery, useTheme } from '@mui/material';
@@ -27,7 +27,7 @@ import type { MyPeriodWorked } from '../../../types/hr.types';
 import { useTimeClockActions } from '../../hr/useTimeClockActions';
 import { AskDialog } from '../../people/ScheduleRequests';
 import { errorText } from '../../people/scheduleLayout';
-import { isOldStoreScheduleLink, STORE_SCHEDULE_PATH } from '../../people/storeSchedule';
+import { isOldScheduleLink, SCHEDULE_PATH } from '../../people/schedulePath';
 import { useTimeClockCopy } from './copy';
 import { MySchedule, todaysShifts, useMyShifts } from './MySchedule';
 import { NowCard } from './NowCard';
@@ -46,7 +46,7 @@ const COLUMNS = {
 
 export default function TimeClockTab() {
   const [params] = useSearchParams();
-  return isOldStoreScheduleLink(params) ? <Navigate to={STORE_SCHEDULE_PATH} replace /> : <TimeClockCards />;
+  return isOldScheduleLink(params) ? <Navigate to={SCHEDULE_PATH} replace /> : <TimeClockCards />;
 }
 
 function TimeClockCards() {

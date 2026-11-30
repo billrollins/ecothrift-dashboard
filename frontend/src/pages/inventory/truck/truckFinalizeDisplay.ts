@@ -23,10 +23,3 @@ export function unitsText(n: number | null | undefined): string {
   if (n == null || !Number.isFinite(n)) return '-';
   return Number.isInteger(n) ? new Intl.NumberFormat().format(n) : n.toFixed(1);
 }
-
-/** The refund rule in words, with the owner's settings. */
-export function refundRuleText(rate: number, deductible: number): string {
-  const r = Math.round(rate * 1000) / 10;
-  const d = Math.round(deductible * 1000) / 10;
-  return `Sellers refund ${r}% of the sale price (no fees, no shipping) for missing, broken and disputed goods, after the first ${d}% of the manifest retail, which is never refunded.`;
-}

@@ -27,7 +27,8 @@ function summary(over: Partial<TruckSummaryDTO> = {}): TruckSummaryDTO {
     },
     disputes: {
       items: 3, retail: '250.00', retail_pct: 25, truck_retail: '1000.00', threshold_pct: 5,
-      threshold_retail: '50.00', over_threshold: true, price_plus_fees: '220.00', worth: '44.00',
+      threshold_retail: '50.00', over_threshold: true, price_paid: '200.00', worth: '40.00',
+      sum: '$200.00 x (25.0% - 5%) = $40.00', damaged_pct: 85,
       lines_without_retail: 0,
       parts: {
         not_received: { units: 1, retail: '100.00' },
@@ -118,10 +119,10 @@ describe('the dispute blocks', () => {
 
   it('Dispute worth shows the sum', () => {
     const s = summary();
-    expect(worthSum(s.disputes)).toBe('($250.00 - $50.00) / $1,000.00 x $220.00 = $44.00');
+    expect(worthSum(s.disputes)).toBe('$200.00 x (25.0% - 5%) = $40.00');
     const h = worthHeadline(s);
-    expect(h.value).toBe('$44');
-    expect(h.detail).toContain('Never below $0. Shipping is not in it.');
+    expect(h.value).toBe('$40');
+    expect(h.detail).toContain('Never below $0. Shipping and fees are not in it.');
   });
 
   it('under the line it is worth $0 and says how far there is to go', () => {

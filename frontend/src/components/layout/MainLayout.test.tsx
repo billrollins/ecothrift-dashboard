@@ -76,14 +76,14 @@ describe('MainLayout shell (staff navigation phase 1)', () => {
     expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
   });
 
-  it('names the Store schedule in the reader\'s language and gives it the whole window (#239)', () => {
-    const { unmount } = renderLayout('/schedule', <PageShell width="full"><div>week</div></PageShell>);
-    expect(screen.getByRole('heading', { level: 1, name: 'Store schedule' })).toBeInTheDocument();
+  it('names the Schedule page in the reader\'s language and gives it the whole window (#239)', () => {
+    const { unmount } = renderLayout('/people/schedule', <PageShell width="full"><div>week</div></PageShell>);
+    expect(screen.getByRole('heading', { level: 1, name: 'Schedule' })).toBeInTheDocument();
     expect(getComputedStyle(screen.getByRole('main')).padding).toBe('0px');
     unmount();
     reader.language = 'es';
-    renderLayout('/schedule', <PageShell width="full"><div>week</div></PageShell>);
-    expect(screen.getByRole('heading', { level: 1, name: 'Horario de la tienda' })).toBeInTheDocument();
+    renderLayout('/people/schedule', <PageShell width="full"><div>week</div></PageShell>);
+    expect(screen.getByRole('heading', { level: 1, name: 'Horario' })).toBeInTheDocument();
     reader.language = 'en';
   });
 });

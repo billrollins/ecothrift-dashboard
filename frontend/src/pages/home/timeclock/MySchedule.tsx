@@ -1,24 +1,19 @@
 /**
  * TimeClock > My schedule (Dash Update #179): my shifts from today on, this week and next, one row each. Store
- * schedule (the title's link) opens the Store schedule page (#239); managers also get Build (/people/schedule).
+ * schedule (the title's link) opens the Schedule page (#239), the one the sidebar opens: editable for whoever may edit.
  */
 import { Box, Button, ButtonBase, Skeleton, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { addDays, format, parseISO } from 'date-fns';
 import { es as esLocale } from 'date-fns/locale';
 import { useState } from 'react';
-import { Link as RouterLink, useNavigate } from 'react-router-dom';
+import { Link as RouterLink } from 'react-router-dom';
 import { getMyWeek, type ScheduledShift } from '../../../api/schedule.api';
-import { canAccess } from '../../../auth/access';
 import { MicroLabel } from '../../../components/page/RichKit';
-import { useAuth } from '../../../hooks/useAuth';
 import { ECO_ICONS } from '../../../icons/ecoIcons';
-import { STORE_SCHEDULE_PATH } from '../../people/storeSchedule';
+import { SCHEDULE_PATH } from '../../people/schedulePath';
 import { useTimeClockCopy } from './copy';
 import { EmptyRow, Panel, rowSx, todayRowSx } from './Panel';
-
-/** Who may open the Schedule builder: the same need as its route (App.tsx ScheduleRoute). */
-export const SCHEDULE_BUILD_NEED = ['hr.schedule:write', 'people:manage'];
 
 /** Rows shown before "+N more". */
 export const SCHEDULE_ROWS = 5;
@@ -57,8 +52,6 @@ export function todaysShifts(shifts: ScheduledShift[] | undefined, today = today
 
 export function MySchedule() {
   const { tc, lang } = useTimeClockCopy();
-  const { user } = useAuth();
-  const navigate = useNavigate();
   const query = useMyShifts();
   const [all, setAll] = useState(false);
   const locale = lang === 'es' ? { locale: esLocale } : undefined;
@@ -72,16 +65,9 @@ export function MySchedule() {
       testId="my-schedule"
       title={tc('mySchedule')}
       action={(
-        <>
-          {canAccess(user, SCHEDULE_BUILD_NEED) ? (
-            <Button size="small" color="inherit" onClick={() => navigate('/people/schedule')} data-testid="build-schedule" sx={{ color: 'text.secondary', minWidth: 0 }}>
-              {tc('buildSchedule')}
-            </Button>
-          ) : null}
-          <Button size="small" component={RouterLink} to={STORE_SCHEDULE_PATH} startIcon={<CalendarIcon />} data-testid="open-store-schedule" sx={{ fontWeight: 800 }}>
-            {tc('storeSchedule')}
-          </Button>
-        </>
+        <Button size="small" component={RouterLink} to={SCHEDULE_PATH} startIcon={<CalendarIcon />} data-testid="open-store-schedule" sx={{ fontWeight: 800 }}>
+          {tc('storeSchedule')}
+        </Button>
       )}
     >
       {!shown ? (

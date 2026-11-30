@@ -22,7 +22,7 @@ import { truckPalletsKey } from '../../../hooks/useTruckPallets';
 import { truckPlanKey, truckSummaryKey } from '../../../hooks/useTruckPlan';
 import { apiErrorMessage } from '../../../utils/apiError';
 import {
-  disputeRetail, initialItemDisputeForm, initialRowDisputeForm, needsPhotos, PARTIAL_REASONS, rowDisputePayload, rowDisputePhotos,
+  disputeRetail, initialItemDisputeForm, initialRowDisputeForm, needsPhotos, NOT_DISPUTED_REASONS, PARTIAL_REASONS, rowDisputePayload, rowDisputePhotos,
   rowDisputeProblems, type RowDisputeForm,
 } from './rowDispute';
 
@@ -157,7 +157,9 @@ export function RowDisputeDialog({
   const problems = data.data
     ? [...(itemMode && !pickedItem ? ['Pick which item.'] : []), ...rowDisputeProblems(form, remaining)]
     : [];
-  const reasons = (data.data?.reasons ?? []).filter((r) => !itemMode || r.value !== 'did_not_come');
+  const reasons = (data.data?.reasons ?? []).filter((r) => (itemMode ? r.value !== 'did_not_come' : !NOT_DISPUTED_REASONS.includes(r.value)));
+  const notDisputed = form.reason !== '' && NOT_DISPUTED_REASONS.includes(form.reason);
+  const bstock = reasons.find((r) => r.value === form.reason)?.bstock;
   const partial = form.reason !== '' && PARTIAL_REASONS.includes(form.reason);
   const photosWanted = needsPhotos(form.reason);
   const photosMax = data.data?.photos_max ?? 6;
@@ -204,7 +206,7 @@ export function RowDisputeDialog({
                   </Box>
                 )}
                 <Box>
-                  <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>What is wrong</Typography>
+                  <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>What happened</Typography>
                   <ToggleButtonGroup
                     exclusive
                     value={form.reason}
@@ -214,6 +216,9 @@ export function RowDisputeDialog({
                   >
                     {reasons.map((r) => <ToggleButton key={r.value} value={r.value}>{r.label}</ToggleButton>)}
                   </ToggleButtonGroup>
+                  <Typography data-testid="row-dispute-bstock" variant="body2" sx={{ mt: 0.75 }}>
+                    B-Stock sees: <b>{bstock === '' ? 'nothing, not disputed' : bstock || '-'}</b>
+                  </Typography>
                 </Box>
                 <Stack direction="row" spacing={1.5}>
                   {!itemMode && (
@@ -281,7 +286,9 @@ export function RowDisputeDialog({
                   minRows={2}
                 />
                 <Typography variant="caption" color="text.secondary">
-                  {itemMode
+                  {notDisputed
+                    ? 'Kept on this truck for us. It does not count in the dispute.'
+                    : itemMode
                     ? 'The item stays as it is. Its problem counts in the truck\'s dispute (the header, Close the truck and the B-Stock list). Undo takes it back off.'
                     : 'No product or check-in is made. The units come off what is left to process and count in the truck\'s dispute (the header, Close the truck and the B-Stock list). Undo puts them back.'}
                   {atStake != null ? ` About ${money(atStake)} of manifest retail.` : ''}
@@ -315,7 +322,9 @@ export function RowDisputeDialog({
         {canDispute && (
           <Button variant="contained" color="warning" onClick={submit} disabled={busy || !row}
             startIcon={save.isPending ? <CircularProgress size={14} color="inherit" /> : undefined}>
-            {itemMode
+            {notDisputed
+              ? `Mark ${pickedItem?.sku || 'item'}`
+              : itemMode
               ? `Dispute ${pickedItem?.sku || 'item'}`
               : `Dispute ${form.units.trim() || ''} unit${form.units.trim() === '1' ? '' : 's'}`}
           </Button>

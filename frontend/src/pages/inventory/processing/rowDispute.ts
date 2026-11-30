@@ -21,9 +21,12 @@ export function initialItemDisputeForm(itemId: number, defaultPct = 50): RowDisp
 
 export const PARTIAL_REASONS: RowDisputeReason[] = ['missing_parts', 'other'];
 
+/** Marked for us, not disputed (Bill's map, 2026-11-30): only on a checked-in item, and no photo is needed. */
+export const NOT_DISPUTED_REASONS: RowDisputeReason[] = ['minor_difference', 'bad_sellable'];
+
 /** Bill: "we need to take photos if it is anything other than missing" (Dash Update #101). */
 export function needsPhotos(reason: RowDisputeReason | ''): boolean {
-  return reason !== '' && reason !== 'did_not_come';
+  return reason !== '' && reason !== 'did_not_come' && !NOT_DISPUTED_REASONS.includes(reason);
 }
 
 /** Bill: "This is for rows that do not come", so the window starts there with every unit left. */
@@ -55,7 +58,7 @@ export function rowDisputeProblems(form: RowDisputeForm, remaining: number): str
     if (pct == null || pct < 1 || pct > 100) out.push('How much of the value is lost: 1 to 100%.');
   }
   if (needsPhotos(form.reason) && form.photos.length === 0) {
-    out.push('Add a photo of the problem. Every reason but "did not come" needs at least one.');
+    out.push('Add a photo of the problem. A disputed item needs at least one.');
   }
   return out;
 }
@@ -82,6 +85,7 @@ export function disputeRetail(form: RowDisputeForm, unitRetail: string | null): 
   const units = wholeNumber(form.units);
   const ur = unitRetail == null ? null : Number(unitRetail);
   if (units == null || ur == null || !Number.isFinite(ur)) return null;
+  if (form.reason && NOT_DISPUTED_REASONS.includes(form.reason)) return null;
   const share = form.reason && PARTIAL_REASONS.includes(form.reason) ? (wholeNumber(form.pctLost) ?? 0) / 100 : 1;
   return Math.round(units * ur * share * 100) / 100;
 }

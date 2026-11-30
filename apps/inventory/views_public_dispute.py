@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from django.http import Http404, HttpResponse, HttpResponseRedirect, StreamingHttpResponse
 from django.shortcuts import render
+from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_GET
 
 from apps.inventory.models import BStockDispute, BStockDisputeEvent, ReceivingAttachment
@@ -29,25 +30,19 @@ def _private(response: HttpResponse) -> HttpResponse:
 
 
 @require_GET
+@xframe_options_sameorigin      # shown as B-Stock sees it inside Dash
 def dispute_page(request, token: str):
     dispute = _dispute(token)
     payload = svc.dispute_payload(dispute)
-    photos = svc.dispute_photos(dispute.purchase_order)
     svc.log_event(dispute, request, BStockDisputeEvent.KIND_VIEW)
-    pallets: dict[int, list[dict]] = {}
-    for p in photos:
-        if p['kind'] == 'pallet_side':
-            pallets.setdefault(p['pallet_number'] or 0, []).append(p)
+    groups = svc.photo_groups(dispute.purchase_order, payload)
     context = {
         'dispute': dispute,
         'p': payload,
-        'documents': [p for p in photos if p['kind'] == 'bol'],
-        'truck_photos': [p for p in photos if p['kind'] == 'truck'],
-        'pallet_groups': [{'number': n, 'photos': ph, 'caption': ph[0]['caption'].rsplit(' - ', 1)[0]}
-                          for n, ph in sorted(pallets.items())],
-        'line_groups': svc.line_photos(dispute.purchase_order, payload),
+        'manifest': svc.manifest_view(dispute.purchase_order, payload),
+        'photo_groups': groups,
+        'photo_lines': {g['anchor'][5:]: len(g['photos']) for g in groups if g['anchor']},
         'from_q': '?from=dash' if request.GET.get('from') == 'dash' else '',
-        'status_label': dict(BStockDispute.STATUS_CHOICES).get(dispute.status, dispute.status),
     }
     return _private(render(request, 'inventory/bstock_dispute.html', context))
 
@@ -88,7 +83,7 @@ def dispute_xlsx(request, token: str):
     svc.log_event(dispute, request, BStockDisputeEvent.KIND_XLSX)
     data = svc.workbook_bytes(dispute, payload, _link(request, dispute))
     resp = HttpResponse(data, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    resp['Content-Disposition'] = f'attachment; filename="{payload["order"]["order_number"]}-dispute.xlsx"'
+    resp['Content-Disposition'] = f'attachment; filename="{payload["order"]["order_number"]} dispute.xlsx"'
     return _private(resp)
 
 
@@ -98,7 +93,7 @@ def dispute_csv(request, token: str):
     payload = svc.dispute_payload(dispute)
     svc.log_event(dispute, request, BStockDisputeEvent.KIND_CSV)
     resp = HttpResponse(svc.items_csv(payload), content_type='text/csv; charset=utf-8')
-    resp['Content-Disposition'] = f'attachment; filename="{payload["order"]["order_number"]}-items-affected.csv"'
+    resp['Content-Disposition'] = f'attachment; filename="{payload["order"]["order_number"]}-disputed-items.csv"'
     return _private(resp)
 
 
@@ -110,5 +105,5 @@ def dispute_zip(request, token: str):
     resp = StreamingHttpResponse(
         svc.photos_zip_stream(dispute, payload, _link(request, dispute)), content_type='application/zip',
     )
-    resp['Content-Disposition'] = f'attachment; filename="{payload["order"]["order_number"]}-dispute.zip"'
+    resp['Content-Disposition'] = f'attachment; filename="{payload["order"]["order_number"]} dispute packet.zip"'
     return _private(resp)

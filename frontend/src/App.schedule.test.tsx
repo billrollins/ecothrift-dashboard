@@ -1,4 +1,4 @@
-/** The Store schedule's address and the old links that land on it (Dash Update #239), through the real routes. */
+/** The schedule's one address and the old links that land on it (Dash Update #239), through the real routes. */
 import { render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Outlet, useLocation } from 'react-router-dom';
@@ -21,9 +21,7 @@ vi.mock('./contexts/AuthContext', () => auth);
 vi.mock('./hooks/useAuth', () => auth);
 vi.mock('./components/layout/MainLayout', () => ({ default: () => <Outlet /> }));
 vi.mock('./pages/routines/runners/PendingBstockLoginNotice', () => ({ PendingBstockLoginNotice: () => null }));
-vi.mock('./pages/people/SchedulePage', () => ({
-  default: ({ build }: { build?: boolean }) => <div>{build ? 'the builder' : 'the store schedule'}</div>,
-}));
+vi.mock('./pages/people/SchedulePage', () => ({ default: () => <div>the schedule</div> }));
 
 function Where() {
   const { pathname, search } = useLocation();
@@ -41,26 +39,19 @@ function open(path: string) {
   );
 }
 
-describe('Store schedule routes', () => {
+describe('Schedule routes', () => {
   beforeEach(() => { state.access = []; });
 
-  it('opens for every staff login at its own address', async () => {
-    open('/schedule');
-    expect(await screen.findByText('the store schedule')).toBeInTheDocument();
+  it.each([[[]], [['hr.schedule:write']]])('one page at /people/schedule, whatever the reader may do (access: %j)', async (access) => {
+    state.access = access as string[];
+    open('/people/schedule');
+    expect(await screen.findByText('the schedule')).toBeInTheDocument();
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/people\/schedule$/);
   });
 
-  it.each(['/dashboard?tab=myday&view=everyone', '/today?view=everyone', '/people/schedule', '/hr/schedule'])('a staff login opening %s lands on it', async (path) => {
+  it.each(['/schedule', '/dashboard?tab=myday&view=everyone', '/today?view=everyone', '/hr/schedule'])('%s lands on it', async (path) => {
     open(path);
-    expect(await screen.findByText('the store schedule', {}, { timeout: 15_000 })).toBeInTheDocument();
-    expect(screen.getByTestId('where')).toHaveTextContent(/^\/schedule$/);
-  });
-
-  it('a manager still builds the week at /people/schedule, and reads the Store schedule like everyone', async () => {
-    state.access = ['hr.schedule:write'];
-    const { unmount } = open('/people/schedule');
-    expect(await screen.findByText('the builder')).toBeInTheDocument();
-    unmount();
-    open('/schedule');
-    expect(await screen.findByText('the store schedule')).toBeInTheDocument();
+    expect(await screen.findByText('the schedule', {}, { timeout: 15_000 })).toBeInTheDocument();
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/people\/schedule$/);
   });
 });

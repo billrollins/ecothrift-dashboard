@@ -2826,6 +2826,11 @@ class BStockDispute(models.Model):
         help_text="What we tell B-Stock (their 'Additional information').",
     )
     snapshot = models.JSONField(default=dict, blank=True, help_text='Lines and totals frozen when filed.')
+    # Dash Update #238: the lines taken off this dispute. Processing is not touched; putting one back drops its entry.
+    removed_lines = models.JSONField(
+        default=list, blank=True,
+        help_text='Lines taken off this dispute: [{"manifest_row_id": 1, "issue": "missing"}].',
+    )
     refund_expected = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     refund_received = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     # Close the truck (Dash Update #88): what we asked B-Stock for, and the day the money came back.
@@ -2855,8 +2860,8 @@ class ManifestRowDispute(models.Model):
     (Dash Update #100, Bill 2026-11-11: "Dispute is unit/manifest ROW based. NOT Product or Item").
 
     The units count as handled on the queue row (they leave what is left to process) and feed the truck numbers in
-    ``truck_pallets.manifest_line_accounting``: "did not come" as not received, broken and wrong item as damaged, the
-    rest as partly damaged at ``pct_lost``. So the header, Close the truck and the B-Stock dispute list read them with
+    ``truck_pallets.manifest_line_accounting`` by the map in ``row_disputes.REASONS`` (what really happened -> what B-Stock
+    sees). So the header, Close the truck and the B-Stock dispute list read them with
     no second dispute system. Undo keeps the record (``undone_at``) and gives the units back. ``services/row_disputes.py``.
     """
 
@@ -2865,9 +2870,17 @@ class ManifestRowDispute(models.Model):
     REASON_WRONG_ITEM = 'wrong_item'
     REASON_MISSING_PARTS = 'missing_parts'
     REASON_OTHER = 'other'
+    REASON_NOT_AS_DESCRIBED = 'not_as_described'
+    REASON_MINOR = 'minor_difference'
+    REASON_BAD_UNSELLABLE = 'bad_unsellable'
+    REASON_BAD_SELLABLE = 'bad_sellable'
     REASON_CHOICES = [
         (REASON_DID_NOT_COME, 'Did not come'),
-        (REASON_BROKEN, 'Arrived broken'),
+        (REASON_NOT_AS_DESCRIBED, 'Not as described, significant'),
+        (REASON_MINOR, 'Not as described, minor'),
+        (REASON_BROKEN, 'Broken'),
+        (REASON_BAD_UNSELLABLE, 'Bad condition, cannot sell near normal price'),
+        (REASON_BAD_SELLABLE, 'Bad condition, sells as is'),
         (REASON_WRONG_ITEM, 'Wrong item came'),
         (REASON_MISSING_PARTS, 'Missing parts'),
         (REASON_OTHER, 'Other problem'),

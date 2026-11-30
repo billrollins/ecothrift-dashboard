@@ -19,14 +19,15 @@
  * Monday; the header and hours follow once next Monday is reached), weekends shaded and a line before Monday, coverage
  * as its own band, wider days with the times inside the bars, drags held orange until Save / Cancel, and a call-in
  * keeps its bar with a red line under it. Call-in counts sit under the name.
- * The Schedule builder (Bill, Dash Update #140, 2026-11-13, .ai/extended/home-and-hr-structure.md decision 4): the week
- * is built and changed only in the HR workspace (`build`, at /people/schedule, a kit page: the top bar names it).
- * Everyone reads it on the Store schedule (Bill, Dash Update #239, 2026-11-30: "needs to open the full page not a page
- * INSIDE home ... on desktop needs to show Monday - Sunday by default, use more space if needed"): its own page at
- * /schedule, read-only, managers included. On a desk it is one week, all seven days sharing the whole window with no
- * sideways scroll, each shift's times on their own line over its bar; the week buttons go to the next week.
+ * The only place the week changes (Bill, Dash Update #140, 2026-11-13, .ai/extended/home-and-hr-structure.md decision 4).
+ * One page, one address (Bill, Dash Update #239, 2026-11-30: "this IS the page that should open. NOT a second page ...
+ * as super/owner i get to edit"): everyone opens /people/schedule, from TimeClock or the sidebar; whoever the API says
+ * can edit builds the week there, everyone else reads the same page. On a desk it opens on Monday to Sunday, the seven
+ * days sharing the whole window ("use more space if needed"), each shift's times on their own line over its bar. The
+ * days slide both ways without an end and Today puts today first ("scroll still needs to work; forward backword all").
  */
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import {
   Alert,
   Box,
@@ -55,10 +56,9 @@ import {
 import ChevronLeftRounded from '@mui/icons-material/ChevronLeftRounded';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
-import InfoOutlined from '@mui/icons-material/InfoOutlined';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSnackbar } from 'notistack';
-import { addDays, format, parseISO, startOfWeek } from 'date-fns';
+import { addDays, differenceInCalendarDays, format, parseISO, startOfWeek } from 'date-fns';
 import { es as esLocale } from 'date-fns/locale';
 import { useAuth } from '../../contexts/AuthContext';
 import { useLanguage } from '../../i18n/useLanguage';
@@ -150,14 +150,6 @@ const COPY = {
   noDept: { en: 'No department', es: 'Sin departamento' },
   show: { en: 'Show', es: 'Mostrar' },
   hide: { en: 'Hide', es: 'Ocultar' },
-  info: {
-    en: 'Each shift is a bar from start to end; the purple line under it is when they actually clocked in and out. The coverage row under each department counts who is on; under Retail it flags the floor (red = nobody, amber = one person). A red line under a bar is a call-in.',
-    es: 'Cada turno es una barra de inicio a fin; la línea morada debajo es cuando realmente marcaron entrada y salida. La fila de cobertura bajo cada departamento cuenta quién está; bajo Retail marca el piso (rojo = nadie, ámbar = una persona). Una línea roja bajo una barra es una ausencia avisada.',
-  },
-  infoBuild: {
-    en: 'Scroll sideways to see next week. Managers drag a bar\'s ends to change its times (orange until Save), or tap it to open the day.',
-    es: 'Desplace de lado para ver la semana siguiente. Los gerentes arrastran los extremos de una barra para cambiar sus horas (naranja hasta Guardar), o la tocan para abrir el día.',
-  },
   couldNotLoad: { en: 'Could not load the schedule.', es: 'No se pudo cargar el horario.' },
 } satisfies Record<string, { en: string; es: string }>;
 
@@ -184,23 +176,30 @@ function useCopy() {
 const ROW = 42;
 /** The actual clock-in to clock-out line: bright purple, so it stands apart from the green shift bars (Bill 11-03). */
 const ACTUAL = '#7c4dff';
-/** The desk grid: name and hours stay put while the days scroll (two weeks, one scroll for every department). */
+/** The desk grid: name and hours stay put while the days scroll (one scroll for every department). */
 const NAME_W = 156;
 /** Worked / Due / Week, three labelled columns (Bill 11-05: the numbers must say what they are). */
 const HOURS_W = 138;
 const HCOLS = '1fr 1fr 1fr';
-/** Wide enough that a shift's times read inside its bar (Bill, 2026-11-05). */
-const DAY_W = 220;
-/** Never narrower than this: below it a shift's times stop reading. */
-const DAY_MIN = 150;
-/** The Store schedule (#239): seven days share the window; below this the longest times ("10:30-6:30") stop reading. */
+/** Seven days share the window (#239); below this the longest times ("10:30-6:30") stop reading. */
 const STORE_DAY_MIN = 84;
-/** Its rows are taller: the times on their own line, the bar under them. */
+/** Days in the desk's strip: this many weeks either side of the one it is laid out round (it moves along). */
+const STORE_SIDE = 12;
+const STORE_DAYS = (STORE_SIDE * 2 + 1) * 7;
+/** The desk's rows: the times on their own line, the bar under them. */
 const STORE_ROW = 50;
 const TIMES_H = 18;
 const STORE_TRACK = 38;
-/** The width the Store schedule's week needs; a narrower window slides the days, as the builder does. */
+/** The width seven readable days need; a narrower window shows fewer at a time and they slide. */
 export const STORE_MIN_W = NAME_W + HOURS_W + STORE_DAY_MIN * 7;
+
+/** Seven whole days across the scroller (whole pixels, so a day edge is never half a pixel off); the name column takes
+ * the few pixels left over. */
+export function storeFit(width: number): { dayW: number; nameW: number } {
+  const room = width - NAME_W - HOURS_W;
+  const dayW = Math.max(STORE_DAY_MIN, Math.floor(room / 7));
+  return { dayW, nameW: NAME_W + Math.max(0, room - dayW * 7) };
+}
 /** Drag steps: 15 minutes on the week, 5 in the enlarged day. */
 const WEEK_STEP = 15;
 const DAY_STEP = 5;
@@ -277,11 +276,11 @@ function Track({ span, store, bars, actuals, step, height = 26, onCommit, onOpen
   const [trackW, setTrackW] = useState(0);
   useEffect(() => {
     const el = ref.current;
-    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    if (!el || timesAbove || typeof ResizeObserver === 'undefined') return undefined;
     const ro = new ResizeObserver(() => setTrackW(el.getBoundingClientRect().width));
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [timesAbove]);
   const [drag, setDrag] = useState<{ id: number; start: number; end: number } | null>(null);
   const [a, b] = span;
   const pct = (m: number) => ((Math.min(Math.max(m, a), b) - a) / (b - a)) * 100;
@@ -317,6 +316,10 @@ function Track({ span, store, bars, actuals, step, height = 26, onCommit, onOpen
         setDrag(null);
         return;
       }
+      // The click that ends a drag is not a tap on the bar (on a short one it lands on the bar and opened the day).
+      const swallow = (ev: MouseEvent) => ev.stopPropagation();
+      window.addEventListener('click', swallow, true);
+      setTimeout(() => window.removeEventListener('click', swallow, true), 0);
       try {
         await onCommit(bar, cur.start, cur.end);
       } finally {
@@ -403,11 +406,16 @@ function Track({ span, store, bars, actuals, step, height = 26, onCommit, onOpen
           position: 'absolute', top: 0, left: 0, right: 0, height: TIMES_H, lineHeight: `${TIMES_H}px`, display: 'flex', gap: '8px',
           overflow: 'hidden', whiteSpace: 'nowrap', pointerEvents: 'none', fontSize: 13, fontWeight: 700,
         }}>
-          {bars.map((bar) => (
-            <Box key={`label-${bar.id}`} component="span" data-testid={`bar-label-${bar.id}`} sx={{ color: bar.calledIn ? 'error.dark' : 'text.primary' }}>
-              {range(bar.start_time, bar.end_time)}
-            </Box>
-          ))}
+          {bars.map((bar) => {
+            // While a bar's end is dragged the times follow it.
+            const live = drag?.id === bar.id ? drag : null;
+            return (
+              <Box key={`label-${bar.id}`} component="span" data-testid={`bar-label-${bar.id}`}
+                sx={{ color: bar.pending || live ? 'warning.dark' : bar.calledIn ? 'error.dark' : 'text.primary' }}>
+                {live ? `${short(live.start)}-${short(live.end)}` : range(bar.start_time, bar.end_time)}
+              </Box>
+            );
+          })}
         </Box>
       ) : null}
       {/* The times, inside the bar (Bill, 2026-11-05): 12 px when they fit, smaller for a short shift. Never outside
@@ -455,7 +463,7 @@ function Track({ span, store, bars, actuals, step, height = 26, onCommit, onOpen
         <Box key={`called-${bar.id}`} data-testid={`callin-mark-${bar.id}`} aria-label={bar.calledIn}
           sx={{ position: 'absolute', bottom: 0, height: strip + 1, ...place(minutes(bar.start_time), endMinutes(bar)), bgcolor: 'error.main', borderRadius: 99, zIndex: 1 }} />
       ))}
-      {actuals.map((t) => {
+      {actuals.map((t, n) => {
         const from = minutes(t.start);
         const to = t.end ? minutes(t.end) : now ?? from;
         // A normal day is quiet (critic vision letter 11-05): clocked within 10 minutes of a shift's start and end, the
@@ -465,7 +473,7 @@ function Track({ span, store, bars, actuals, step, height = 26, onCommit, onOpen
         // Hovered at once, it says the clocked times; a taller see-through box around the thin line makes it easy to hit.
         return (
           <Tooltip
-            key={`${t.start}-${t.employee}`}
+            key={`${t.start}-${n}`}
             title={actualText}
             enterDelay={0}
             enterNextDelay={0}
@@ -667,8 +675,6 @@ interface Grid {
   onOpenRequest: ((request: ScheduleRequest) => void) | null;
   /** Null when the reader cannot change the week. */
   onPick: ((target: Target) => void) | null;
-  /** Staff: tap a day of their own, today or later, to ask for a change (null for managers). */
-  onAsk: ((person: Person, day: string, shift: ScheduledShift | undefined) => void) | null;
   /** Null when the reader cannot change the week: drag a bar's end to new times. */
   onTimes: ((shift: ScheduledShift, start: number, end: number) => Promise<unknown>) | null;
   todayIdx: number;
@@ -677,13 +683,16 @@ interface Grid {
   nowMinutes: number;
   /** One timeline for the week, minutes after midnight. */
   span: [number, number];
+  /** Weeks come and go as the days slide: each keeps its own timeline, so no bar moves when another week arrives.
+   * Only loaded days are in it. */
+  spans: Map<string, [number, number]> | null;
   /** Each person's hours: planned, so far, worked. */
   pace: Map<number, Pace>;
   /** Dragged times not saved yet, by shift id. */
   pending: Map<number, { start_time: string; end_time: string }>;
   /** The days of the week the header names (hours and call-in counts are for it). */
   weekDays: string[];
-  /** The Store schedule's desk rows: the times on their own line (#239). */
+  /** The desk's rows: the times on their own line (#239). */
   timesAbove: boolean;
 }
 
@@ -703,6 +712,8 @@ function barOf(g: Grid, s: ScheduledShift, calls: CallIn[]): Bar {
 const weekday = (day: string) => parseISO(day).getDay();
 const isWeekend = (day: string) => weekday(day) === 0 || weekday(day) === 6;
 
+const spanOf = (g: Grid, day: string) => g.spans?.get(day) ?? g.span;
+
 /** One person's day as a timeline, editable for managers. */
 function DayTrack({ g, person, day, shifts, height }: { g: Grid; person: Person; day: string; shifts: ScheduledShift[]; height?: number }) {
   const i = g.week.days.indexOf(day);
@@ -710,7 +721,7 @@ function DayTrack({ g, person, day, shifts, height }: { g: Grid; person: Person;
   const calls = g.callIns.get(`${person.id}:${day}`) ?? [];
   return (
     <Track
-      span={g.span}
+      span={spanOf(g, day)}
       store={g.week.store_hours?.[i]}
       bars={shifts.map((s) => barOf(g, s, calls))}
       actuals={g.actual.get(`${person.id}:${day}`) ?? []}
@@ -779,10 +790,9 @@ function NoteMark({ note }: { note: string }) {
   );
 }
 
-/** What a tap on a person's day does: a manager opens it; staff ask about a day of their own, today or later. */
+/** What a tap on a person's day does: a manager opens it; everyone else only reads. */
 function tapFor(g: Grid, person: Person, day: string, shifts: ScheduledShift[]): (() => void) | undefined {
   if (g.onPick) return () => g.onPick!({ person, day, shift: shifts[0] ?? null });
-  if (g.onAsk && day >= g.today) return () => g.onAsk!(person, day, shifts[0]);
   return undefined;
 }
 
@@ -855,7 +865,7 @@ function sectionShifts(g: Grid, section: Section, day: string): ScheduledShift[]
 /** One day's coverage: the head count as a strip, then a few words. Fixed departments flag gaps and single cover. */
 function CoverageCell({ g, section, day, i, wide }: { g: Grid; section: Section; day: string; i: number; wide?: boolean }) {
   const { tr } = useCopy();
-  const [a, b] = g.span;
+  const [a, b] = spanOf(g, day);
   const pos = (m: number) => `${((Math.min(Math.max(m, a), b) - a) / (b - a)) * 100}%`;
   const cov = sectionCoverage(sectionShifts(g, section, day), g.week.store_hours?.[i], section.fixed);
   // Every day draws the same full-width strip on the bars' timeline, grey where nobody is on, and one line of words
@@ -1000,48 +1010,47 @@ const solidTint = (key: 'primary' | 'success', a: number) => ({
   backgroundImage: (t: Theme) => `linear-gradient(${alpha(t.palette[key].main, a)}, ${alpha(t.palette[key].main, a)})`,
 });
 
-/** `dayW` null: the days share whatever the window gives (the Store schedule), so they always fit. */
-const gridWidth = (g: Grid, dayW: number | null) => (dayW == null
-  ? { width: '100%', minWidth: NAME_W + HOURS_W + STORE_DAY_MIN * g.week.days.length }
-  : { width: NAME_W + HOURS_W + dayW * g.week.days.length });
+/** How wide the columns are. `pad`: the strip's days left and right of the ones drawn, in pixels. */
+interface Cols { dayW: number; nameW: number; pad: [number, number] }
 
-function WeekCols({ g, dayW }: { g: Grid; dayW: number | null }) {
+const gridWidth = (g: Grid, { dayW, nameW, pad }: Cols) => nameW + HOURS_W + pad[0] + dayW * g.week.days.length + pad[1];
+
+function WeekCols({ g, dayW, nameW, pad }: { g: Grid } & Cols) {
   return (
     <colgroup>
-      <col style={{ width: NAME_W }} />
+      <col style={{ width: nameW }} />
       <col style={{ width: HOURS_W }} />
-      {g.week.days.map((d) => <col key={d} data-testid="day-col" style={dayW == null ? undefined : { width: dayW }} />)}
+      <col style={{ width: pad[0] }} />
+      {g.week.days.map((d) => <col key={d} data-testid="day-col" style={{ width: dayW }} />)}
+      <col style={{ width: pad[1] }} />
     </colgroup>
   );
 }
 
 /**
  * The day names, once, at the top (Bill, 2026-11-05): they stay in view as the page scrolls down and slide with the
- * days. The arrows here step one day (left out when every day is in view); the week arrows up top land on a Monday.
+ * days. The arrows here step one day; the week arrows up top land on a Monday.
  */
-function DayHeader({ g, dayW, onDay }: { g: Grid; dayW: number | null; onDay: ((step: number) => void) | null }) {
+function DayHeader({ g, onDay, ...cols }: { g: Grid; onDay: (step: number) => void } & Cols) {
   const { tr, day: dayName } = useCopy();
   return (
     // The week grid is a desk view (the phone has PhoneDay): the kit's tables-to-cards leaves it alone (eco-no-stack).
-    <Box component="table" className="eco-no-stack" data-testid="schedule-head" sx={{ ...gridWidth(g, dayW), tableLayout: 'fixed', borderCollapse: 'separate', borderSpacing: 0 }}>
-      <WeekCols g={g} dayW={dayW} />
+    <Box component="table" className="eco-no-stack" data-testid="schedule-head" sx={{ width: gridWidth(g, cols), tableLayout: 'fixed', borderCollapse: 'separate', borderSpacing: 0 }}>
+      <WeekCols g={g} {...cols} />
       <thead>
         <Box component="tr" sx={{ '& th': { height: 32, borderBottom: 1, borderColor: 'divider', bgcolor: 'background.paper' } }}>
           <Box component="th" sx={{ position: 'sticky', left: 0, zIndex: 2, textAlign: 'left', pl: 0.5 }}>
-            {onDay ? (
-              <>
-                <IconButton size="small" aria-label={tr('prevDay')} onClick={() => onDay(-1)} sx={{ p: 0.5 }}><ChevronLeftRounded /></IconButton>
-                <IconButton size="small" aria-label={tr('nextDay')} onClick={() => onDay(1)} sx={{ p: 0.5 }}><ChevronRightRounded /></IconButton>
-              </>
-            ) : null}
+            <IconButton size="small" aria-label={tr('prevDay')} onClick={() => onDay(-1)} sx={{ p: 0.5 }}><ChevronLeftRounded /></IconButton>
+            <IconButton size="small" aria-label={tr('nextDay')} onClick={() => onDay(1)} sx={{ p: 0.5 }}><ChevronRightRounded /></IconButton>
           </Box>
-          <Box component="th" sx={{ position: 'sticky', left: NAME_W, zIndex: 2, textAlign: 'right', pr: 1, fontSize: 11, fontWeight: 400, color: 'text.secondary', ...hoursCol }}>
+          <Box component="th" sx={{ position: 'sticky', left: cols.nameW, zIndex: 2, textAlign: 'right', pr: 1, fontSize: 11, fontWeight: 400, color: 'text.secondary', ...hoursCol }}>
             <Tooltip title={tr('hoursTip')}>
               <Box sx={{ display: 'grid', gridTemplateColumns: HCOLS, textAlign: 'right', fontSize: 11, fontWeight: 600 }}>
                 <span>{tr('colWorked')}</span><span>{tr('colDue')}</span><span>{tr('colWeek')}</span>
               </Box>
             </Tooltip>
           </Box>
+          <th aria-hidden />
           {g.week.days.map((d, i) => (
             <Box component="th" key={d} sx={{
               textAlign: 'left', px: 0.75, fontSize: 12, whiteSpace: 'nowrap', borderLeft: 1, borderLeftColor: 'divider',
@@ -1057,6 +1066,7 @@ function DayHeader({ g, dayW, onDay }: { g: Grid; dayW: number | null; onDay: ((
               ) : dayName(d, 'EEE d')}
             </Box>
           ))}
+          <th aria-hidden />
         </Box>
       </thead>
     </Box>
@@ -1067,16 +1077,16 @@ function DayHeader({ g, dayW, onDay }: { g: Grid; dayW: number | null; onDay: ((
  * The desk week (Bill, 2026-11-05: lean): one table for every department, each a shaded title band across the
  * whole width, its people and one coverage line; thin lines between the days.
  */
-function WeekTable({ g, sections, collapsed, onToggle, dayW }: {
-  g: Grid; sections: Section[]; collapsed: Record<string, boolean>; onToggle: (key: string) => void; dayW: number | null;
-}) {
+function WeekTable({ g, sections, collapsed, onToggle, ...cols }: {
+  g: Grid; sections: Section[]; collapsed: Record<string, boolean>; onToggle: (key: string) => void;
+} & Cols) {
   const sticky = (left: number, z = 1) => ({ position: 'sticky', left, zIndex: z, bgcolor: 'background.paper' } as const);
   return (
     <Box component="table" className="eco-no-stack" data-testid="schedule-grid" sx={{
-      ...gridWidth(g, dayW), tableLayout: 'fixed', borderCollapse: 'separate', borderSpacing: 0,
+      width: gridWidth(g, cols), tableLayout: 'fixed', borderCollapse: 'separate', borderSpacing: 0,
       '& td': { borderBottom: 1, borderColor: 'divider', verticalAlign: 'middle' },
     }}>
-      <WeekCols g={g} dayW={dayW} />
+      <WeekCols g={g} {...cols} />
       {sections.map((section) => {
         const shut = Boolean(collapsed[section.key]);
         return (
@@ -1086,21 +1096,25 @@ function WeekTable({ g, sections, collapsed, onToggle, dayW }: {
                 <SectionTitle section={section} collapsed={shut} onToggle={() => onToggle(section.key)} />
               </Box>
               {/* Coverage lives in the band (critic 11-05): the strip, and words only when a day is short. */}
+              <Box component="td" aria-hidden sx={solidTint('primary', 0.08)} />
               {g.week.days.map((day, i) => (
                 <Box component="td" key={day} sx={{ ...solidTint('primary', 0.08), borderLeft: 1, borderLeftColor: 'divider', ...todayEdge(g, i), px: 0.5, verticalAlign: 'middle' }}>
-                  <CoverageCell g={g} section={section} day={day} i={i} />
+                  {g.spans && !g.spans.has(day) ? null : <CoverageCell g={g} section={section} day={day} i={i} />}
                 </Box>
               ))}
+              <Box component="td" aria-hidden sx={solidTint('primary', 0.08)} />
             </tr>
             {shut ? null : section.people.map((person) => (
               <tr key={person.id} data-testid={`schedule-row-${person.id}`}>
                 <Box component="td" sx={{ height: rowH(g), px: 1, overflow: 'hidden', ...sticky(0, 6) }}>
                   <NameCell g={g} person={person} />
                 </Box>
-                <Box component="td" sx={{ height: rowH(g), textAlign: 'right', pr: 1, ...sticky(NAME_W, 6), ...hoursCol }}>
+                <Box component="td" sx={{ height: rowH(g), textAlign: 'right', pr: 1, ...sticky(cols.nameW, 6), ...hoursCol }}>
                   <HoursText g={g} person={person} />
                 </Box>
+                <td aria-hidden />
                 {g.week.days.map((d, i) => <DayCell key={d} g={g} person={person} i={i} />)}
+                <td aria-hidden />
               </tr>
             ))}
           </tbody>
@@ -1246,32 +1260,12 @@ function readCollapsed(): Record<string, boolean> {
   }
 }
 
-/** Two weeks side by side, so the days scroll on into next week (Bill, 2026-11-05). A next week that is not the
- * week after (or not loaded yet) is left off. */
-function mergeWeeks(a: ScheduleWeek, b: ScheduleWeek | undefined): ScheduleWeek {
-  if (!b || b.start !== fmt(addDays(parseISO(a.start), 7))) return a;
-  const known = new Set(a.people.map((p) => p.id));
-  const ids = new Set((a.requests ?? []).map((r) => r.id));
-  return {
-    ...a,
-    end: b.end,
-    days: [...a.days, ...b.days],
-    store_hours: [...(a.store_hours ?? []), ...(b.store_hours ?? [])],
-    people: [...a.people, ...b.people.filter((p) => !known.has(p.id))],
-    shifts: [...a.shifts, ...b.shifts],
-    call_ins: [...a.call_ins, ...b.call_ins],
-    actual: [...(a.actual ?? []), ...(b.actual ?? [])],
-    requests: [...(a.requests ?? []), ...(b.requests ?? []).filter((r) => !ids.has(r.id))],
-    now: { ...(b.now ?? {}), ...(a.now ?? {}) },
-  };
-}
-
 type Pending = Map<number, { start_time: string; end_time: string }>;
 
 /** Everything the rows need, for the days shown; hours come from `paceWeek` (the week the header names). */
 function buildGrid(week: ScheduleWeek, paceWeek: ScheduleWeek, o: {
-  canEdit: boolean; timesAbove: boolean; today: string; nowMinutes: number; meId?: number; pending: Pending;
-  onPick: (target: Target) => void; onTimes: Grid['onTimes']; onAsk: ((a: AskStart) => void) | null;
+  canEdit: boolean; timesAbove: boolean; today: string; nowMinutes: number; pending: Pending;
+  onPick: (target: Target) => void; onTimes: Grid['onTimes'];
   onOpenRequest: (request: ScheduleRequest) => void;
 }): Grid {
   const group = <T,>(rows: T[], key: (r: T) => string) => {
@@ -1301,9 +1295,6 @@ function buildGrid(week: ScheduleWeek, paceWeek: ScheduleWeek, o: {
     actual: group(week.actual ?? [], (t) => `${t.employee}:${t.date}`),
     onPick: o.canEdit ? o.onPick : null,
     onTimes: o.canEdit ? o.onTimes : null,
-    onAsk: o.canEdit || !o.onAsk ? null : (person, d, shift) => {
-      if (person.id === o.meId) o.onAsk?.({ date: d, start_time: shift?.start_time, end_time: shift?.end_time });
-    },
     todayIdx: week.days.indexOf(o.today),
     today: o.today,
     nowMinutes: o.nowMinutes,
@@ -1318,6 +1309,7 @@ function buildGrid(week: ScheduleWeek, paceWeek: ScheduleWeek, o: {
     )])),
     // Store hours widened to the shifts only, so the bars get the room; a clock line outside them is cut at the edge.
     span: timelineWindow(week.store_hours ?? [], week.shifts),
+    spans: null,
   };
 }
 
@@ -1338,18 +1330,181 @@ function SaveBar({ count, busy, onSave, onCancel }: { count: number; busy: boole
   );
 }
 
+const mondayOf = (day: string) => fmt(startOfWeek(parseISO(day), { weekStartsOn: 1 }));
+const plus = (day: string, n: number) => fmt(addDays(parseISO(day), n));
+const daysBetween = (from: string, to: string) => differenceInCalendarDays(parseISO(to), parseISO(from));
+const slideTo = (el: HTMLElement, left: number) => {
+  if (typeof el.scrollTo === 'function') el.scrollTo({ left, behavior: 'smooth' });
+  else el.scrollLeft = left;
+};
+
+/** The days drawn, as one week-shaped object; a week not loaded yet is there with nothing on its days. `home` (this
+ * week) gives the people, and who is on right now while it is drawn. */
+function stripWeek(days: string[], home: ScheduleWeek, loaded: Map<string, ScheduleWeek>): ScheduleWeek {
+  const weeks = [...loaded.values()];
+  const seen = new Set<number>();
+  return {
+    ...home,
+    start: days[0],
+    end: days[days.length - 1],
+    days,
+    now: loaded.has(home.start) ? home.now : {},
+    store_hours: days.map((d) => {
+      const w = loaded.get(mondayOf(d));
+      return w?.store_hours?.[w.days.indexOf(d)] ?? { date: d, open: true, start: '09:00', end: '18:00' };
+    }),
+    shifts: weeks.flatMap((w) => w.shifts),
+    call_ins: weeks.flatMap((w) => w.call_ins),
+    actual: weeks.flatMap((w) => w.actual ?? []),
+    requests: weeks.flatMap((w) => w.requests ?? []).filter((r) => !seen.has(r.id) && Boolean(seen.add(r.id))),
+  };
+}
+
 /**
- * `build`: the Schedule builder (#140), where the schedule's managers change the week (the API's can_edit). Without it:
- * the Store schedule (#239), read only for everyone, managers too, and no requests (TimeClock has them). Both are kit
- * pages: the top bar names them.
+ * The desk's strip of days, with no end: STORE_SIDE weeks either side of `base`, only the weeks round the view drawn.
+ * When a scroll ends near an edge (or the wheel nears one) the strip is laid out round the week in view and the scroll
+ * position moved by the same amount, so nothing moves on screen and there is always room both ways. It opens on Monday
+ * to Sunday; `left`, the first day in view, decides the week the label, the hours and the week tools are for.
+ * The grid scrolls in its own box (names and hours hold still on the left, the day names on top), so the buttons and
+ * both scrollbars are always in reach. A phone has one week and no strip: `goTo` just shows that week.
  */
-export default function SchedulePage({ build = false }: { build?: boolean } = {}) {
+function useDayStrip(wide: boolean, ready: boolean, thisMonday: string) {
+  const [base, setBase] = useState(thisMonday);
+  const [left, setLeft] = useState(thisMonday);
+  const [{ dayW, nameW }, setFit] = useState(() => storeFit(STORE_MIN_W));
+  const scroller = useRef<HTMLDivElement>(null);
+  const origin = plus(base, -STORE_SIDE * 7);
+  // What the scroll handlers read: always the latest.
+  const live = useRef({ origin, dayW, nameW, left });
+  live.current = { origin, dayW, nameW, left };
+
+  // The week before the view to the week after it.
+  const firstWeek = Math.max(0, Math.floor(daysBetween(origin, left) / 7) - 1);
+  const drawn = wide
+    ? [0, 1, 2, 3].map((n) => plus(origin, (firstWeek + n) * 7)).filter((m) => daysBetween(origin, m) < STORE_DAYS)
+    : [mondayOf(left)];
+
+  /** Lay the strip out round `day`'s week and stand at `day` (`part`: a fraction of a day past it). */
+  const standAt = (day: string, part = 0) => {
+    const monday = mondayOf(day);
+    flushSync(() => { setBase(monday); setLeft(day); });
+    const el = scroller.current;
+    if (el) el.scrollLeft = (STORE_SIDE * 7 + daysBetween(monday, day) + part) * live.current.dayW;
+  };
+  /** Slide to a day; a far one is simply there. */
+  const goTo = (day: string) => {
+    const el = scroller.current;
+    const idx = daysBetween(live.current.origin, day);
+    if (!el || Math.abs(daysBetween(live.current.left, day)) > 14 || idx < 14 || idx > STORE_DAYS - 28) standAt(day);
+    else slideTo(el, idx * live.current.dayW);
+  };
+
+  // Seven days across, measured before anything is drawn; the first day in view stays first when the width changes.
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return undefined;
+    const measure = () => {
+      if (!el.clientWidth) return;
+      setFit((prev) => {
+        const next = storeFit(el.clientWidth);
+        return next.dayW === prev.dayW && next.nameW === prev.nameW ? prev : next;
+      });
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [wide, ready]);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el) el.scrollLeft = daysBetween(live.current.origin, live.current.left) * dayW;
+  }, [wide, ready, dayW]);
+
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return undefined;
+    let target: string | null = null;
+    let sum = 0;
+    let lastTick = 0;
+    let settle: ReturnType<typeof setTimeout> | undefined;
+    let idle: ReturnType<typeof setTimeout> | undefined;
+    const position = () => el.scrollLeft / live.current.dayW;
+    // A scroll is over (the scrollbar let go too): rest on a whole day, with room both ways again.
+    const rest = () => {
+      const idx = Math.round(position());
+      const day = plus(live.current.origin, idx);
+      target = null;
+      if (idx < 28 || idx > STORE_DAYS - 42) standAt(day);
+      else if (Math.abs(position() - idx) * live.current.dayW > 1) slideTo(el, idx * live.current.dayW);
+    };
+    const hasScrollEnd = 'onscrollend' in window;
+    const onScroll = () => {
+      const day = plus(live.current.origin, Math.round(position()));
+      if (day !== live.current.left) setLeft(day);
+      if (!hasScrollEnd) {
+        clearTimeout(idle);
+        idle = setTimeout(rest, 400);
+      }
+    };
+    // The wheel over the days moves the days, one a notch (Bill, 2026-11-05); over the names and hours, up and down.
+    const onWheel = (e: WheelEvent) => {
+      const dx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (!dx || e.ctrlKey) return;
+      if (e.clientX < el.getBoundingClientRect().left + live.current.nameW + HOURS_W) return;
+      e.preventDefault();
+      const nowMs = Date.now();
+      if (nowMs - lastTick > 300) sum = 0; // a new gesture
+      sum += dx;
+      // A mouse notch (about 100 px) is one day at once; a trackpad's small steps add up to one day, then wait.
+      if (Math.abs(sum) < 40 || nowMs - lastTick < 120) return;
+      const from = target ?? plus(live.current.origin, Math.round(position()));
+      target = plus(from, Math.sign(dx));
+      sum = 0;
+      lastTick = nowMs;
+      const idx = daysBetween(live.current.origin, target);
+      if (idx < 14 || idx > STORE_DAYS - 28) {
+        const whole = Math.floor(position());
+        standAt(plus(live.current.origin, whole), position() - whole);
+      }
+      slideTo(el, daysBetween(live.current.origin, target) * live.current.dayW);
+      clearTimeout(settle);
+      settle = setTimeout(() => { target = null; }, 500);
+    };
+    el.addEventListener('scroll', onScroll, { passive: true });
+    if (hasScrollEnd) el.addEventListener('scrollend', rest);
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      el.removeEventListener('scrollend', rest);
+      el.removeEventListener('wheel', onWheel);
+      clearTimeout(settle);
+      clearTimeout(idle);
+    };
+    // The handlers read `live`; only the scroller coming up matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wide, ready]);
+
+  const before = daysBetween(origin, drawn[0]);
+  const cols: Cols = { dayW, nameW, pad: [before * dayW, (STORE_DAYS - before - drawn.length * 7) * dayW] };
+  return { left, goTo, drawn, scroller, cols };
+}
+
+/**
+ * The schedule, at /people/schedule for every staff login (#239). Whoever the API says can edit (`can_edit`: the owner
+ * and the schedule's managers) builds the week; everyone else reads the same page and asks for changes on TimeClock.
+ */
+export default function SchedulePage() {
   const { enqueueSnackbar } = useSnackbar();
   const queryClient = useQueryClient();
   const wide = useMediaQuery(useTheme().breakpoints.up('md'));
-  const thisMonday = fmt(startOfWeek(new Date(), { weekStartsOn: 1 }));
-  const [start, setStart] = useState(thisMonday);
-  const next = fmt(addDays(parseISO(start), 7));
+  const { tr } = useCopy();
+  const { t: rt } = useRequestCopy();
+  const meId = useMeId();
+  const now = new Date();
+  const today = fmt(now);
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  const thisMonday = mondayOf(today);
   const [target, setTarget] = useState<Target | null>(null);
   const [phoneDay, setPhoneDay] = useState<string | null>(null);
   const [ask, setAsk] = useState<AskStart | null>(null);
@@ -1360,33 +1515,25 @@ export default function SchedulePage({ build = false }: { build?: boolean } = {}
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(readCollapsed);
   const [pending, setPending] = useState<Pending>(() => new Map());
   const [saving, setSaving] = useState(false);
-  // 1 once the days are scrolled past next Monday: the header, hours and week buttons follow that week.
-  const [shownIdx, setShownIdx] = useState(0);
-  const scroller = useRef<HTMLDivElement>(null);
-  const header = useRef<HTMLDivElement>(null);
-  // Every minute, so "right now" stays right (react-query pauses it while the tab is hidden).
-  const query = useQuery({
-    queryKey: ['scheduleWeek', start],
-    queryFn: async () => (await getScheduleWeek(start)).data,
-    refetchInterval: 60_000,
+  const [ready, setReady] = useState(false);
+  const { left, goTo, drawn, scroller, cols } = useDayStrip(wide, ready, thisMonday);
+  const shownStart = mondayOf(left);
+
+  // This week too, wherever the view is: the people, the rights and who is on right now come from it.
+  const mondays = drawn.includes(thisMonday) ? drawn : [...drawn, thisMonday];
+  const queries = useQueries({
+    queries: mondays.map((m) => ({
+      queryKey: ['scheduleWeek', m],
+      queryFn: async () => (await getScheduleWeek(m)).data,
+      staleTime: 30_000,
+      // Every minute for what is in view (and this week), so "right now" stays right.
+      refetchInterval: m === thisMonday || m === shownStart || m === plus(shownStart, 7) ? 60_000 : (false as const),
+    })),
   });
-  // The builder draws it beside this week; on the Store schedule it makes the next-week button instant.
-  const nextQuery = useQuery({
-    queryKey: ['scheduleWeek', next],
-    queryFn: async () => (await getScheduleWeek(next)).data,
-    refetchInterval: 60_000,
-    enabled: wide,
-  });
-  const weekA = query.data;
-  const weekB = nextQuery.data;
-  const merged = useMemo(() => (weekA ? (wide && build ? mergeWeeks(weekA, weekB) : weekA) : undefined), [weekA, weekB, wide, build]);
-  const twoWeeks = Boolean(merged && weekA && merged.days.length > weekA.days.length);
-  const shown = shownIdx && twoWeeks ? weekB : weekA;
-  const shownStart = shownIdx && twoWeeks ? next : start;
-  // Only the builder edits (#140); the Store schedule reads the same for all.
-  const canEdit = build && Boolean(weekA?.can_edit);
-  const { tr } = useCopy();
-  const { t: rt } = useRequestCopy();
+  const home = queries[mondays.indexOf(thisMonday)].data;
+  const shownQuery = queries[mondays.indexOf(shownStart)];
+  const shown = shownQuery?.data;
+  const canEdit = Boolean(home?.can_edit);
   // Managers: every waiting request, any week (the count on the Requests button).
   const waiting = useQuery({
     queryKey: ['scheduleRequests', 'pending'],
@@ -1394,74 +1541,11 @@ export default function SchedulePage({ build = false }: { build?: boolean } = {}
     enabled: canEdit,
     refetchInterval: 60_000,
   });
-  const meId = useMeId();
-  const now = new Date();
-  const today = fmt(now);
-  const nowMinutes = now.getHours() * 60 + now.getMinutes();
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ['scheduleRequests'] });
     return queryClient.invalidateQueries({ queryKey: ['scheduleWeek'] });
   };
 
-  const hasGrid = Boolean(merged);
-  // Days get room to breathe (Bill 11-05: "busy, smooshed"): about five in view, 150-220 px; the rest slide in.
-  const [dayW, setDayW] = useState(DAY_W);
-  // The Store schedule shows all seven, sized by CSS; only a window too narrow for them slides the days.
-  const [narrow, setNarrow] = useState(false);
-  const slides = build || narrow;
-  const stepW = build ? dayW : STORE_DAY_MIN;
-  useEffect(() => {
-    const el = scroller.current;
-    if (!el || typeof ResizeObserver === 'undefined') return undefined;
-    const fit = () => {
-      setNarrow(el.clientWidth > 0 && el.clientWidth < STORE_MIN_W);
-      const room = el.clientWidth - NAME_W - HOURS_W;
-      // A narrow window keeps at least three days in view (critic 11-05), down to 120 px each.
-      const min = room < 600 ? 120 : DAY_MIN;
-      setDayW(room > 0 ? Math.max(min, Math.min(DAY_W, Math.floor(room / (room < 600 ? 3.5 : 5)))) : DAY_W);
-    };
-    fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [wide, hasGrid]);
-  useEffect(() => {
-    const el = scroller.current;
-    if (!el) return undefined;
-    // The day we are heading to, counted from day edges (never from wherever a smooth scroll has got to), so a tick
-    // can neither skip a day nor be lost while the strip is still moving.
-    let target: number | null = null;
-    let sum = 0;
-    let lastTick = 0;
-    let settle: ReturnType<typeof setTimeout> | undefined;
-    const maxDay = () => Math.round((el.scrollWidth - el.clientWidth) / stepW);
-    // The normal mouse wheel moves the days (Bill, 2026-11-05: up and down over the days slides them; a sideways
-    // swipe does too). Over the names and hours, or past the first or last day, the page scrolls as usual.
-    const onWheel = (e: WheelEvent) => {
-      const dx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-      if (!dx) return;
-      if (e.clientX < el.getBoundingClientRect().left + NAME_W + HOURS_W) return; // over the names: the page scrolls
-      const from = target ?? Math.round(el.scrollLeft / stepW);
-      const to = Math.max(0, Math.min(maxDay(), from + Math.sign(dx)));
-      if (to === from && target == null) return; // at the first or last day: let the page scroll
-      e.preventDefault();
-      const nowMs = Date.now();
-      if (nowMs - lastTick > 300) sum = 0; // a new gesture
-      sum += dx;
-      // A mouse notch (about 100 px) is one day at once; a trackpad's small steps add up to one day, then wait.
-      if (Math.abs(sum) < 40 || nowMs - lastTick < 120) return;
-      target = to;
-      sum = 0;
-      lastTick = nowMs;
-      el.scrollTo({ left: target * stepW, behavior: 'smooth' });
-      clearTimeout(settle);
-      settle = setTimeout(() => { target = null; }, 500);
-    };
-    const head = header.current;
-    el.addEventListener('wheel', onWheel, { passive: false });
-    head?.addEventListener('wheel', onWheel, { passive: false });
-    return () => { el.removeEventListener('wheel', onWheel); head?.removeEventListener('wheel', onWheel); clearTimeout(settle); };
-  }, [wide, hasGrid, stepW]);
   // Unsaved changes: the browser asks before the page is left.
   useEffect(() => {
     if (!pending.size) return undefined;
@@ -1506,32 +1590,30 @@ export default function SchedulePage({ build = false }: { build?: boolean } = {}
     return refresh();
   };
 
-  const grid = useMemo<Grid | null>(
-    () => (merged && shown
-      ? buildGrid(merged, shown, { canEdit, timesAbove: wide && !build, today, nowMinutes, meId, pending, onPick: pick, onTimes, onAsk: build ? setAsk : null, onOpenRequest: setTimeline })
-      : null),
-    // pick and onTimes are rebuilt each render; the data, the edits and the clock drive it.
+  const dataKey = queries.map((q) => q.dataUpdatedAt).join();
+  const drawnKey = drawn.join();
+  const grid = useMemo<Grid | null>(() => {
+    if (!home) return null;
+    const loaded = new Map<string, ScheduleWeek>();
+    drawn.forEach((m, n) => { const w = queries[n].data; if (w) loaded.set(m, w); });
+    const week = stripWeek(drawn.flatMap((m) => Array.from({ length: 7 }, (_x, n) => plus(m, n))), home, loaded);
+    // Until the week in view is here, its hours stay blank.
+    const pace = loaded.get(shownStart) ?? { ...home, shifts: [], people: home.people.map((p) => ({ ...p, actual_hours: null })) };
+    const g = buildGrid(week, pace, {
+      canEdit, timesAbove: wide, today, nowMinutes, pending, onPick: pick, onTimes, onOpenRequest: setTimeline,
+    });
+    const spans = new Map<string, [number, number]>();
+    loaded.forEach((w) => { const span = timelineWindow(w.store_hours ?? [], w.shifts); w.days.forEach((d) => spans.set(d, span)); });
+    return { ...g, spans };
+    // pick and onTimes are rebuilt each render; the weeks drawn, their data, the edits and the clock drive it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [merged, shown, canEdit, build, wide, today, meId, pending, Math.floor(nowMinutes / 5)],
-  );
-  const sections = useMemo(() => groupSections(merged?.people ?? [], canEdit ? undefined : meId), [merged, canEdit, meId]);
-  const day = phoneDay && weekA?.days.includes(phoneDay) ? phoneDay : weekA?.days.includes(today) ? today : weekA?.days[0] ?? '';
+  }, [drawnKey, dataKey, home, shownStart, canEdit, wide, today, pending, Math.floor(nowMinutes / 5)]);
+  // The strip measures itself once the grid is up, before it is painted.
+  const hasGrid = Boolean(grid);
+  useLayoutEffect(() => setReady(hasGrid), [hasGrid]);
+  const sections = useMemo(() => groupSections([...(home?.people ?? [])], canEdit ? undefined : meId), [home, canEdit, meId]);
+  const day = phoneDay && mondayOf(phoneDay) === shownStart ? phoneDay : mondayOf(today) === shownStart ? today : shownStart;
 
-  const onScroll = () => {
-    const el = scroller.current;
-    if (!el) return;
-    if (header.current) header.current.scrollLeft = el.scrollLeft;
-    const idx = twoWeeks && el.scrollLeft >= 7 * dayW - dayW / 2 ? 1 : 0;
-    if (idx !== shownIdx) setShownIdx(idx);
-  };
-  // The day arrows: one day earlier or later, on a day edge.
-  const stepDay = (step: number) => {
-    const el = scroller.current;
-    if (!el) return;
-    const last = Math.round((el.scrollWidth - el.clientWidth) / stepW);
-    const to = Math.max(0, Math.min(last, Math.round(el.scrollLeft / stepW) + step));
-    el.scrollTo({ left: to * stepW, behavior: 'smooth' });
-  };
   const toggle = (key: string) => setCollapsed((prev) => {
     const nextState = { ...prev, [key]: !prev[key] };
     try {
@@ -1541,27 +1623,6 @@ export default function SchedulePage({ build = false }: { build?: boolean } = {}
     }
     return nextState;
   });
-  // The week buttons always land on a Monday, at the left edge.
-  const go = (monday: string) => {
-    setStart(monday);
-    if (scroller.current) scroller.current.scrollLeft = 0;
-    if (header.current) header.current.scrollLeft = 0;
-    setShownIdx(0);
-  };
-  const move = (days: number) => go(fmt(addDays(parseISO(shownStart), days)));
-  const [todayPending, setTodayPending] = useState(false);
-  const showToday = () => {
-    if (start !== thisMonday) go(thisMonday);
-    setTodayPending(true);
-  };
-  // Once this week is showing, slide today to the left edge.
-  useEffect(() => {
-    if (!todayPending || start !== thisMonday || !weekA) return;
-    const el = scroller.current;
-    const idx = weekA.days.indexOf(today);
-    if (el && idx >= 0) el.scrollTo({ left: idx * stepW, behavior: 'smooth' });
-    setTodayPending(false);
-  }, [todayPending, start, thisMonday, weekA, today, stepW]);
   const quick = async (work: () => Promise<{ data: { made: number } }>, what: string) => {
     try {
       const { data } = await work();
@@ -1571,121 +1632,104 @@ export default function SchedulePage({ build = false }: { build?: boolean } = {}
       enqueueSnackbar(errorText(err, 'Could not fill the week'), { variant: 'error' });
     }
   };
+  const copyLast = () => quick(() => copyScheduleWeek(plus(shownStart, -7), shownStart), 'last week');
+  const fillUsual = () => quick(() => fillScheduleFromUsual(shownStart), 'usual shifts');
 
-  const page = (
-    <Box sx={{ pb: pending.size ? 10 : 4, minWidth: 0 }} data-testid="schedule-page">
-      <Stack direction="row" alignItems="center" sx={{ mb: 1.5, gap: 1, flexWrap: 'wrap' }}>
-        <Tooltip title={build ? `${tr('info')} ${tr('infoBuild')}` : tr('info')} enterTouchDelay={0} leaveTouchDelay={8000}>
-          <IconButton size="small" aria-label={tr('info')} sx={{ color: 'text.secondary' }}><InfoOutlined fontSize="small" /></IconButton>
-        </Tooltip>
-        <Stack direction="row" alignItems="center" sx={{ border: 1, borderColor: 'divider', borderRadius: '10px', bgcolor: 'background.paper', ml: { md: 1 } }}>
-          <IconButton aria-label={tr('prevWeek')} onClick={() => move(-7)}><ChevronLeftRounded /></IconButton>
-          <Typography fontWeight={800} sx={{ minWidth: 112, textAlign: 'center', fontSize: 16 }} data-testid="schedule-week-label">{weekLabel(shownStart)}</Typography>
-          <IconButton aria-label={tr('nextWeek')} onClick={() => move(7)}><ChevronRightRounded /></IconButton>
-        </Stack>
-        <Button variant="contained" size="small" disabled={shownStart === thisMonday} onClick={() => go(thisMonday)}>
-          {tr('thisWeek')}
-        </Button>
-        {wide && slides ? (
-          // Today at the far left, so who works today reads first.
-          <Button variant="outlined" size="small" onClick={showToday}>{tr('today')}</Button>
-        ) : null}
-        <Box sx={{ flex: 1 }} />
-        {weekA && build ? (
-          <Button size="small" variant={canEdit && waiting.data?.length ? 'contained' : 'outlined'} color={canEdit && waiting.data?.length ? 'info' : 'primary'}
-            data-testid="requests-button" onClick={() => setShowRequests(true)}>
-            {canEdit ? `${rt('requests')}${waiting.data?.length ? ` (${waiting.data.length})` : ''}` : rt('myRequests')}
-          </Button>
-        ) : null}
-        {canEdit && !wide ? (
-          // The phone folds the week tools into one button, so the people start near the top of the screen.
-          <>
-            <Button size="small" variant="outlined" color="inherit" sx={{ color: 'text.secondary', borderColor: 'divider' }}
-              aria-haspopup="menu" onClick={(e) => setTools(e.currentTarget)}>
-              {tr('weekTools')}
-            </Button>
-            <Menu anchorEl={tools} open={Boolean(tools)} onClose={() => setTools(null)}>
-              <MenuItem onClick={() => { setTools(null); quick(() => copyScheduleWeek(fmt(addDays(parseISO(shownStart), -7)), shownStart), 'last week'); }}>Copy last week</MenuItem>
-              <MenuItem onClick={() => { setTools(null); quick(() => fillScheduleFromUsual(shownStart), 'usual shifts'); }}>Fill from usual shifts</MenuItem>
-              <MenuItem disabled={!shown?.shifts.length} onClick={() => { setTools(null); setClearing(true); }} sx={{ color: 'error.main' }}>Clear week</MenuItem>
-            </Menu>
-          </>
-        ) : null}
-        {canEdit && wide ? (
-          <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.5, '& .MuiButton-root': { whiteSpace: 'nowrap' } }}>
-            <Button size="small" color="inherit" sx={{ color: 'text.secondary' }} onClick={() => quick(() => copyScheduleWeek(fmt(addDays(parseISO(shownStart), -7)), shownStart), 'last week')}>
-              Copy last week
-            </Button>
-            <Button size="small" color="inherit" sx={{ color: 'text.secondary' }} onClick={() => quick(() => fillScheduleFromUsual(shownStart), 'usual shifts')}>
-              Fill from usual shifts
-            </Button>
-            <Button size="small" color="error" disabled={!shown?.shifts.length} onClick={() => setClearing(true)} sx={{ ml: { md: 1.5 } }}>
-              Clear week
-            </Button>
-          </Stack>
-        ) : null}
-      </Stack>
-      {query.isError ? <Alert severity="error">{tr('couldNotLoad')}</Alert> : null}
-
-      {grid && !wide ? (
-        <PhoneDay g={grid} sections={sections} day={day} onDay={setPhoneDay} collapsed={collapsed} onToggle={toggle} />
-      ) : null}
-      {grid && wide ? (
-        // No scrollbars and no box of its own (Bill, 2026-11-05): the page scrolls up and down as usual; the days slide
-        // sideways with a swipe, shift + wheel or the day arrows, the names and hours holding still. The day names stay
-        // at the top of the page and slide with them. The Store schedule's seven days all fit, so nothing slides there.
-        <Box sx={{ border: 1, borderColor: 'divider', borderRadius: '12px', bgcolor: 'background.paper' }}>
-          {/* Flush with the top of the page's scroll area (24 px of padding round the builder, none round the Store
-              schedule), so no row slides past above it. */}
-          <Box sx={{ position: 'sticky', top: build ? -24 : 0, zIndex: 10 }}>
-          <Box ref={header} sx={{ overflow: 'hidden', bgcolor: 'background.paper', borderRadius: '12px 12px 0 0' }}>
-            <DayHeader g={grid} dayW={build ? dayW : null} onDay={slides ? stepDay : null} />
-          </Box>
-          </Box>
-          <Box ref={scroller} onScroll={onScroll} data-testid="schedule-scroll"
-            sx={{
-              overflowX: 'auto', overflowY: 'hidden', scrollSnapType: 'x mandatory', scrollPaddingLeft: `${NAME_W + HOURS_W}px`,
-              scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' }, borderRadius: '0 0 12px 12px',
-            }}>
-            <WeekTable g={grid} sections={sections} collapsed={collapsed} onToggle={toggle} dayW={build ? dayW : null} />
-          </Box>
-        </Box>
-      ) : null}
-
-      {pending.size ? <SaveBar count={pending.size} busy={saving} onSave={saveAll} onCancel={() => setPending(new Map())} /> : null}
-      {target && grid ? (
-        <ShiftDialog
-          key={`${target.person.id}-${target.day}-${target.shift?.id ?? 'new'}`}
-          target={target}
-          span={grid.span}
-          store={grid.week.store_hours?.[grid.week.days.indexOf(target.day)]}
-          actuals={grid.actual.get(`${target.person.id}:${target.day}`) ?? []}
-          requests={grid.requests.get(`${target.person.id}:${target.day}`) ?? []}
-          answered={grid.answered.get(`${target.person.id}:${target.day}`) ?? []}
-          onClose={() => setTarget(null)}
-          onSaved={dialogSaved}
-        />
-      ) : null}
-      {showRequests ? (
-        <RequestsDialog
-          manager={canEdit}
-          onAsk={() => { setShowRequests(false); setAsk({ date: today }); }}
-          onClose={() => setShowRequests(false)}
-          onChanged={refresh}
-        />
-      ) : null}
-      {clearing && shown ? (
-        <ClearWeekDialog start={shown.start} count={shown.shifts.length} onClose={() => setClearing(false)} onCleared={refresh} />
-      ) : null}
-      {ask ? <AskDialog initial={ask} today={today} onClose={() => setAsk(null)} onSent={refresh} /> : null}
-      {timeline ? <RequestTimelineDialog request={timeline} onClose={() => setTimeline(null)} /> : null}
-    </Box>
-  );
-  if (build) return <PageShell width="wide">{page}</PageShell>;
-  // The shell gives this page no padding (MainLayout): the week runs nearly edge to edge, a phone keeps its gutter.
+  // The shell gives this page no padding (MainLayout): the days run nearly edge to edge, a phone keeps its gutter.
   return (
-    <Box sx={{ px: { xs: 2, md: 1 }, pt: { xs: 2, md: 1.5 }, minWidth: 0 }}>
-      <PageShell width="full">{page}</PageShell>
-    </Box>
+    <PageShell width="full">
+      <Box data-testid="schedule-page" sx={wide
+        ? { flex: 1, minHeight: 0, minWidth: 0, display: 'flex', flexDirection: 'column', px: 1, pt: 1.5, pb: 1 }
+        : { px: 2, pt: 2, pb: pending.size ? 10 : 4, minWidth: 0 }}>
+        {/* Every button keeps its place: what does nothing right now is greyed, never gone. */}
+        <Stack direction="row" alignItems="center" sx={{ mb: 1.5, gap: 1, flexWrap: 'wrap', flexShrink: 0 }}>
+          <Stack direction="row" alignItems="center" sx={{ border: 1, borderColor: 'divider', borderRadius: '10px', bgcolor: 'background.paper' }}>
+            <IconButton aria-label={tr('prevWeek')} onClick={() => goTo(plus(shownStart, -7))}><ChevronLeftRounded /></IconButton>
+            <Typography fontWeight={800} sx={{ width: 120, textAlign: 'center', fontSize: 16, whiteSpace: 'nowrap' }} data-testid="schedule-week-label">{weekLabel(shownStart)}</Typography>
+            <IconButton aria-label={tr('nextWeek')} onClick={() => goTo(plus(shownStart, 7))}><ChevronRightRounded /></IconButton>
+          </Stack>
+          <Button variant="contained" size="small" disabled={left === thisMonday} onClick={() => goTo(thisMonday)}>{tr('thisWeek')}</Button>
+          {wide ? (
+            // Today at the far left, so who works today reads first.
+            <Button variant="outlined" size="small" disabled={left === today} onClick={() => goTo(today)}>{tr('today')}</Button>
+          ) : null}
+          <Box sx={{ flex: 1 }} />
+          {canEdit ? (
+            <Button size="small" variant={waiting.data?.length ? 'contained' : 'outlined'} color={waiting.data?.length ? 'info' : 'primary'}
+              data-testid="requests-button" onClick={() => setShowRequests(true)}>
+              {`${rt('requests')}${waiting.data?.length ? ` (${waiting.data.length})` : ''}`}
+            </Button>
+          ) : null}
+          {canEdit && !wide ? (
+            // The phone folds the week tools into one button, so the people start near the top of the screen.
+            <>
+              <Button size="small" variant="outlined" color="inherit" sx={{ color: 'text.secondary', borderColor: 'divider' }}
+                aria-haspopup="menu" onClick={(e) => setTools(e.currentTarget)}>
+                {tr('weekTools')}
+              </Button>
+              <Menu anchorEl={tools} open={Boolean(tools)} onClose={() => setTools(null)}>
+                <MenuItem onClick={() => { setTools(null); copyLast(); }}>Copy last week</MenuItem>
+                <MenuItem onClick={() => { setTools(null); fillUsual(); }}>Fill from usual shifts</MenuItem>
+                <MenuItem disabled={!shown?.shifts.length} onClick={() => { setTools(null); setClearing(true); }} sx={{ color: 'error.main' }}>Clear week</MenuItem>
+              </Menu>
+            </>
+          ) : null}
+          {canEdit && wide ? (
+            <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.5, '& .MuiButton-root': { whiteSpace: 'nowrap' } }}>
+              <Button size="small" color="inherit" sx={{ color: 'text.secondary' }} onClick={copyLast}>Copy last week</Button>
+              <Button size="small" color="inherit" sx={{ color: 'text.secondary' }} onClick={fillUsual}>Fill from usual shifts</Button>
+              <Button size="small" color="error" disabled={!shown?.shifts.length} onClick={() => setClearing(true)} sx={{ ml: { md: 1.5 } }}>
+                Clear week
+              </Button>
+            </Stack>
+          ) : null}
+        </Stack>
+        {shownQuery?.isError || (!home && queries.some((q) => q.isError)) ? <Alert severity="error">{tr('couldNotLoad')}</Alert> : null}
+
+        {grid && !wide ? (
+          <PhoneDay g={grid} sections={sections} day={day} onDay={setPhoneDay} collapsed={collapsed} onToggle={toggle} />
+        ) : null}
+        {grid && wide ? (
+          <Box sx={{ minHeight: 0, display: 'flex', border: 1, borderColor: 'divider', borderRadius: '12px', bgcolor: 'background.paper', overflow: 'hidden' }}>
+            <Box ref={scroller} data-testid="schedule-scroll" sx={{ flex: 1, minWidth: 0, overflow: 'auto', overscrollBehaviorX: 'contain', scrollbarGutter: 'stable', scrollbarWidth: 'thin' }}>
+              <Box sx={{ position: 'sticky', top: 0, zIndex: 10, width: gridWidth(grid, cols), bgcolor: 'background.paper' }}>
+                <DayHeader g={grid} {...cols} onDay={(step) => goTo(plus(left, step))} />
+              </Box>
+              <WeekTable g={grid} sections={sections} collapsed={collapsed} onToggle={toggle} {...cols} />
+              {/* Room to scroll the last row clear of the Save bar. */}
+              {pending.size ? <Box sx={{ height: 72 }} /> : null}
+            </Box>
+          </Box>
+        ) : null}
+
+        {pending.size ? <SaveBar count={pending.size} busy={saving} onSave={saveAll} onCancel={() => setPending(new Map())} /> : null}
+        {target && grid ? (
+          <ShiftDialog
+            key={`${target.person.id}-${target.day}-${target.shift?.id ?? 'new'}`}
+            target={target}
+            span={spanOf(grid, target.day)}
+            store={grid.week.store_hours?.[grid.week.days.indexOf(target.day)]}
+            actuals={grid.actual.get(`${target.person.id}:${target.day}`) ?? []}
+            requests={grid.requests.get(`${target.person.id}:${target.day}`) ?? []}
+            answered={grid.answered.get(`${target.person.id}:${target.day}`) ?? []}
+            onClose={() => setTarget(null)}
+            onSaved={dialogSaved}
+          />
+        ) : null}
+        {showRequests ? (
+          <RequestsDialog
+            manager={canEdit}
+            onAsk={() => { setShowRequests(false); setAsk({ date: today }); }}
+            onClose={() => setShowRequests(false)}
+            onChanged={refresh}
+          />
+        ) : null}
+        {clearing && shown ? (
+          <ClearWeekDialog start={shown.start} count={shown.shifts.length} onClose={() => setClearing(false)} onCleared={refresh} />
+        ) : null}
+        {ask ? <AskDialog initial={ask} today={today} onClose={() => setAsk(null)} onSent={refresh} /> : null}
+        {timeline ? <RequestTimelineDialog request={timeline} onClose={() => setTimeline(null)} /> : null}
+      </Box>
+    </PageShell>
   );
 }

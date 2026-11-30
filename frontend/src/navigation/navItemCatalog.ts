@@ -689,28 +689,17 @@ export const NAV_ITEM_CATALOG: Record<string, NavItemDef> = {
     need: ['hiring:manage', 'people:manage'],
   },
   /**
-   * The Schedule builder (#140, Bill 2026-11-13): the only place the week is built and changed, in the HR workspace
-   * for the schedule's managers. Everyone reads the week (Dash Updates #6) on the Store schedule page below; a staff
-   * login that opens this address lands there.
+   * The schedule (#140, #239): the only place the week is built and changed. The sidebar lists it for its managers;
+   * every staff login opens the same page from TimeClock's My schedule, read only unless the API lets them edit.
    */
   schedule: {
     id: 'schedule',
     path: '/people/schedule',
     label: 'Schedule',
+    labelEs: 'Horario',
     icon: 'calendar',
     roles: ['Manager', 'Admin'],
     need: ['hr.schedule:write', 'people:manage'],
-  },
-  /**
-   * The Store schedule (#239, Bill 2026-11-30: "needs to open the full page not a page INSIDE home"): the week for
-   * every staff login, read only, managers too. Opened from TimeClock's My schedule; in no workspace sidebar.
-   */
-  storeSchedule: {
-    id: 'storeSchedule',
-    path: '/schedule',
-    label: 'Store schedule',
-    labelEs: 'Horario de la tienda',
-    icon: 'calendar',
   },
   /**
    * The managers' Requests inbox (#140, Bill 2026-11-13, decisions 6 and 9): days off, new times, shift fixes, open

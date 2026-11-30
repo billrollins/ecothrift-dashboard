@@ -11,6 +11,8 @@ export interface TruckClaimLineDTO {
   units: number;
   unit_retail: string | null;
   total_retail: string | null;
+  disputed_pct?: number | null;
+  disputed_value?: string | null;
   upc: string;
   pallet_id: string;
   lpn: string;

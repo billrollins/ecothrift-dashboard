@@ -95,6 +95,11 @@ export default defineConfig({
         // X-Forwarded-For / -Host: the backend sees the browser's real address and host (the local-only dev sign-in, #144).
         xfwd: true,
       },
+      // B-Stock's dispute page, shown inside Dash (B-Stock view).
+      '^/dispute/': {
+        target: apiTarget,
+        changeOrigin: true,
+      },
       '/db-admin': {
         target: apiTarget,
         changeOrigin: true,

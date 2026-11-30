@@ -12,8 +12,7 @@ that we see (and maybe even a quick action) from the queue page."
 - Its units count as handled on the row (``refresh_processing_rows_denorm`` adds them to ``qty_dispositioned``, so
   check-in offers only what is left) and the row reads "Disputed".
 - The truck numbers read them (``truck_pallets.manifest_line_accounting``), one rule with item disputes:
-  "did not come" = not received; "arrived broken" and "wrong item" = damaged; "missing parts" and "other" = partly
-  damaged at their % lost. The header, Close the truck and the B-Stock dispute list all come from there.
+  each reason counts by the map in ``REASONS`` (what really happened -> what B-Stock sees). The header, Close the truck and the B-Stock dispute list all come from there.
 - Undo keeps the record, marks it undone, and gives the units back to the row.
 """
 from __future__ import annotations
@@ -33,12 +32,26 @@ from apps.inventory.models import Item, ManifestRowDispute, ManifestRowDisputePh
 logger = logging.getLogger(__name__)
 
 R = ManifestRowDispute
+# The map (Bill 2026-11-30): what really happened -> what B-Stock sees. B-Stock has two choices, did not receive and
+# damaged; a reason with no ``bstock`` is marked for us and is not disputed. ``bucket`` is where its units count.
+DID_NOT_RECEIVE = 'Did not receive'
+DAMAGED = 'Damaged'
+
+
+def _reason(label: str, bucket: str, bstock: str, *, partial: bool = False, photos: bool = True) -> dict[str, Any]:
+    return {'label': label, 'bucket': bucket, 'bstock': bstock, 'partial': partial, 'photos': photos}
+
+
 REASONS: dict[str, dict[str, Any]] = {
-    R.REASON_DID_NOT_COME: {'label': 'Did not come', 'bucket': 'missing', 'partial': False, 'photos': False},
-    R.REASON_BROKEN: {'label': 'Arrived broken', 'bucket': 'broken', 'partial': False, 'photos': True},
-    R.REASON_WRONG_ITEM: {'label': 'Wrong item came', 'bucket': 'broken', 'partial': False, 'photos': True},
-    R.REASON_MISSING_PARTS: {'label': 'Missing parts', 'bucket': 'partial', 'partial': True, 'photos': True},
-    R.REASON_OTHER: {'label': 'Other problem', 'bucket': 'partial', 'partial': True, 'photos': True},
+    R.REASON_DID_NOT_COME: _reason('Did not come', 'missing', DID_NOT_RECEIVE, photos=False),
+    R.REASON_NOT_AS_DESCRIBED: _reason('Not as described, significant', 'listed', DID_NOT_RECEIVE),
+    R.REASON_MINOR: _reason('Not as described, minor', 'none', '', photos=False),
+    R.REASON_BROKEN: _reason('Broken', 'broken', DAMAGED),
+    R.REASON_BAD_UNSELLABLE: _reason('Bad condition, cannot sell near normal price', 'broken', DAMAGED),
+    R.REASON_BAD_SELLABLE: _reason('Bad condition, sells as is', 'none', '', photos=False),
+    R.REASON_WRONG_ITEM: _reason('Wrong item came', 'listed', DID_NOT_RECEIVE),
+    R.REASON_MISSING_PARTS: _reason('Missing parts', 'partial', DAMAGED, partial=True),
+    R.REASON_OTHER: _reason('Other problem', 'partial', DAMAGED, partial=True),
 }
 DEFAULT_PCT_LOST = 50      # a partial problem starts at half the value lost; the person sets it
 NOTE_MAX = 2000
@@ -91,12 +104,12 @@ def items_with_row_disputes(order: PurchaseOrder | int) -> list[int]:
     )
 
 
-def accounting_by_manifest_row(order: PurchaseOrder | int) -> dict[int, dict[str, int]]:
+def accounting_by_manifest_row(order: PurchaseOrder | int, *, pct_cap: int = 100) -> dict[int, dict[str, int]]:
     """Per manifest row, in queue (processing) units like item counts: missing, broken, partial units, the partial %
-    summed over units (``partial_pct`` / 100 = units of value lost), and ``received``: the broken and partial units
+    summed over units, each at most ``pct_cap`` (``partial_pct`` / 100 = units of value lost), and ``received``: the broken and partial units
     with no item (they came but were never checked in; a checked-in item is already counted as received)."""
     out: dict[int, dict[str, int]] = defaultdict(
-        lambda: {'missing': 0, 'broken': 0, 'partial': 0, 'partial_pct': 0, 'received': 0},
+        lambda: {'missing': 0, 'broken': 0, 'listed': 0, 'partial': 0, 'partial_pct': 0, 'received': 0, 'minor': 0},
     )
     for mr_id, reason, units, pct, item_id in active(order).values_list(
         'manifest_row_id', 'reason', 'units', 'pct_lost', 'item_id',
@@ -106,9 +119,13 @@ def accounting_by_manifest_row(order: PurchaseOrder | int) -> dict[int, dict[str
             continue
         units = int(units or 0)
         bucket = out[mr_id]
+        if reason == R.REASON_MINOR:
+            bucket['minor'] += units
+        if info['bucket'] == 'none':
+            continue                # marked for us, not disputed; the item is checked in and counts as received
         bucket[info['bucket']] += units
         if info['partial']:
-            bucket['partial_pct'] += units * max(0, min(100, int(pct or 0)))
+            bucket['partial_pct'] += units * max(0, min(pct_cap, int(pct or 0)))
         if info['bucket'] != 'missing' and not item_id:
             bucket['received'] += units
     return out
@@ -165,6 +182,7 @@ def dispute_out(d: ManifestRowDispute) -> dict[str, Any]:
         'item_sku': d.item.sku if d.item_id and d.item else '',
         'reason': d.reason,
         'reason_label': info.get('label', d.reason),
+        'bstock': info.get('bstock', ''),
         'units': d.units,
         'pct_lost': d.pct_lost if info.get('partial') else 100,
         'note': d.note,
@@ -195,7 +213,7 @@ def row_disputes(order: PurchaseOrder, processing_row_id: Any) -> dict[str, Any]
         },
         'disputes': [dispute_out(d) for d in disputes],
         'reasons': [
-            {'value': k, 'label': v['label'], 'partial': v['partial'], 'photos': v['photos']}
+            {'value': k, 'label': v['label'], 'partial': v['partial'], 'photos': v['photos'], 'bstock': v['bstock']}
             for k, v in REASONS.items()
         ],
         'default_pct_lost': DEFAULT_PCT_LOST,
@@ -267,7 +285,7 @@ def create(user, order: PurchaseOrder, data: dict, photos: list | None = None) -
     plain words."""
     reason = str(data.get('reason') or '').strip()
     if reason not in REASONS:
-        raise RowDisputeError('Pick what is wrong: did not come, arrived broken, wrong item, missing parts or other.')
+        raise RowDisputeError('Pick what happened.')
     try:
         units = int(str(data.get('units') if data.get('units') is not None else '').strip())
     except (TypeError, ValueError):
@@ -294,6 +312,8 @@ def create(user, order: PurchaseOrder, data: dict, photos: list | None = None) -
         with transaction.atomic():
             row = _row(order, data.get('processing_row_id'), lock=True)
             item = _item_for(order, row, data.get('item_id'), reason) if data.get('item_id') not in (None, '') else None
+            if item is None and REASONS[reason]['bucket'] == 'none':
+                raise RowDisputeError('That is not disputed, so check the item in first, then mark it.')
             if item is not None:
                 units = 1                   # one checked-in item: it already counts as received and handled
             else:
@@ -305,8 +325,8 @@ def create(user, order: PurchaseOrder, data: dict, photos: list | None = None) -
                     raise RowDisputeError(
                         f'Row {row.row_number} has {left} unit{"" if left == 1 else "s"} left to dispute.')
             if REASONS[reason]['photos'] and not prepared:
-                raise RowDisputeError('Add a photo of the problem. Every reason but "did not come" needs at least '
-                                      'one (B-Stock asks for them).')
+                raise RowDisputeError('Add a photo of the problem. A disputed item needs at least one (B-Stock '
+                                      'asks for them).')
             dispute = ManifestRowDispute.objects.create(
                 purchase_order=order, manifest_row_id=item.manifest_row_id if item else row.manifest_row_id,
                 processing_row=row, item=item, reason=reason, units=units, pct_lost=pct, note=note,
@@ -350,3 +370,13 @@ def undo(user, order: PurchaseOrder, dispute_id: Any) -> dict[str, Any]:
 
 def as_partial_units(bucket: dict[str, int]) -> Decimal:
     return Decimal(bucket.get('partial_pct', 0)) / 100
+
+
+def happened_by_line(order: PurchaseOrder | int) -> dict[int, list[str]]:
+    """Manifest row id -> what was marked on it, in our own words (staff only; B-Stock sees the map's side)."""
+    out: dict[int, list[str]] = defaultdict(list)
+    for mr_id, reason in active(order).order_by('created_at', 'id').values_list('manifest_row_id', 'reason'):
+        label = REASONS.get(reason, {}).get('label', reason)
+        if label not in out[mr_id]:
+            out[mr_id].append(label)
+    return out

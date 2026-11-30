@@ -433,13 +433,25 @@ export const SETTINGS_REGISTRY: Record<string, SettingMeta> = {
   },
   truck_refund_rate: {
     label: 'Refund: share of the sale price',
-    help: 'Truck finalize: the share of the sale price (no fees, no shipping) a seller refunds for missing and broken goods. B-Stock: 95%.',
+    help: 'Not used any more.',
+    tab: 'inventory',
+    kind: 'hidden',
+  },
+  truck_refund_deductible: {
+    label: 'Dispute: first share never paid back',
+    help: 'Dispute value = price paid x (disputed % - this). B-Stock: the first 5%.',
     tab: 'inventory',
     kind: 'weight',
   },
-  truck_refund_deductible: {
-    label: 'Refund: first share never refunded',
-    help: 'Truck finalize: the share of the manifest retail missing that is never refunded. B-Stock: the first 5%.',
+  truck_dispute_damaged_pct: {
+    label: 'Dispute: damaged line',
+    help: 'The share of MSRP a damaged line is disputed at, and the most a partly damaged one can be (85%).',
+    tab: 'inventory',
+    kind: 'weight',
+  },
+  truck_dispute_retail_cut_pct: {
+    label: 'Dispute: retail cut',
+    help: "Our retail more than this far below the seller's MSRP counts as not received (30%).",
     tab: 'inventory',
     kind: 'weight',
   },

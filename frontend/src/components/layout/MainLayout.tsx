@@ -40,7 +40,7 @@ import { hasRunner } from '../../pages/routines/todayRunner';
 import { PrintServerButton } from '../printing/PrintServerButton';
 import { KitPageContext } from '../page/kitSignal';
 import { pageTitleFor } from '../../navigation/pageRegistry';
-import { STORE_SCHEDULE_PATH } from '../../pages/people/storeSchedule';
+import { SCHEDULE_PATH } from '../../pages/people/schedulePath';
 
 const DASHBOARD_BACKDROP = dashboardPalette.backdrop;
 
@@ -76,10 +76,8 @@ export default function MainLayout() {
   const isRetailQa = location.pathname.startsWith('/admin/retail-qa');
   // Signage (#129): the store map takes the full height under the top bar; the page lays itself out edge to edge.
   const isSignage = location.pathname.startsWith('/facilities/signage');
-  // Store schedule (#239): seven days need the whole window, so the page draws its own lean gutters.
-  const isStoreSchedule = location.pathname.startsWith(STORE_SCHEDULE_PATH);
-  // Its name never cuts on a phone, English or Spanish: the slim bar, and two lines when it needs them.
-  const isPhoneSchedule = isMobile && isStoreSchedule;
+  // Schedule (#239): seven days need the whole window, so the page draws its own lean gutters.
+  const isSchedule = location.pathname.startsWith(SCHEDULE_PATH);
   const isStaffRoutines = location.pathname.startsWith('/routines');
   const isFloorDesk = !isMobile && (isDashboard || isToday || isStaffRoutines || isHomeTab);
   const isPhoneShell = isMobile && showsPhoneTabBar(location.pathname, location.search);
@@ -213,10 +211,10 @@ export default function MainLayout() {
           >
             <Toolbar
               variant={isPhoneShell ? 'dense' : undefined}
-              sx={isPhoneShell || isPhoneSchedule ? { minHeight: 56, px: 1.5 } : undefined}
+              sx={isPhoneShell ? { minHeight: 56, px: 1.5 } : undefined}
             >
               {isMobile && (
-                <IconButton edge="start" onClick={handleDrawerToggle} sx={{ mr: isPhoneShell || isPhoneSchedule ? 1 : 2 }}>
+                <IconButton edge="start" onClick={handleDrawerToggle} sx={{ mr: isPhoneShell ? 1 : 2 }}>
                   <MenuIcon />
                 </IconButton>
               )}
@@ -235,12 +233,7 @@ export default function MainLayout() {
                 </Box>
               ) : null}
               {!isPhoneShell && kitPages > 0 ? (
-                <Typography
-                  variant="h6"
-                  component="h1"
-                  noWrap={!isPhoneSchedule}
-                  sx={{ fontWeight: 800, minWidth: 0, flexShrink: 1, ...(isPhoneSchedule ? { fontSize: 14, lineHeight: 1.2 } : {}) }}
-                >
+                <Typography variant="h6" component="h1" noWrap sx={{ fontWeight: 800, minWidth: 0, flexShrink: 1 }}>
                   {pageTitleFor(location.pathname, location.search, location.hash, lang)}
                 </Typography>
               ) : null}
@@ -249,7 +242,7 @@ export default function MainLayout() {
               <Box
                 id={TOP_BAR_SLOT_ID}
                 // On a phone its side padding would push the clock pill into the page name (#146).
-                sx={{ flexGrow: 1, minWidth: 0, display: 'flex', justifyContent: 'center', px: isPhoneShell || isPhoneSchedule ? 0.5 : 1 }}
+                sx={{ flexGrow: 1, minWidth: 0, display: 'flex', justifyContent: 'center', px: isPhoneShell ? 0.5 : 1 }}
               >
                 <TopBarBannerHost />
               </Box>
@@ -278,7 +271,7 @@ export default function MainLayout() {
             flexDirection: 'column',
             overflowX: 'hidden',
             overflowY: isRestorationBench || isRoutines || isRetailQa || isSignage || (isMobile && isTodayRunner) ? 'hidden' : 'auto',
-            p: isFieldMobile || isRoutines || isRetailQa || isSignage || isStoreSchedule || isFloorDesk || isToday || isHomeTab || (isPhoneShell && isDashboard)
+            p: isFieldMobile || isRoutines || isRetailQa || isSignage || isSchedule || isFloorDesk || isToday || isHomeTab || (isPhoneShell && isDashboard)
               ? 0
               : isRestoration
                 ? { xs: 0.75, md: 1 }

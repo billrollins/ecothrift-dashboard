@@ -3,7 +3,7 @@ import { Routes, Route, Navigate, useLocation, useParams, useSearchParams } from
 import { isStaffRole } from './auth/roles';
 import { useAuth } from './contexts/AuthContext';
 import { canAccess, type AccessNeed } from './auth/access';
-import { STORE_SCHEDULE_PATH } from './pages/people/storeSchedule';
+import { SCHEDULE_PATH } from './pages/people/schedulePath';
 import { LoadingScreen } from './components/feedback/LoadingScreen';
 import MainLayout from './components/layout/MainLayout';
 import { ObjectModalProvider } from './components/objects/ObjectModal';
@@ -91,6 +91,7 @@ const ProcessingEntryRedirect = lazy(() => import('./pages/inventory/ProcessingE
 const ProcessingWorkspacePage = lazy(() => import('./pages/inventory/processing/ProcessingWorkspacePage'));
 const ProcessingCommandCenterPage = lazy(() => import('./pages/inventory/processing/ProcessingCommandCenterPage'));
 const TruckFinalizePage = lazy(() => import('./pages/inventory/truck/TruckFinalizePage'));
+const BStockDisputePage = lazy(() => import('./pages/inventory/truck/BStockDisputePage'));
 const RestorationsPage = lazy(() => import('./pages/inventory/restorations/RestorationsPage'));
 const InventorySearchPage = lazy(() => import('./pages/inventory/InventorySearchPage'));
 const InventoryReviewPage = lazy(() => import('./pages/inventory/InventoryReviewPage'));
@@ -212,23 +213,6 @@ function TodayRedirect() {
   const next = new URLSearchParams(params);
   next.set('tab', 'myday');
   return <Navigate to={`/dashboard?${next.toString()}`} replace />;
-}
-
-/**
- * `/people/schedule` is the managers' tool for building the week (#137). Everyone reads the week on the Store schedule
- * page (#239), so a staff login (an old link, a bookmark) lands there instead of on a page they cannot use.
- */
-function ScheduleRoute() {
-  const { user } = useAuth();
-  if (!canAccess(user, ['hr.schedule:write', 'people:manage'])) {
-    return <Navigate to={STORE_SCHEDULE_PATH} replace />;
-  }
-  return (
-    <Suspense fallback={<LoadingScreen message="Loading…" />}>
-      {/* The Schedule builder (#140): the only place the week is changed. */}
-      <SchedulePage build />
-    </Suspense>
-  );
 }
 
 /** `/pos/returns` (the Returns page until #71): returns are on the Register now, in its Return window. */
@@ -394,6 +378,7 @@ function AppRoutes() {
         {/* An order opens as a modal over the list (intake_updates Phase 2). */}
         <Route path="/inventory/orders/:id" element={<OrderListPage />} />
         <Route path="/inventory/orders/:id/truck" element={<TruckFinalizePage />} />
+        <Route path="/inventory/orders/:id/dispute/:disputeId" element={<BStockDisputePage />} />
         <Route path="/inventory/receiving" element={<ReceivingEntryRedirect />} />
         <Route path="/inventory/receiving/:id" element={<ReceivingOrderPage />} />
         <Route path="/inventory/preprocessing" element={<PreprocessingPage />} />
@@ -736,17 +721,16 @@ function AppRoutes() {
             </AccessRoute>
           }
         />
-        {/* The Schedule builder (#140): managers change the week only here; staff go to the Store schedule (ScheduleRoute). */}
-        <Route path="/people/schedule" element={<ScheduleRoute />} />
-        {/* The Store schedule (#239): the week for every staff login, read only, a page of its own. */}
+        {/* The schedule (#239): one page for every staff login; the API's can_edit decides who builds the week on it. */}
         <Route
-          path={STORE_SCHEDULE_PATH}
+          path={SCHEDULE_PATH}
           element={
             <Suspense fallback={<LoadingScreen message="Loading…" />}>
               <SchedulePage />
             </Suspense>
           }
         />
+        <Route path="/schedule" element={<Navigate to={SCHEDULE_PATH} replace />} />
         {/* HR workspace (#140): the managers' Requests inbox and incidents to follow up. */}
         <Route
           path="/people/requests"
