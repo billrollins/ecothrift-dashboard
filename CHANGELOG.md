@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.345.0] -->
-<!-- Last reviewed: 2026-11-27 (2.345.0) -->
+<!-- Line 1 release: ## [2.346.0] -->
+<!-- Last reviewed: 2026-11-30 (2.346.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,15 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.346.0] - 2026-11-30
+
+User-facing theme: **Store schedule: its own full page, Monday to Sunday on a desktop**
+
+> **For Bill:** Store schedule now opens as its own page, not inside Home. On a desktop it shows the whole week, Monday to Sunday, with no sideways scrolling; each shift's times sit on their own line. The managers' Schedule builder is unchanged.
+
+### Changed
+- **Store schedule: its own full page, Monday to Sunday on a desktop** (Dash Update #239, owner 11-30: "clicking Stopre schedule needs to open the full page not a page INSIDE home ... Store schedule on desktop needs to show Monday - Sunday by default, use more space if needed"). Store schedule on TimeClock (and the Calendar tab's tile) now opens `/schedule`, a page of its own named in the top bar, read only for everyone. On a desktop it uses the whole window and shows all seven days with no sideways scrolling from 1366 px up; each shift's times sit on their own line over its bar, and the hours columns stay. The week buttons go to the next or an earlier week. A phone keeps the one-day layout. Old links (`/dashboard?tab=myday&view=everyone`, and a staff login opening `/people/schedule`) land on it. The Schedule builder is unchanged.
 
 ## [2.345.0] - 2026-11-27
 

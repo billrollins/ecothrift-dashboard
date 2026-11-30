@@ -24,7 +24,6 @@ const COPY = {
   nextWeek: { en: 'Next week', es: 'La próxima semana' },
   nothingScheduled: { en: 'Nothing scheduled yet', es: 'Nada en el horario aún' },
   moreShifts: { en: '+{n} more', es: '+{n} más' },
-  backToTimeClock: { en: 'TimeClock', es: 'Reloj de turno' },
   // Pay
   pay: { en: 'Pay', es: 'Pago' },
   hours: { en: 'Hours', es: 'Horas' },

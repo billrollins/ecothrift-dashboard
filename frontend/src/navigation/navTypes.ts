@@ -11,6 +11,8 @@ export interface NavItemDef {
   id: string;
   path: string;
   label: string;
+  /** Its name in the top bar for a Spanish reader, on the pages every staff login reads. */
+  labelEs?: string;
   icon: NavIconKey;
   roles?: UserRole[];
   /** The link's query string (`tab=members`): it opens with it and lights up only with it. */

@@ -40,6 +40,10 @@ describe('page registry', () => {
     expect(pageTitleFor('/inventory/vendors')).toBe('Vendors');
     expect(pageTitleFor('/admin/design-lab')).toBe('Design Lab');
     expect(pageTitleFor('/nowhere')).toBe('');
+    // The Store schedule (#239): its own name, in the reader's language; the builder keeps its own.
+    expect(pageTitleFor('/schedule')).toBe('Store schedule');
+    expect(pageTitleFor('/schedule', '', '', 'es')).toBe('Horario de la tienda');
+    expect(pageTitleFor('/people/schedule')).toBe('Schedule');
     expect(pageTitleFor('/admin/design-lab/demo/data-table')).toBe('Orders');
   });
 });

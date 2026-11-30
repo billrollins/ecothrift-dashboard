@@ -3,6 +3,7 @@ import { Routes, Route, Navigate, useLocation, useParams, useSearchParams } from
 import { isStaffRole } from './auth/roles';
 import { useAuth } from './contexts/AuthContext';
 import { canAccess, type AccessNeed } from './auth/access';
+import { STORE_SCHEDULE_PATH } from './pages/people/storeSchedule';
 import { LoadingScreen } from './components/feedback/LoadingScreen';
 import MainLayout from './components/layout/MainLayout';
 import { ObjectModalProvider } from './components/objects/ObjectModal';
@@ -214,13 +215,13 @@ function TodayRedirect() {
 }
 
 /**
- * The Schedule page is the managers' tool for building the week (#137). Everyone reads the week on TimeClock >
- * Everyone, so a staff login (an old link, a bookmark) lands there instead of on a page they cannot use.
+ * `/people/schedule` is the managers' tool for building the week (#137). Everyone reads the week on the Store schedule
+ * page (#239), so a staff login (an old link, a bookmark) lands there instead of on a page they cannot use.
  */
 function ScheduleRoute() {
   const { user } = useAuth();
   if (!canAccess(user, ['hr.schedule:write', 'people:manage'])) {
-    return <Navigate to="/dashboard?tab=myday&view=everyone" replace />;
+    return <Navigate to={STORE_SCHEDULE_PATH} replace />;
   }
   return (
     <Suspense fallback={<LoadingScreen message="Loading…" />}>
@@ -735,8 +736,17 @@ function AppRoutes() {
             </AccessRoute>
           }
         />
-        {/* The Schedule builder (#140): managers change the week only here; staff read it on Home (#137, ScheduleRoute). */}
+        {/* The Schedule builder (#140): managers change the week only here; staff go to the Store schedule (ScheduleRoute). */}
         <Route path="/people/schedule" element={<ScheduleRoute />} />
+        {/* The Store schedule (#239): the week for every staff login, read only, a page of its own. */}
+        <Route
+          path={STORE_SCHEDULE_PATH}
+          element={
+            <Suspense fallback={<LoadingScreen message="Loading…" />}>
+              <SchedulePage />
+            </Suspense>
+          }
+        />
         {/* HR workspace (#140): the managers' Requests inbox and incidents to follow up. */}
         <Route
           path="/people/requests"

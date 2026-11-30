@@ -47,6 +47,8 @@ describe('showsPhoneTabBar', () => {
     expect(showsPhoneTabBar('/hr/time-clock')).toBe(false);
     expect(showsPhoneTabBar('/routines')).toBe(true);
     expect(showsPhoneTabBar('/routines/catalog')).toBe(true);
+    // The Store schedule is its own page, not a Home tab (#239).
+    expect(showsPhoneTabBar('/schedule')).toBe(false);
   });
 
   it('hides the tab bar while filling, demoing, or editing a routine', () => {

@@ -1,10 +1,10 @@
-v2.345.0 — Applicants: texts go from our own number
+v2.346.0 — Store schedule: its own full page, Monday to Sunday on a desktop
 
-User-facing theme: **Applicants: texts go from our own number**
+User-facing theme: **Store schedule: its own full page, Monday to Sunday on a desktop**
 
-> **For Bill:** Send Initial Text (and the reminder and offer texts) now sends straight from the store's (888) number with one press. No more copy and paste into your phone.
+> **For Bill:** Store schedule now opens as its own page, not inside Home. On a desktop it shows the whole week, Monday to Sunday, with no sideways scrolling; each shift's times sit on their own line. The managers' Schedule builder is unchanged.
 
 ### Changed
-- **Applicants: texts go from our own number** (Dash Update #218). Send Initial Text, the reminder text and the offer text now show the number and the words exactly as they go, and one press sends them from the store's (888) number (the same sender as Thrift+ codes and staff texts). No more copying into a phone. A number that replied STOP is never texted, and a text that did not leave says why and is not marked sent. The texts start "Eco-Thrift: Hi <name>!" so our name is not said twice.
+- **Store schedule: its own full page, Monday to Sunday on a desktop** (Dash Update #239, owner 11-30: "clicking Stopre schedule needs to open the full page not a page INSIDE home ... Store schedule on desktop needs to show Monday - Sunday by default, use more space if needed"). Store schedule on TimeClock (and the Calendar tab's tile) now opens `/schedule`, a page of its own named in the top bar, read only for everyone. On a desktop it uses the whole window and shows all seven days with no sideways scrolling from 1366 px up; each shift's times sit on their own line over its bar, and the hours columns stay. The week buttons go to the next or an earlier week. A phone keeps the one-day layout. Old links (`/dashboard?tab=myday&view=everyone`, and a staff login opening `/people/schedule`) land on it. The Schedule builder is unchanged.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>

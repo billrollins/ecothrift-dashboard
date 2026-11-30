@@ -21,7 +21,10 @@
  * keeps its bar with a red line under it. Call-in counts sit under the name.
  * The Schedule builder (Bill, Dash Update #140, 2026-11-13, .ai/extended/home-and-hr-structure.md decision 4): the week
  * is built and changed only in the HR workspace (`build`, at /people/schedule, a kit page: the top bar names it).
- * Everywhere else it shows (HR > Schedule, Home) it is read-only, managers included, the same grid.
+ * Everyone reads it on the Store schedule (Bill, Dash Update #239, 2026-11-30: "needs to open the full page not a page
+ * INSIDE home ... on desktop needs to show Monday - Sunday by default, use more space if needed"): its own page at
+ * /schedule, read-only, managers included. On a desk it is one week, all seven days sharing the whole window with no
+ * sideways scroll, each shift's times on their own line over its bar; the week buttons go to the next week.
  */
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import {
@@ -106,7 +109,6 @@ const fmt = (d: Date) => format(d, 'yyyy-MM-dd');
 
 /** What staff read here, in English and Spanish. */
 const COPY = {
-  schedule: { en: 'Schedule', es: 'Horario' },
   thisWeek: { en: 'This week', es: 'Esta semana' },
   weekTools: { en: 'Week tools', es: 'Herramientas' },
   prevWeek: { en: 'Previous week', es: 'Semana anterior' },
@@ -149,8 +151,12 @@ const COPY = {
   show: { en: 'Show', es: 'Mostrar' },
   hide: { en: 'Hide', es: 'Ocultar' },
   info: {
-    en: 'Each shift is a bar from start to end; the purple line under it is when they actually clocked in and out. The coverage row under each department counts who is on; under Retail it flags the floor (red = nobody, amber = one person). A red line under a bar is a call-in. Scroll sideways to see next week. Managers drag a bar\'s ends to change its times (orange until Save), or tap it to open the day.',
-    es: 'Cada turno es una barra de inicio a fin; la línea morada debajo es cuando realmente marcaron entrada y salida. La fila de cobertura bajo cada departamento cuenta quién está; bajo Retail marca el piso (rojo = nadie, ámbar = una persona). Una línea roja bajo una barra es una ausencia avisada. Desplace de lado para ver la semana siguiente. Los gerentes arrastran los extremos de una barra para cambiar sus horas (naranja hasta Guardar), o la tocan para abrir el día.',
+    en: 'Each shift is a bar from start to end; the purple line under it is when they actually clocked in and out. The coverage row under each department counts who is on; under Retail it flags the floor (red = nobody, amber = one person). A red line under a bar is a call-in.',
+    es: 'Cada turno es una barra de inicio a fin; la línea morada debajo es cuando realmente marcaron entrada y salida. La fila de cobertura bajo cada departamento cuenta quién está; bajo Retail marca el piso (rojo = nadie, ámbar = una persona). Una línea roja bajo una barra es una ausencia avisada.',
+  },
+  infoBuild: {
+    en: 'Scroll sideways to see next week. Managers drag a bar\'s ends to change its times (orange until Save), or tap it to open the day.',
+    es: 'Desplace de lado para ver la semana siguiente. Los gerentes arrastran los extremos de una barra para cambiar sus horas (naranja hasta Guardar), o la tocan para abrir el día.',
   },
   couldNotLoad: { en: 'Could not load the schedule.', es: 'No se pudo cargar el horario.' },
 } satisfies Record<string, { en: string; es: string }>;
@@ -187,6 +193,14 @@ const HCOLS = '1fr 1fr 1fr';
 const DAY_W = 220;
 /** Never narrower than this: below it a shift's times stop reading. */
 const DAY_MIN = 150;
+/** The Store schedule (#239): seven days share the window; below this the longest times ("10:30-6:30") stop reading. */
+const STORE_DAY_MIN = 84;
+/** Its rows are taller: the times on their own line, the bar under them. */
+const STORE_ROW = 50;
+const TIMES_H = 18;
+const STORE_TRACK = 38;
+/** The width the Store schedule's week needs; a narrower window slides the days, as the builder does. */
+export const STORE_MIN_W = NAME_W + HOURS_W + STORE_DAY_MIN * 7;
 /** Drag steps: 15 minutes on the week, 5 in the enlarged day. */
 const WEEK_STEP = 15;
 const DAY_STEP = 5;
@@ -242,7 +256,7 @@ interface Bar {
  * A timeline: store hours shaded, each shift a bar, the actual clock-in to clock-out a purple line under it. When
  * `onCommit` is given, each bar's ends drag (snapped to `step`); a tap on the bar opens it.
  */
-function Track({ span, store, bars, actuals, step, height = 26, onCommit, onOpen, big = false, now }: {
+function Track({ span, store, bars, actuals, step, height = 26, onCommit, onOpen, big = false, timesAbove = false, now }: {
   span: [number, number];
   store?: StoreDay;
   bars: Bar[];
@@ -252,6 +266,8 @@ function Track({ span, store, bars, actuals, step, height = 26, onCommit, onOpen
   onCommit?: (bar: Bar, start: number, end: number) => unknown;
   onOpen?: (bar: Bar) => void;
   big?: boolean;
+  /** The times on their own line over the bars, one size and one place whatever the bar's width (#239). */
+  timesAbove?: boolean;
   /** Minutes now, for a punch still open today. */
   now?: number;
 }) {
@@ -271,7 +287,8 @@ function Track({ span, store, bars, actuals, step, height = 26, onCommit, onOpen
   const pct = (m: number) => ((Math.min(Math.max(m, a), b) - a) / (b - a)) * 100;
   const place = (from: number, to: number) => ({ left: `${pct(from)}%`, width: `${Math.max(pct(to) - pct(from), 0)}%` });
   const strip = big ? 3 : 2;
-  const barH = height - strip - 2;
+  const barTop = timesAbove ? TIMES_H : 0;
+  const barH = height - barTop - strip - 2;
   // One hover text for the bar and the line: the clocked times that day ('' = none, so no hover).
   const actualText = actuals
     .map((t) => `${tr('clocked')} ${clock(t.start)}-${t.end ? clock(t.end) : tr('stillIn')}`)
@@ -356,7 +373,7 @@ function Track({ span, store, bars, actuals, step, height = 26, onCommit, onOpen
             data-testid={`bar-${bar.id}`}
             onClick={onOpen ? (e) => { e.stopPropagation(); onOpen(bar); } : undefined}
             sx={{
-              position: 'absolute', top: 0, height: barH, ...place(from, to),
+              position: 'absolute', top: barTop, height: barH, ...place(from, to),
               // A called-in shift is a red bar (Bill, 2026-11-05), with the red line under it.
               bgcolor: bar.pending ? tint('warning', 0.28) : bar.calledIn ? tint('error', 0.16) : tint('success', 0.16),
               boxShadow: (t: Theme) => `inset 3px 0 0 ${bar.pending ? t.palette.warning.main : bar.calledIn ? t.palette.error.main : t.palette.success.main}`,
@@ -381,9 +398,21 @@ function Track({ span, store, bars, actuals, step, height = 26, onCommit, onOpen
           </Tooltip>
         );
       })}
+      {timesAbove ? (
+        <Box aria-hidden sx={{
+          position: 'absolute', top: 0, left: 0, right: 0, height: TIMES_H, lineHeight: `${TIMES_H}px`, display: 'flex', gap: '8px',
+          overflow: 'hidden', whiteSpace: 'nowrap', pointerEvents: 'none', fontSize: 13, fontWeight: 700,
+        }}>
+          {bars.map((bar) => (
+            <Box key={`label-${bar.id}`} component="span" data-testid={`bar-label-${bar.id}`} sx={{ color: bar.calledIn ? 'error.dark' : 'text.primary' }}>
+              {range(bar.start_time, bar.end_time)}
+            </Box>
+          ))}
+        </Box>
+      ) : null}
       {/* The times, inside the bar (Bill, 2026-11-05): 12 px when they fit, smaller for a short shift. Never outside
           the day's track. Taps go through to the bar or the day, so the ends still drag. */}
-      {big ? null : bars.map((bar) => {
+      {big || timesAbove ? null : bars.map((bar) => {
         const live = drag?.id === bar.id ? drag : null;
         const from = live?.start ?? minutes(bar.start_time);
         const to = live?.end ?? endMinutes(bar);
@@ -654,6 +683,8 @@ interface Grid {
   pending: Map<number, { start_time: string; end_time: string }>;
   /** The days of the week the header names (hours and call-in counts are for it). */
   weekDays: string[];
+  /** The Store schedule's desk rows: the times on their own line (#239). */
+  timesAbove: boolean;
 }
 
 /** A shift as a bar: unsaved times drawn orange; a call-in keeps the bar and says so on hover. */
@@ -684,7 +715,8 @@ function DayTrack({ g, person, day, shifts, height }: { g: Grid; person: Person;
       bars={shifts.map((s) => barOf(g, s, calls))}
       actuals={g.actual.get(`${person.id}:${day}`) ?? []}
       step={WEEK_STEP}
-      height={height ?? 28}
+      height={height ?? (g.timesAbove ? STORE_TRACK : 28)}
+      timesAbove={g.timesAbove}
       now={i === g.todayIdx ? g.nowMinutes : undefined}
       onCommit={g.onTimes ? (bar, s, e) => g.onTimes!(byId.get(bar.id)!, s, e) : undefined}
       onOpen={g.onPick ? (bar) => g.onPick!({ person, day, shift: byId.get(bar.id) ?? null }) : undefined}
@@ -698,8 +730,10 @@ const todayEdge = (g: Grid, i: number) => (i === g.todayIdx
   ? { '&&': { borderLeft: 2, borderLeftStyle: 'solid', borderLeftColor: 'primary.main', borderRight: 2, borderRightStyle: 'solid', borderRightColor: 'primary.main' } }
   : {});
 
+const rowH = (g: Grid) => (g.timesAbove ? STORE_ROW : ROW);
+
 const cellSx = (g: Grid, i: number) => ({
-  height: ROW,
+  height: rowH(g),
   px: 0.5,
   py: 0,
   overflow: 'hidden',
@@ -755,9 +789,9 @@ function tapFor(g: Grid, person: Person, day: string, shifts: ScheduledShift[]):
 /**
  * An answered request on this day (#181): a small dot in the cell's top-left corner, green approved, red declined
  * (absolute, so nothing moves), the answer on hover. A manager's tap opens the day, which shows the timeline; staff
- * tap the dot for it.
+ * tap the dot for it. `right`: the other corner, where the times line has no words (#239).
  */
-function AnsweredMark({ requests, onOpen }: { requests: ScheduleRequest[]; onOpen: ((r: ScheduleRequest) => void) | null }) {
+function AnsweredMark({ requests, onOpen, right = false }: { requests: ScheduleRequest[]; onOpen: ((r: ScheduleRequest) => void) | null; right?: boolean }) {
   const { t, describe } = useRequestCopy();
   const latest = [...requests].sort((a, b) => (b.decided_at ?? '').localeCompare(a.decided_at ?? ''))[0];
   const text = requests.map((r) => `${t(r.status === 'approved' ? 'approved' : 'declined')}: ${describe(r)}${r.decided_by_name ? ` · ${r.decided_by_name}` : ''}`).join('\n');
@@ -765,7 +799,7 @@ function AnsweredMark({ requests, onOpen }: { requests: ScheduleRequest[]; onOpe
     <Tooltip title={<span style={{ whiteSpace: 'pre-line' }}>{text}</span>} enterDelay={0} disableInteractive>
       <Box component="span" data-testid="answered-mark" aria-label={text} role={onOpen ? 'button' : undefined}
         onClick={onOpen ? (e) => { e.stopPropagation(); onOpen(latest); } : undefined}
-        sx={{ position: 'absolute', top: 0, left: 0, width: 14, height: 14, zIndex: 2, cursor: 'pointer',
+        sx={{ position: 'absolute', top: 0, ...(right ? { right: 8 } : { left: 0 }), width: 14, height: 14, zIndex: 2, cursor: 'pointer',
           '&::after': { content: '""', position: 'absolute', top: 3, left: 3, width: 7, height: 7, borderRadius: '50%',
             bgcolor: latest.status === 'approved' ? 'success.main' : 'error.main' } }} />
     </Tooltip>
@@ -804,7 +838,7 @@ function DayCell({ g, person, i }: { g: Grid; person: Person; i: number }) {
       {body}
       {note ? <NoteMark note={note} /> : null}
       {asked ? <RequestMark requests={asked} /> : null}
-      {answered ? <AnsweredMark requests={answered} onOpen={g.onOpenRequest} /> : null}
+      {answered ? <AnsweredMark requests={answered} onOpen={g.onOpenRequest} right={g.timesAbove} /> : null}
     </Box>
   );
 }
@@ -966,31 +1000,40 @@ const solidTint = (key: 'primary' | 'success', a: number) => ({
   backgroundImage: (t: Theme) => `linear-gradient(${alpha(t.palette[key].main, a)}, ${alpha(t.palette[key].main, a)})`,
 });
 
-function WeekCols({ g, dayW }: { g: Grid; dayW: number }) {
+/** `dayW` null: the days share whatever the window gives (the Store schedule), so they always fit. */
+const gridWidth = (g: Grid, dayW: number | null) => (dayW == null
+  ? { width: '100%', minWidth: NAME_W + HOURS_W + STORE_DAY_MIN * g.week.days.length }
+  : { width: NAME_W + HOURS_W + dayW * g.week.days.length });
+
+function WeekCols({ g, dayW }: { g: Grid; dayW: number | null }) {
   return (
     <colgroup>
       <col style={{ width: NAME_W }} />
       <col style={{ width: HOURS_W }} />
-      {g.week.days.map((d) => <col key={d} style={{ width: dayW }} />)}
+      {g.week.days.map((d) => <col key={d} data-testid="day-col" style={dayW == null ? undefined : { width: dayW }} />)}
     </colgroup>
   );
 }
 
 /**
  * The day names, once, at the top (Bill, 2026-11-05): they stay in view as the page scrolls down and slide with the
- * days. The arrows here step one day; the week arrows up top land on a Monday.
+ * days. The arrows here step one day (left out when every day is in view); the week arrows up top land on a Monday.
  */
-function DayHeader({ g, dayW, onDay }: { g: Grid; dayW: number; onDay: (step: number) => void }) {
+function DayHeader({ g, dayW, onDay }: { g: Grid; dayW: number | null; onDay: ((step: number) => void) | null }) {
   const { tr, day: dayName } = useCopy();
   return (
     // The week grid is a desk view (the phone has PhoneDay): the kit's tables-to-cards leaves it alone (eco-no-stack).
-    <Box component="table" className="eco-no-stack" sx={{ width: NAME_W + HOURS_W + dayW * g.week.days.length, tableLayout: 'fixed', borderCollapse: 'separate', borderSpacing: 0 }}>
+    <Box component="table" className="eco-no-stack" data-testid="schedule-head" sx={{ ...gridWidth(g, dayW), tableLayout: 'fixed', borderCollapse: 'separate', borderSpacing: 0 }}>
       <WeekCols g={g} dayW={dayW} />
       <thead>
         <Box component="tr" sx={{ '& th': { height: 32, borderBottom: 1, borderColor: 'divider', bgcolor: 'background.paper' } }}>
           <Box component="th" sx={{ position: 'sticky', left: 0, zIndex: 2, textAlign: 'left', pl: 0.5 }}>
-            <IconButton size="small" aria-label={tr('prevDay')} onClick={() => onDay(-1)} sx={{ p: 0.5 }}><ChevronLeftRounded /></IconButton>
-            <IconButton size="small" aria-label={tr('nextDay')} onClick={() => onDay(1)} sx={{ p: 0.5 }}><ChevronRightRounded /></IconButton>
+            {onDay ? (
+              <>
+                <IconButton size="small" aria-label={tr('prevDay')} onClick={() => onDay(-1)} sx={{ p: 0.5 }}><ChevronLeftRounded /></IconButton>
+                <IconButton size="small" aria-label={tr('nextDay')} onClick={() => onDay(1)} sx={{ p: 0.5 }}><ChevronRightRounded /></IconButton>
+              </>
+            ) : null}
           </Box>
           <Box component="th" sx={{ position: 'sticky', left: NAME_W, zIndex: 2, textAlign: 'right', pr: 1, fontSize: 11, fontWeight: 400, color: 'text.secondary', ...hoursCol }}>
             <Tooltip title={tr('hoursTip')}>
@@ -1025,12 +1068,12 @@ function DayHeader({ g, dayW, onDay }: { g: Grid; dayW: number; onDay: (step: nu
  * whole width, its people and one coverage line; thin lines between the days.
  */
 function WeekTable({ g, sections, collapsed, onToggle, dayW }: {
-  g: Grid; sections: Section[]; collapsed: Record<string, boolean>; onToggle: (key: string) => void; dayW: number;
+  g: Grid; sections: Section[]; collapsed: Record<string, boolean>; onToggle: (key: string) => void; dayW: number | null;
 }) {
   const sticky = (left: number, z = 1) => ({ position: 'sticky', left, zIndex: z, bgcolor: 'background.paper' } as const);
   return (
-    <Box component="table" className="eco-no-stack" sx={{
-      width: NAME_W + HOURS_W + dayW * g.week.days.length, tableLayout: 'fixed', borderCollapse: 'separate', borderSpacing: 0,
+    <Box component="table" className="eco-no-stack" data-testid="schedule-grid" sx={{
+      ...gridWidth(g, dayW), tableLayout: 'fixed', borderCollapse: 'separate', borderSpacing: 0,
       '& td': { borderBottom: 1, borderColor: 'divider', verticalAlign: 'middle' },
     }}>
       <WeekCols g={g} dayW={dayW} />
@@ -1051,10 +1094,10 @@ function WeekTable({ g, sections, collapsed, onToggle, dayW }: {
             </tr>
             {shut ? null : section.people.map((person) => (
               <tr key={person.id} data-testid={`schedule-row-${person.id}`}>
-                <Box component="td" sx={{ height: ROW, px: 1, overflow: 'hidden', ...sticky(0, 6) }}>
+                <Box component="td" sx={{ height: rowH(g), px: 1, overflow: 'hidden', ...sticky(0, 6) }}>
                   <NameCell g={g} person={person} />
                 </Box>
-                <Box component="td" sx={{ height: ROW, textAlign: 'right', pr: 1, ...sticky(NAME_W, 6), ...hoursCol }}>
+                <Box component="td" sx={{ height: rowH(g), textAlign: 'right', pr: 1, ...sticky(NAME_W, 6), ...hoursCol }}>
                   <HoursText g={g} person={person} />
                 </Box>
                 {g.week.days.map((d, i) => <DayCell key={d} g={g} person={person} i={i} />)}
@@ -1227,7 +1270,7 @@ type Pending = Map<number, { start_time: string; end_time: string }>;
 
 /** Everything the rows need, for the days shown; hours come from `paceWeek` (the week the header names). */
 function buildGrid(week: ScheduleWeek, paceWeek: ScheduleWeek, o: {
-  canEdit: boolean; today: string; nowMinutes: number; meId?: number; pending: Pending;
+  canEdit: boolean; timesAbove: boolean; today: string; nowMinutes: number; meId?: number; pending: Pending;
   onPick: (target: Target) => void; onTimes: Grid['onTimes']; onAsk: ((a: AskStart) => void) | null;
   onOpenRequest: (request: ScheduleRequest) => void;
 }): Grid {
@@ -1249,6 +1292,7 @@ function buildGrid(week: ScheduleWeek, paceWeek: ScheduleWeek, o: {
   return {
     week,
     weekDays: paceWeek.days,
+    timesAbove: o.timesAbove,
     byCell: group(week.shifts, (s) => `${s.employee}:${s.date}`),
     requests: asked,
     answered,
@@ -1295,12 +1339,11 @@ function SaveBar({ count, busy, onSave, onCancel }: { count: number; busy: boole
 }
 
 /**
- * `build`: the Schedule builder (#140), where the schedule's managers change the week (the API's can_edit); a kit page
- * (the top bar names it). `embedded`: the TimeClock tab's Everyone view (Dash Update #137), the same grid read only for
- * everyone, managers too (they build the week in the HR workspace): no page title (the tab names it), no requests (Mine
- * has them) and the day names stick to the top of the tab's own scroll. Neither: read only (HR > Schedule).
+ * `build`: the Schedule builder (#140), where the schedule's managers change the week (the API's can_edit). Without it:
+ * the Store schedule (#239), read only for everyone, managers too, and no requests (TimeClock has them). Both are kit
+ * pages: the top bar names them.
  */
-export default function SchedulePage({ build = false, embedded = false }: { build?: boolean; embedded?: boolean } = {}) {
+export default function SchedulePage({ build = false }: { build?: boolean } = {}) {
   const { enqueueSnackbar } = useSnackbar();
   const queryClient = useQueryClient();
   const wide = useMediaQuery(useTheme().breakpoints.up('md'));
@@ -1327,6 +1370,7 @@ export default function SchedulePage({ build = false, embedded = false }: { buil
     queryFn: async () => (await getScheduleWeek(start)).data,
     refetchInterval: 60_000,
   });
+  // The builder draws it beside this week; on the Store schedule it makes the next-week button instant.
   const nextQuery = useQuery({
     queryKey: ['scheduleWeek', next],
     queryFn: async () => (await getScheduleWeek(next)).data,
@@ -1335,12 +1379,12 @@ export default function SchedulePage({ build = false, embedded = false }: { buil
   });
   const weekA = query.data;
   const weekB = nextQuery.data;
-  const merged = useMemo(() => (weekA ? (wide ? mergeWeeks(weekA, weekB) : weekA) : undefined), [weekA, weekB, wide]);
+  const merged = useMemo(() => (weekA ? (wide && build ? mergeWeeks(weekA, weekB) : weekA) : undefined), [weekA, weekB, wide, build]);
   const twoWeeks = Boolean(merged && weekA && merged.days.length > weekA.days.length);
   const shown = shownIdx && twoWeeks ? weekB : weekA;
   const shownStart = shownIdx && twoWeeks ? next : start;
-  // Only the builder edits (#140); everywhere else (TimeClock > Everyone, HR > Schedule) the week reads the same for all.
-  const canEdit = build && !embedded && Boolean(weekA?.can_edit);
+  // Only the builder edits (#140); the Store schedule reads the same for all.
+  const canEdit = build && Boolean(weekA?.can_edit);
   const { tr } = useCopy();
   const { t: rt } = useRequestCopy();
   // Managers: every waiting request, any week (the count on the Requests button).
@@ -1362,10 +1406,15 @@ export default function SchedulePage({ build = false, embedded = false }: { buil
   const hasGrid = Boolean(merged);
   // Days get room to breathe (Bill 11-05: "busy, smooshed"): about five in view, 150-220 px; the rest slide in.
   const [dayW, setDayW] = useState(DAY_W);
+  // The Store schedule shows all seven, sized by CSS; only a window too narrow for them slides the days.
+  const [narrow, setNarrow] = useState(false);
+  const slides = build || narrow;
+  const stepW = build ? dayW : STORE_DAY_MIN;
   useEffect(() => {
     const el = scroller.current;
     if (!el || typeof ResizeObserver === 'undefined') return undefined;
     const fit = () => {
+      setNarrow(el.clientWidth > 0 && el.clientWidth < STORE_MIN_W);
       const room = el.clientWidth - NAME_W - HOURS_W;
       // A narrow window keeps at least three days in view (critic 11-05), down to 120 px each.
       const min = room < 600 ? 120 : DAY_MIN;
@@ -1385,14 +1434,14 @@ export default function SchedulePage({ build = false, embedded = false }: { buil
     let sum = 0;
     let lastTick = 0;
     let settle: ReturnType<typeof setTimeout> | undefined;
-    const maxDay = () => Math.round((el.scrollWidth - el.clientWidth) / dayW);
+    const maxDay = () => Math.round((el.scrollWidth - el.clientWidth) / stepW);
     // The normal mouse wheel moves the days (Bill, 2026-11-05: up and down over the days slides them; a sideways
     // swipe does too). Over the names and hours, or past the first or last day, the page scrolls as usual.
     const onWheel = (e: WheelEvent) => {
       const dx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
       if (!dx) return;
       if (e.clientX < el.getBoundingClientRect().left + NAME_W + HOURS_W) return; // over the names: the page scrolls
-      const from = target ?? Math.round(el.scrollLeft / dayW);
+      const from = target ?? Math.round(el.scrollLeft / stepW);
       const to = Math.max(0, Math.min(maxDay(), from + Math.sign(dx)));
       if (to === from && target == null) return; // at the first or last day: let the page scroll
       e.preventDefault();
@@ -1404,7 +1453,7 @@ export default function SchedulePage({ build = false, embedded = false }: { buil
       target = to;
       sum = 0;
       lastTick = nowMs;
-      el.scrollTo({ left: target * dayW, behavior: 'smooth' });
+      el.scrollTo({ left: target * stepW, behavior: 'smooth' });
       clearTimeout(settle);
       settle = setTimeout(() => { target = null; }, 500);
     };
@@ -1412,7 +1461,7 @@ export default function SchedulePage({ build = false, embedded = false }: { buil
     el.addEventListener('wheel', onWheel, { passive: false });
     head?.addEventListener('wheel', onWheel, { passive: false });
     return () => { el.removeEventListener('wheel', onWheel); head?.removeEventListener('wheel', onWheel); clearTimeout(settle); };
-  }, [wide, hasGrid, dayW]);
+  }, [wide, hasGrid, stepW]);
   // Unsaved changes: the browser asks before the page is left.
   useEffect(() => {
     if (!pending.size) return undefined;
@@ -1459,11 +1508,11 @@ export default function SchedulePage({ build = false, embedded = false }: { buil
 
   const grid = useMemo<Grid | null>(
     () => (merged && shown
-      ? buildGrid(merged, shown, { canEdit, today, nowMinutes, meId, pending, onPick: pick, onTimes, onAsk: embedded ? null : setAsk, onOpenRequest: setTimeline })
+      ? buildGrid(merged, shown, { canEdit, timesAbove: wide && !build, today, nowMinutes, meId, pending, onPick: pick, onTimes, onAsk: build ? setAsk : null, onOpenRequest: setTimeline })
       : null),
     // pick and onTimes are rebuilt each render; the data, the edits and the clock drive it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [merged, shown, canEdit, embedded, today, meId, pending, Math.floor(nowMinutes / 5)],
+    [merged, shown, canEdit, build, wide, today, meId, pending, Math.floor(nowMinutes / 5)],
   );
   const sections = useMemo(() => groupSections(merged?.people ?? [], canEdit ? undefined : meId), [merged, canEdit, meId]);
   const day = phoneDay && weekA?.days.includes(phoneDay) ? phoneDay : weekA?.days.includes(today) ? today : weekA?.days[0] ?? '';
@@ -1479,9 +1528,9 @@ export default function SchedulePage({ build = false, embedded = false }: { buil
   const stepDay = (step: number) => {
     const el = scroller.current;
     if (!el) return;
-    const last = Math.round((el.scrollWidth - el.clientWidth) / dayW);
-    const to = Math.max(0, Math.min(last, Math.round(el.scrollLeft / dayW) + step));
-    el.scrollTo({ left: to * dayW, behavior: 'smooth' });
+    const last = Math.round((el.scrollWidth - el.clientWidth) / stepW);
+    const to = Math.max(0, Math.min(last, Math.round(el.scrollLeft / stepW) + step));
+    el.scrollTo({ left: to * stepW, behavior: 'smooth' });
   };
   const toggle = (key: string) => setCollapsed((prev) => {
     const nextState = { ...prev, [key]: !prev[key] };
@@ -1510,9 +1559,9 @@ export default function SchedulePage({ build = false, embedded = false }: { buil
     if (!todayPending || start !== thisMonday || !weekA) return;
     const el = scroller.current;
     const idx = weekA.days.indexOf(today);
-    if (el && idx >= 0) el.scrollTo({ left: idx * dayW, behavior: 'smooth' });
+    if (el && idx >= 0) el.scrollTo({ left: idx * stepW, behavior: 'smooth' });
     setTodayPending(false);
-  }, [todayPending, start, thisMonday, weekA, today, dayW]);
+  }, [todayPending, start, thisMonday, weekA, today, stepW]);
   const quick = async (work: () => Promise<{ data: { made: number } }>, what: string) => {
     try {
       const { data } = await work();
@@ -1526,11 +1575,7 @@ export default function SchedulePage({ build = false, embedded = false }: { buil
   const page = (
     <Box sx={{ pb: pending.size ? 10 : 4, minWidth: 0 }} data-testid="schedule-page">
       <Stack direction="row" alignItems="center" sx={{ mb: 1.5, gap: 1, flexWrap: 'wrap' }}>
-        {/* The builder is a kit page and the TimeClock tab names the embed: neither repeats the title. */}
-        {build || embedded ? null : (
-          <Typography variant="h5" fontWeight={800} sx={{ fontSize: { xs: 20, md: 24 } }}>{tr('schedule')}</Typography>
-        )}
-        <Tooltip title={tr('info')} enterTouchDelay={0} leaveTouchDelay={8000}>
+        <Tooltip title={build ? `${tr('info')} ${tr('infoBuild')}` : tr('info')} enterTouchDelay={0} leaveTouchDelay={8000}>
           <IconButton size="small" aria-label={tr('info')} sx={{ color: 'text.secondary' }}><InfoOutlined fontSize="small" /></IconButton>
         </Tooltip>
         <Stack direction="row" alignItems="center" sx={{ border: 1, borderColor: 'divider', borderRadius: '10px', bgcolor: 'background.paper', ml: { md: 1 } }}>
@@ -1541,12 +1586,12 @@ export default function SchedulePage({ build = false, embedded = false }: { buil
         <Button variant="contained" size="small" disabled={shownStart === thisMonday} onClick={() => go(thisMonday)}>
           {tr('thisWeek')}
         </Button>
-        {wide ? (
+        {wide && slides ? (
           // Today at the far left, so who works today reads first.
           <Button variant="outlined" size="small" onClick={showToday}>{tr('today')}</Button>
         ) : null}
         <Box sx={{ flex: 1 }} />
-        {weekA && !embedded ? (
+        {weekA && build ? (
           <Button size="small" variant={canEdit && waiting.data?.length ? 'contained' : 'outlined'} color={canEdit && waiting.data?.length ? 'info' : 'primary'}
             data-testid="requests-button" onClick={() => setShowRequests(true)}>
             {canEdit ? `${rt('requests')}${waiting.data?.length ? ` (${waiting.data.length})` : ''}` : rt('myRequests')}
@@ -1588,12 +1633,13 @@ export default function SchedulePage({ build = false, embedded = false }: { buil
       {grid && wide ? (
         // No scrollbars and no box of its own (Bill, 2026-11-05): the page scrolls up and down as usual; the days slide
         // sideways with a swipe, shift + wheel or the day arrows, the names and hours holding still. The day names stay
-        // at the top of the page and slide with them.
+        // at the top of the page and slide with them. The Store schedule's seven days all fit, so nothing slides there.
         <Box sx={{ border: 1, borderColor: 'divider', borderRadius: '12px', bgcolor: 'background.paper' }}>
-          {/* Flush with the top of the page's scroll area (it has 24 px of padding), so no row slides past above it. */}
-          <Box sx={{ position: 'sticky', top: embedded ? 0 : -24, zIndex: 10 }}>
+          {/* Flush with the top of the page's scroll area (24 px of padding round the builder, none round the Store
+              schedule), so no row slides past above it. */}
+          <Box sx={{ position: 'sticky', top: build ? -24 : 0, zIndex: 10 }}>
           <Box ref={header} sx={{ overflow: 'hidden', bgcolor: 'background.paper', borderRadius: '12px 12px 0 0' }}>
-            <DayHeader g={grid} dayW={dayW} onDay={stepDay} />
+            <DayHeader g={grid} dayW={build ? dayW : null} onDay={slides ? stepDay : null} />
           </Box>
           </Box>
           <Box ref={scroller} onScroll={onScroll} data-testid="schedule-scroll"
@@ -1601,7 +1647,7 @@ export default function SchedulePage({ build = false, embedded = false }: { buil
               overflowX: 'auto', overflowY: 'hidden', scrollSnapType: 'x mandatory', scrollPaddingLeft: `${NAME_W + HOURS_W}px`,
               scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' }, borderRadius: '0 0 12px 12px',
             }}>
-            <WeekTable g={grid} sections={sections} collapsed={collapsed} onToggle={toggle} dayW={dayW} />
+            <WeekTable g={grid} sections={sections} collapsed={collapsed} onToggle={toggle} dayW={build ? dayW : null} />
           </Box>
         </Box>
       ) : null}
@@ -1635,5 +1681,11 @@ export default function SchedulePage({ build = false, embedded = false }: { buil
       {timeline ? <RequestTimelineDialog request={timeline} onClose={() => setTimeline(null)} /> : null}
     </Box>
   );
-  return build ? <PageShell width="wide">{page}</PageShell> : page;
+  if (build) return <PageShell width="wide">{page}</PageShell>;
+  // The shell gives this page no padding (MainLayout): the week runs nearly edge to edge, a phone keeps its gutter.
+  return (
+    <Box sx={{ px: { xs: 2, md: 1 }, pt: { xs: 2, md: 1.5 }, minWidth: 0 }}>
+      <PageShell width="full">{page}</PageShell>
+    </Box>
+  );
 }

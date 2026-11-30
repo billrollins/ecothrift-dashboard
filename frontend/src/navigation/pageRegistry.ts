@@ -88,7 +88,7 @@ export function templateInfo(id: PageTemplate): TemplateInfo | undefined {
 const TEMPLATE: Record<string, PageTemplate> = {
   // Home and account
   dashboard: 'overview', today: 'overview', routines: 'form', documents: 'list-detail', dashFixes: 'list-detail',
-  hrRequests: 'list-detail', profile: 'record',
+  hrRequests: 'list-detail', profile: 'record', storeSchedule: 'calendar',
   // Dash Home tabs (2026-11-13): HR (staff view), Calendar (being designed), Messages
   homeHr: 'overview', homeCalendar: 'calendar', homeMessages: 'list-detail',
   photoDrops: 'list-detail',
@@ -152,6 +152,7 @@ export const NO_WORKSPACE = { id: 'none', label: 'Not in a workspace sidebar' };
 /** Home pages and the avatar menu: for everyone, outside the workspaces. HR > Requests (staff view) opens from Home > HR. */
 const HOME_IDS = new Set([
   'dashboard', 'today', 'routines', 'documents', 'dashFixes', 'profile', 'homeHr', 'homeCalendar', 'homeMessages', 'hrRequests',
+  'storeSchedule',
 ]);
 
 /** The workspace that lists the page as its own; for a page only ever a shortcut (owner tools), the first that links it. */
@@ -255,9 +256,9 @@ export function designBrief(page: RegistryPage, origin = ''): string {
 
 /**
  * The page's name for the top bar: the sidebar label of the page at this address (the most specific match wins).
- * Empty when no sidebar page matches.
+ * Empty when no sidebar page matches. A page with a Spanish name shows it to a Spanish reader.
  */
-export function pageTitleFor(pathname: string, search = '', hash = ''): string {
+export function pageTitleFor(pathname: string, search = '', hash = '', lang: 'en' | 'es' = 'en'): string {
   // A page type's live demo shows the name of a real page of that type, exactly as it would look live.
   const demo = pathname.match(/^\/admin\/design-lab\/demo\/([a-z-]+)/);
   if (demo) return PAGE_TEMPLATES.find((t) => t.id === demo[1])?.demoTitle ?? '';
@@ -265,7 +266,7 @@ export function pageTitleFor(pathname: string, search = '', hash = ''): string {
   for (const item of Object.values(NAV_ITEM_CATALOG)) {
     if (item.legacy || !navItemIsActive(pathname, search, hash, item)) continue;
     const length = item.path.length + (item.query ? 1000 : 0);
-    if (length > best.length) best = { label: item.label, length };
+    if (length > best.length) best = { label: (lang === 'es' && item.labelEs) || item.label, length };
   }
   return best.label;
 }

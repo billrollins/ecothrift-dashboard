@@ -1,18 +1,19 @@
 /**
  * TimeClock > My schedule (Dash Update #179): my shifts from today on, this week and next, one row each. Store
- * schedule (the title's link) opens the whole week for everyone; managers also get Build (/people/schedule).
+ * schedule (the title's link) opens the Store schedule page (#239); managers also get Build (/people/schedule).
  */
 import { Box, Button, ButtonBase, Skeleton, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { addDays, format, parseISO } from 'date-fns';
 import { es as esLocale } from 'date-fns/locale';
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { getMyWeek, type ScheduledShift } from '../../../api/schedule.api';
 import { canAccess } from '../../../auth/access';
 import { MicroLabel } from '../../../components/page/RichKit';
 import { useAuth } from '../../../hooks/useAuth';
 import { ECO_ICONS } from '../../../icons/ecoIcons';
+import { STORE_SCHEDULE_PATH } from '../../people/storeSchedule';
 import { useTimeClockCopy } from './copy';
 import { EmptyRow, Panel, rowSx, todayRowSx } from './Panel';
 
@@ -54,7 +55,7 @@ export function todaysShifts(shifts: ScheduledShift[] | undefined, today = today
   return (shifts ?? []).filter((s) => s.date === today).sort((a, b) => a.start_time.localeCompare(b.start_time));
 }
 
-export function MySchedule({ onOpenStore }: { onOpenStore: () => void }) {
+export function MySchedule() {
   const { tc, lang } = useTimeClockCopy();
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -77,7 +78,7 @@ export function MySchedule({ onOpenStore }: { onOpenStore: () => void }) {
               {tc('buildSchedule')}
             </Button>
           ) : null}
-          <Button size="small" startIcon={<CalendarIcon />} onClick={onOpenStore} data-testid="open-store-schedule" sx={{ fontWeight: 800 }}>
+          <Button size="small" component={RouterLink} to={STORE_SCHEDULE_PATH} startIcon={<CalendarIcon />} data-testid="open-store-schedule" sx={{ fontWeight: 800 }}>
             {tc('storeSchedule')}
           </Button>
         </>

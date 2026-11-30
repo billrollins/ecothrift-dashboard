@@ -3,43 +3,35 @@
  * a glance"). One screen, five cards, no switch:
  *
  *   Now          clock in, break, clock out; this week's hours against the limit (the overtime warning)
- *   My schedule  my shifts from today on; Store schedule opens the whole week for everyone
+ *   My schedule  my shifts from today on; Store schedule opens its own page (pages/people/SchedulePage)
  *   Pay          so far and expected this pay period (hidden until the eye; off payroll sees hours)
  *   Time off     ask, see the answer, withdraw
  *   Past shifts  this pay period, newest first, each with Fix (a time change request)
  *
  * On a desk: Now | My schedule | Pay over Time off, then Past shifts across. On a phone: one column in that order.
- * Store schedule is `?view=everyone` (old staff Schedule links land there): the same read-only week grid managers
- * build in the HR workspace, with a way back. The band (desk) or the top bar (phone) names the tab.
+ * The store's week is not drawn in here (#239): an old `?view=everyone` link goes to the Store schedule page. The band
+ * (desk) or the top bar (phone) names the tab.
  */
-import { Alert, Box, Button, LinearProgress, Stack, useMediaQuery, useTheme } from '@mui/material';
+import { Alert, Box, useMediaQuery, useTheme } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSnackbar } from 'notistack';
-import { lazy, Suspense, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useState } from 'react';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import { withdrawScheduleRequest } from '../../../api/schedule.api';
 import { TimeChangeDialog } from '../../../components/hr/TimeChangeDialog';
 import { FloorPage } from '../../../components/layout/FloorPage';
 import { useHoursNag } from '../../../hooks/useHoursNag';
 import { useMyPeriod, useWeeklyHoursStatus } from '../../../hooks/useTimeClock';
-import { ECO_ICONS } from '../../../icons/ecoIcons';
 import { t } from '../../../i18n/routines';
 import type { MyPeriodWorked } from '../../../types/hr.types';
 import { useTimeClockActions } from '../../hr/useTimeClockActions';
 import { AskDialog } from '../../people/ScheduleRequests';
 import { errorText } from '../../people/scheduleLayout';
+import { isOldStoreScheduleLink, STORE_SCHEDULE_PATH } from '../../people/storeSchedule';
 import { useTimeClockCopy } from './copy';
 import { MySchedule, todaysShifts, useMyShifts } from './MySchedule';
 import { NowCard } from './NowCard';
 import { PastShifts, PayCard, TimeOffCard } from './PeriodCards';
-
-const SchedulePage = lazy(() => import('../../people/SchedulePage'));
-
-export type TimeClockView = 'mine' | 'everyone';
-
-export function timeClockView(params: URLSearchParams): TimeClockView {
-  return params.get('view') === 'everyone' ? 'everyone' : 'mine';
-}
 
 const AREAS = {
   xs: '"now" "sched" "pay" "off" "past"',
@@ -53,11 +45,14 @@ const COLUMNS = {
 } as const;
 
 export default function TimeClockTab() {
+  const [params] = useSearchParams();
+  return isOldStoreScheduleLink(params) ? <Navigate to={STORE_SCHEDULE_PATH} replace /> : <TimeClockCards />;
+}
+
+function TimeClockCards() {
   const theme = useTheme();
   const isDesk = useMediaQuery(theme.breakpoints.up('md'));
   const { tc, lang } = useTimeClockCopy();
-  const [params, setParams] = useSearchParams();
-  const view = timeClockView(params);
   const clock = useTimeClockActions();
   const weekly = useWeeklyHoursStatus();
   const nag = useHoursNag();
@@ -70,15 +65,6 @@ export default function TimeClockTab() {
   const [busyId, setBusyId] = useState<number | null>(null);
   const data = period.data;
 
-  const show = (next: TimeClockView) => {
-    setParams((prev) => {
-      const out = new URLSearchParams(prev);
-      out.set('tab', 'myday');
-      if (next === 'everyone') out.set('view', 'everyone');
-      else out.delete('view');
-      return out;
-    });
-  };
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['timeClock', 'myPeriod'] });
     void queryClient.invalidateQueries({ queryKey: ['scheduleRequests'] });
@@ -97,26 +83,14 @@ export default function TimeClockTab() {
     }
   };
 
-  const BackIcon = ECO_ICONS.back;
-  const body = view === 'everyone' ? (
-    <Stack spacing={1.5} data-testid="time-clock-everyone" sx={{ minWidth: 0 }}>
-      <Box>
-        <Button size="small" startIcon={<BackIcon />} onClick={() => show('mine')} data-testid="back-to-time-clock" sx={{ fontWeight: 800 }}>
-          {tc('backToTimeClock')}
-        </Button>
-      </Box>
-      <Suspense fallback={<LinearProgress />}>
-        <SchedulePage embedded />
-      </Suspense>
-    </Stack>
-  ) : (
+  const body = (
     <Box data-testid="time-clock-mine" sx={{ display: 'grid', gap: { xs: 1.5, md: 2 }, gridTemplateAreas: AREAS, gridTemplateColumns: COLUMNS, alignItems: 'stretch', minWidth: 0 }}>
       {period.isError && !data ? <Alert severity="error" sx={{ gridColumn: '1 / -1' }}>{tc('couldNotLoad')}</Alert> : null}
       <Box sx={{ gridArea: 'now', minWidth: 0, display: 'grid' }}>
         <NowCard clock={clock} week={weekly.data} nag={nag} period={data} todays={todaysShifts(myShifts.data?.shifts)} />
       </Box>
       <Box sx={{ gridArea: 'sched', minWidth: 0, display: 'grid' }}>
-        <MySchedule onOpenStore={() => show('everyone')} />
+        <MySchedule />
       </Box>
       {/* From 1200 px the two small cards share the third column; below that each takes its own cell. */}
       <Box sx={{ display: { xs: 'contents', lg: 'flex' }, gridArea: { lg: 'side' }, flexDirection: 'column', gap: 2, minWidth: 0 }}>

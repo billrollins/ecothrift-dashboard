@@ -5,7 +5,7 @@ import { SnackbarProvider } from 'notistack';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScheduleRequest, ScheduleWeek } from '../../api/schedule.api';
 import { groupByWeek } from '../../components/hr/MyWeek';
-import SchedulePage, { weekLabel } from './SchedulePage';
+import SchedulePage, { STORE_MIN_W, weekLabel } from './SchedulePage';
 
 const api = vi.hoisted(() => ({
   getScheduleWeek: vi.fn(),
@@ -62,7 +62,7 @@ function setWide(wide: boolean) {
   })) as unknown as typeof window.matchMedia;
 }
 
-/** The Schedule builder by default (#140: the only place the week changes); `build: false` is every other view. */
+/** The Schedule builder by default (#140: the only place the week changes); `build: false` is the Store schedule (#239). */
 function renderPage({ build = true }: { build?: boolean } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -242,16 +242,19 @@ describe('SchedulePage', () => {
     await waitFor(() => expect(api.clearScheduleWeek).toHaveBeenCalledWith('2026-10-19'));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
-  it('outside the builder the week is read-only for a manager too (#140)', async () => {
+  it('the Store schedule is read-only for a manager too, and the top bar names it (#140, #239)', async () => {
     // can_edit is true (a manager), but only the HR workspace's Schedule builder changes the week.
     renderPage({ build: false });
     const dave = await screen.findByTestId('schedule-row-6');
-    expect(screen.getByRole('heading', { name: 'Schedule' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading')).toBeNull();
     expect(screen.queryByText('Copy last week')).not.toBeInTheDocument();
     expect(screen.queryByText('Clear week')).not.toBeInTheDocument();
     expect(screen.queryByTestId('handle-end-12')).toBeNull();
-    expect(screen.getByTestId('requests-button')).toHaveTextContent('My requests');
+    // TimeClock has the requests.
+    expect(screen.queryByTestId('requests-button')).toBeNull();
     await userEvent.click(dave.querySelectorAll('td')[2]);
+    // The reader's own day asks for nothing here either.
+    await userEvent.click(screen.getByTestId('cell-5-2026-10-24'));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
@@ -309,6 +312,95 @@ describe('two weeks in one scroll (Bill, Dash Updates #74, 2026-11-05)', () => {
     expect(screen.getByTestId('bar-label-11')).toHaveTextContent('9-3');
     expect(api.updateScheduledShift).not.toHaveBeenCalled();
     vi.restoreAllMocks();
+  });
+});
+
+describe('the Store schedule on a desk (Bill, Dash Update #239, 2026-11-30)', () => {
+  const NEXT: ScheduleWeek = {
+    ...WEEK, start: '2026-10-26', end: '2026-11-01',
+    days: ['2026-10-26', '2026-10-27', '2026-10-28', '2026-10-29', '2026-10-30', '2026-10-31', '2026-11-01'],
+    shifts: [], actual: [], call_ins: [], requests: [],
+  };
+  /** The scroller's own width, measured in a real window: 1366 px wide is 1081, 1536 is 1266, 1920 is 1650. */
+  function setScrollerWidth(width: number) {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(width);
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  }
+  beforeEach(() => {
+    localStorage.clear();
+    Object.values(api).forEach((fn) => fn.mockReset());
+    api.getScheduleWeek.mockImplementation((start: string) => Promise.resolve({ data: start === '2026-10-26' ? NEXT : WEEK }));
+    setWide(true);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 9, 20, 10, 0));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    setWide(true);
+  });
+
+  it.each([[1366, 1081], [1536, 1266], [1920, 1650]])('lays out Monday to Sunday inside a %i px window, hours kept', async (_window, width) => {
+    setScrollerWidth(width);
+    renderPage({ build: false });
+    await screen.findByTestId('schedule-row-5');
+    expect(screen.getAllByRole('columnheader').map((th) => th.textContent)).toEqual([
+      '', 'WorkedDueWeek', 'Mon 19', 'Tue 20', 'Wed 21', 'Thu 22', 'Fri 23', 'Sat 24', 'Sun 25',
+    ]);
+    expect(screen.getByTestId('hours-5')).toBeInTheDocument();
+    for (const id of ['schedule-head', 'schedule-grid']) {
+      const table = screen.getByTestId(id);
+      // As wide as the scroller, the seven day columns sharing what the name and hours leave: they fit by construction.
+      expect(getComputedStyle(table).width).toBe('100%');
+      expect(getComputedStyle(table).tableLayout).toBe('fixed');
+      expect(parseFloat(getComputedStyle(table).minWidth)).toBe(STORE_MIN_W);
+      expect(STORE_MIN_W).toBeLessThanOrEqual(width);
+      const days = within(table).getAllByTestId('day-col');
+      expect(days).toHaveLength(7);
+      days.forEach((col) => expect(col.style.width).toBe(''));
+    }
+    // Nothing to slide: no day arrows, no Today button.
+    expect(screen.queryByRole('button', { name: 'Later day' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Today' })).toBeNull();
+  });
+
+  it('a window too narrow for seven readable days keeps them all and slides them with the arrows', async () => {
+    setScrollerWidth(STORE_MIN_W - 1);
+    renderPage({ build: false });
+    await screen.findByTestId('schedule-row-5');
+    expect(within(screen.getByTestId('schedule-grid')).getAllByTestId('day-col')).toHaveLength(7);
+    expect(await screen.findByRole('button', { name: 'Later day' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Today' })).toBeInTheDocument();
+  });
+
+  it('puts the times on their own line at one size, and a called-in shift keeps its bar', async () => {
+    renderPage({ build: false });
+    await screen.findByTestId('schedule-row-5');
+    const label = screen.getByTestId('bar-label-11');
+    expect(label).toHaveTextContent('9-3');
+    expect(getComputedStyle(label.parentElement!).fontSize).toBe('13px');
+    expect(getComputedStyle(screen.getByTestId('bar-11')).top).toBe('18px');
+    const thu = within(screen.getByTestId('cell-5-2026-10-22'));
+    expect(thu.getByTestId('bar-14')).toBeInTheDocument();
+    expect(thu.getByTestId('callin-mark-14')).toBeInTheDocument();
+  });
+
+  it('next week is one click away', async () => {
+    renderPage({ build: false });
+    await screen.findByTestId('schedule-row-5');
+    expect(screen.queryByTestId('cell-5-2026-10-27')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Next week' }));
+    expect(await screen.findByTestId('cell-5-2026-10-27')).toBeInTheDocument();
+    expect(screen.getByTestId('schedule-week-label')).toHaveTextContent('Oct 26-Nov 1');
+    expect(screen.queryByTestId('cell-5-2026-10-20')).toBeNull();
+  });
+
+  it('a phone gets the phone layout', async () => {
+    setWide(false);
+    renderPage({ build: false });
+    expect(await screen.findByTestId('schedule-phone')).toBeInTheDocument();
+    expect(screen.queryByTestId('schedule-grid')).toBeNull();
   });
 });
 

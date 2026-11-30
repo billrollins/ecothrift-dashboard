@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { SnackbarProvider } from 'notistack';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HoursNag } from '../../../hooks/useHoursNag';
 import type { MyPeriod, MyPeriodWorked, TimeEntry, WeeklyHoursStatus } from '../../../types/hr.types';
@@ -63,11 +63,6 @@ vi.mock('../../../hooks/useTimeClock', () => ({
 
 vi.mock('../../../hooks/useRoutines', () => ({
   useMyRoutineRuns: () => ({ isLoading: false, isError: false, data: { open: [], done: [], drafts: [], on_demand: [], idle_prompt_minutes: 20 } }),
-}));
-
-// The week grid has its own tests; here it only has to come up read only.
-vi.mock('../../people/SchedulePage', () => ({
-  default: ({ embedded }: { embedded?: boolean }) => <div>schedule grid {embedded ? 'read only' : 'editable'}</div>,
 }));
 
 function setDesk(desk: boolean) {
@@ -147,7 +142,7 @@ const NONE: HoursNag = { level: 'none', worked: 0, limit: 40, left: 40, clockOut
 
 function Where() {
   const location = useLocation();
-  return <div data-testid="where">{location.search}</div>;
+  return <div data-testid="where">{location.pathname}{location.search}</div>;
 }
 
 function renderTab(path = '/dashboard?tab=myday') {
@@ -157,7 +152,10 @@ function renderTab(path = '/dashboard?tab=myday') {
       <QueryClientProvider client={client}>
         <SnackbarProvider>
           <MemoryRouter initialEntries={[path]}>
-            <TimeClockTab />
+            <Routes>
+              <Route path="/dashboard" element={<TimeClockTab />} />
+              <Route path="*" element={null} />
+            </Routes>
             <Where />
           </MemoryRouter>
         </SnackbarProvider>
@@ -290,26 +288,26 @@ describe('TimeClockTab', () => {
     expect(await screen.findByText('Days off are unpaid.')).toBeInTheDocument();
   });
 
-  it('Store schedule opens the week read only, stays in the URL, and has a way back', async () => {
+  it('Store schedule is a link to its own page, not drawn inside the tab (#239)', async () => {
     const user = userEvent.setup();
     renderTab();
     expect(screen.queryByTestId('build-schedule')).not.toBeInTheDocument();
-    await user.click(screen.getByTestId('open-store-schedule'));
-    expect(await screen.findByText('schedule grid read only')).toBeInTheDocument();
-    expect(screen.queryByTestId('time-clock-mine')).not.toBeInTheDocument();
-    expect(screen.getByTestId('where')).toHaveTextContent('view=everyone');
-    await user.click(screen.getByTestId('back-to-time-clock'));
-    expect(screen.getByTestId('time-clock-mine')).toBeInTheDocument();
-    expect(screen.getByTestId('where')).not.toHaveTextContent('view=everyone');
+    const link = screen.getByTestId('open-store-schedule');
+    expect(link).toHaveAttribute('href', '/schedule');
+    await user.click(link);
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/schedule$/);
   });
 
-  it('managers also get Build; an old staff Schedule link opens the store schedule', async () => {
+  it('managers also get Build', () => {
     state.manager = true;
-    const first = renderTab();
+    renderTab();
     expect(screen.getByTestId('build-schedule')).toBeInTheDocument();
-    first.unmount();
+  });
+
+  it('an old store schedule link goes to the page and draws none of the tab (#239)', () => {
     renderTab('/dashboard?tab=myday&view=everyone');
-    await waitFor(() => expect(screen.getByText('schedule grid read only')).toBeInTheDocument());
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/schedule$/);
+    expect(screen.queryByTestId('time-clock-mine')).not.toBeInTheDocument();
   });
 
   it("clocked out with a shift today: one Clock in button for that department, the rest under Other shift", async () => {

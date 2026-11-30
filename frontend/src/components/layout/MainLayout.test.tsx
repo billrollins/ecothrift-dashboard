@@ -8,8 +8,9 @@ import type { ReactNode } from 'react';
 import { PageShell } from '../page/PageKit';
 import MainLayout from './MainLayout';
 
+const reader = vi.hoisted(() => ({ language: 'en' }));
 vi.mock('../../contexts/AuthContext', () => ({
-  useAuth: () => ({ user: { id: 1, role: 'Admin', is_superuser: true, language: 'en', full_name: 'Bill R' } }),
+  useAuth: () => ({ user: { id: 1, role: 'Admin', is_superuser: true, language: reader.language, full_name: 'Bill R' } }),
 }));
 vi.mock('../../hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 1, role: 'Admin', is_superuser: true, language: 'en', full_name: 'Bill R' } }),
@@ -73,5 +74,16 @@ describe('MainLayout shell (staff navigation phase 1)', () => {
     unmount();
     renderLayout('/inventory/vendors');
     expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+  });
+
+  it('names the Store schedule in the reader\'s language and gives it the whole window (#239)', () => {
+    const { unmount } = renderLayout('/schedule', <PageShell width="full"><div>week</div></PageShell>);
+    expect(screen.getByRole('heading', { level: 1, name: 'Store schedule' })).toBeInTheDocument();
+    expect(getComputedStyle(screen.getByRole('main')).padding).toBe('0px');
+    unmount();
+    reader.language = 'es';
+    renderLayout('/schedule', <PageShell width="full"><div>week</div></PageShell>);
+    expect(screen.getByRole('heading', { level: 1, name: 'Horario de la tienda' })).toBeInTheDocument();
+    reader.language = 'en';
   });
 });

@@ -36,12 +36,12 @@ function useToneColor(tone: Tone): string {
 }
 
 /**
- * `narrow` for forms and settings, `wide` for reports and tables. Every table inside turns into cards on a phone
+ * `narrow` for forms and settings, `wide` for reports and tables, `full` for the whole window. Every table inside turns into cards on a phone
  * (StackOnPhone), and the shell names the page in the top bar while a PageShell is on screen.
  */
-export function PageShell({ width = 'standard', children }: { width?: 'narrow' | 'standard' | 'wide'; children: ReactNode }) {
+export function PageShell({ width = 'standard', children }: { width?: 'narrow' | 'standard' | 'wide' | 'full'; children: ReactNode }) {
   useMarkKitPage();
-  const maxWidth = { narrow: 760, standard: 1180, wide: 1480 }[width];
+  const maxWidth = { narrow: 760, standard: 1180, wide: 1480, full: 'none' }[width];
   return (
     <StackOnPhone sx={{ maxWidth, mx: 'auto', width: '100%' }}>
       <Stack spacing={{ xs: 2, md: 3 }}>{children}</Stack>
