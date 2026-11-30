@@ -77,6 +77,20 @@ export function pushProcessingRecentRow(
   return next;
 }
 
+/** Lines that left the order (#240): their chips would open nothing. */
+export function dropProcessingRecentRows(orderId: number, processingRowIds: readonly number[]): ProcessingRecentRowEntry[] {
+  const prev = readProcessingRecentRows(orderId);
+  const next = prev.filter((row) => !processingRowIds.includes(row.processingRowId));
+  if (next.length !== prev.length) {
+    try {
+      sessionStorage.setItem(storageKey(orderId), JSON.stringify(next));
+    } catch {
+      /* ignore */
+    }
+  }
+  return next;
+}
+
 export function processingSearchHistoryKey(orderId: number): string {
   return `inventory.processing.searchHistory.v1.${orderId}`;
 }

@@ -13,6 +13,7 @@ import {
   takeRedo,
   takeUndo,
   useProcessingUndo,
+  withoutRows,
   type UndoEntry,
 } from './processingUndo';
 
@@ -39,6 +40,16 @@ describe('the undo and redo lists (#230)', () => {
     for (let i = 0; i < UNDO_LIMIT + 5; i += 1) s = recorded(s, entry(String(i)));
     expect(s.undo).toHaveLength(UNDO_LIMIT);
     expect(takeUndo(NO_UNDO).entry).toBeNull();
+  });
+
+  it('a row that moved to another order takes its actions with it; every other row keeps its own (#240)', () => {
+    const s = {
+      undo: [entry('Title on row 4', { rowId: 4 }), entry('Brand on row 70', { rowId: 70 }), entry('Not this product')],
+      redo: [entry('Price on row 70', { rowId: 70 }), entry('Price on row 4', { rowId: 4 })],
+    };
+    const left = withoutRows(s, [70]);
+    expect(left.undo.map((e) => e.label)).toEqual(['Title on row 4', 'Not this product']);
+    expect(left.redo.map((e) => e.label)).toEqual(['Price on row 4']);
   });
 });
 

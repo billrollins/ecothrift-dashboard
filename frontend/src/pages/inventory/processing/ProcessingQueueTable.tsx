@@ -50,6 +50,7 @@ import {
   readProcessingQueueTableClientWidth,
 } from './processingQueueLayout';
 import { processingHeaderGradient, processingTokens } from './processingTokens';
+import DriveFileMoveOutlined from '@mui/icons-material/DriveFileMoveOutlined';
 import ReportProblemOutlined from '@mui/icons-material/ReportProblemOutlined';
 import { IconDelete as DeleteOutline } from '../../../icons/ecoIcons';
 
@@ -90,6 +91,8 @@ export interface ProcessingQueueTableProps {
   /** Delete pending unmanifested lines (added rows only). */
   onDeleteAddedRow?: (row: ProcessingWorkspaceRowDTO) => void;
   deleteAddedRowLoadingId?: number | null;
+  /** Move an added line to another order (Dash Update #240). */
+  onMoveAddedRow?: (row: ProcessingWorkspaceRowDTO) => void;
   /** Dispute a manifest row from the queue (Dash Update #100): no product or check-in. */
   onDisputeRow?: (row: ProcessingWorkspaceRowDTO) => void;
 }
@@ -108,6 +111,7 @@ interface ProcessingQueueRowProps {
   showDeleteCol: boolean;
   onDeleteAddedRow?: (row: ProcessingWorkspaceRowDTO) => void;
   deleteAddedRowLoadingId?: number | null;
+  onMoveAddedRow?: (row: ProcessingWorkspaceRowDTO) => void;
   onDisputeRow?: (row: ProcessingWorkspaceRowDTO) => void;
 }
 
@@ -123,6 +127,7 @@ const ProcessingQueueRow = memo(function ProcessingQueueRow({
   showDeleteCol,
   onDeleteAddedRow,
   deleteAddedRowLoadingId,
+  onMoveAddedRow,
   onDisputeRow,
 }: ProcessingQueueRowProps) {
   const meta = queueStatusMeta(r.status);
@@ -374,7 +379,26 @@ const ProcessingQueueRow = memo(function ProcessingQueueRow({
         </Box>
       </TableCell>
       {showDeleteCol ?
-        <TableCell align="center" padding="none" sx={{ px: '2px !important', overflow: 'visible' }}>
+        <TableCell align="center" padding="none" sx={{ px: '2px !important', overflow: 'visible', whiteSpace: 'nowrap' }}>
+          {r.rowKind === 'added' && onMoveAddedRow ?
+            <Tooltip title="Move to another order" enterDelay={300} disableInteractive>
+              <IconButton
+                size="small"
+                aria-label={`Move row ${r.rowNum} to another order`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onMoveAddedRow(r);
+                }}
+                sx={{
+                  p: 0.35,
+                  color: processingTokens.textSoft,
+                  '&:hover': { color: processingTokens.primaryDark, bgcolor: processingTokens.greenSoft },
+                }}
+              >
+                <DriveFileMoveOutlined sx={{ fontSize: 17 }} />
+              </IconButton>
+            </Tooltip>
+          : null}
           {r.rowKind === 'added' && onDeleteAddedRow ?
             <Tooltip
               title={
@@ -518,6 +542,7 @@ export function ProcessingQueueTable({
   onSelectAllVisible,
   onDeleteAddedRow,
   deleteAddedRowLoadingId,
+  onMoveAddedRow,
   onDisputeRow,
 }: ProcessingQueueTableProps) {
   const theme = useTheme();
@@ -533,7 +558,7 @@ export function ProcessingQueueTable({
 
   // Collapsed member rows stay hidden - the master row represents the group.
   const visibleRows = useMemo(() => rows.filter((r) => !r.collapseMasterId), [rows]);
-  // One action column: Delete on added rows, Dispute on manifest rows (#100).
+  // One action column: Move and Delete on added rows (#240), Dispute on manifest rows (#100).
   const showDeleteCol = useMemo(
     () => (Boolean(onDeleteAddedRow) && visibleRows.some((r) => r.rowKind === 'added'))
       || (Boolean(onDisputeRow) && visibleRows.some((r) => r.rowKind !== 'added' && r.manifest_row_id != null)),
@@ -933,6 +958,7 @@ export function ProcessingQueueTable({
                   selectionEnabled={selectionEnabled}
                   showDeleteCol={showDeleteCol}
                   onDisputeRow={onDisputeRow}
+                  onMoveAddedRow={onMoveAddedRow}
                   onDeleteAddedRow={onDeleteAddedRow}
                   deleteAddedRowLoadingId={deleteAddedRowLoadingId}
                 />

@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.347.0] -->
-<!-- Last reviewed: 2026-11-30 (2.347.0) -->
+<!-- Line 1 release: ## [2.348.0] -->
+<!-- Last reviewed: 2026-11-30 (2.348.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,18 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.348.0] - 2026-11-30
+
+User-facing theme: **Processing: move an Added line to another order**
+
+> **For Bill:** An Added line in Processing now has Move to another order at the right end of Row details: pick the order (the trucks being worked now come first), confirm, and the line with its check-ins and items goes there. Tags, SKUs and prices stay, the cost is re-figured from the new order, and every move is recorded; moving it back is the undo. On a manifest line the same spot holds Dispute.
+
+### Added
+- **Processing: move an Added line to another order** (Dash Update #240, owner 11-30: "Allow my processors to move a added manifest line and its associated checkins to a diff order"). On an Added line, in the queue and on the line's own screen: Move to another order. Pick one of the orders being processed now (a check-in in the last 7 days, newest first) or find any other open order by number, then Confirm. The line goes to the end of that order with its check-ins and items. SKUs, tags, prices, statuses and shelf locations stay, so nothing is reprinted; each item's cost follows the new order; both trucks' numbers are right at once. The message says where it went, with a link to it. Moving it back is the undo. Not on manifest lines, and not off or onto a finalized, closed or cancelled order. Every move is kept on the line and in each item's history (the Item window shows it). On the line's own screen the action has one spot, the right end of the Row details bar: Move on an Added line, Dispute on a manifest line; the search switch moved beside its Search button, and Added lines no longer show a dispute sign that led nowhere.
+
+### Fixed
+- **Processing:** two lines added to one order at the same moment could ask for the same line number, and one of them failed. They now each get their own.
 
 ## [2.347.0] - 2026-11-30
 

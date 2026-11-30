@@ -1,5 +1,7 @@
+import DriveFileMoveOutlined from '@mui/icons-material/DriveFileMoveOutlined';
 import LinearScale from '@mui/icons-material/LinearScale';
 import JoinFull from '@mui/icons-material/JoinFull';
+import ReportProblemOutlined from '@mui/icons-material/ReportProblemOutlined';
 import {
   Box,
   Button,
@@ -52,7 +54,7 @@ import {
   type RowEditValues,
   type RowPending,
 } from './processingRowEdits';
-import { useProcessingUndo } from './processingUndo';
+import { useProcessingUndo, type UndoEntry } from './processingUndo';
 import { PROCESSING_QUEUE_TABLE_HEAD_HEIGHT, PROCESSING_QUEUE_TABLE_ROW_HEIGHT } from './processingQueueLayout';
 import type { NewPackResult } from '../../../api/productPacks.api';
 import {
@@ -152,10 +154,25 @@ export const PRODUCT_PANES_MIN_PX = 130;
 export const PRODUCT_PANE_PHONE_PX = 212;
 /** The Row details heading line: fixed, so a note chip or the Restart button in it moves nothing. */
 const ROW_DETAILS_HEADER_PX = 32;
+/** The line's action (Move to another order, or Dispute): one spot at the right end, one width, on every line (#240). */
+const ROW_ACTION_PX = 168;
 
 const manifestToolbarEmphasisFieldSx = {
   valueFontSize: PROCESSING_ROW_VALUE_FONT_EMPHASIZED,
   valueFontWeight: PROCESSING_ROW_VALUE_FONT_WEIGHT,
+} as const;
+
+const rowActionSx = {
+  minHeight: 22,
+  height: 22,
+  py: 0,
+  px: 0.75,
+  fontSize: '0.6875rem',
+  fontWeight: 800,
+  whiteSpace: 'nowrap',
+  bgcolor: '#fff',
+  '& .MuiButton-startIcon': { mr: 0.5 },
+  '& .MuiButton-startIcon > *:nth-of-type(1)': { fontSize: 15 },
 } as const;
 
 /** No change typed on the row: one object, so a row with nothing pending never re-renders for it. */
@@ -1225,6 +1242,8 @@ export interface ProcessingActiveCardProps {
   onOpenCheckInTogether?: () => void;
   /** Opens the Add item dialog (added-row CTA). */
   onAddItem?: () => void;
+  /** Opens "Move to another order" for this line (added rows, #240). */
+  onMoveToOrder?: () => void;
   /** Scroll detail to prior check-ins (N-products chip from queue). */
   scrollToHistory?: boolean;
   onScrollToHistoryDone?: () => void;
@@ -1247,6 +1266,7 @@ export function ProcessingActiveCard({
   onPatchRowDefaults,
   onOpenCheckInTogether,
   onAddItem,
+  onMoveToOrder,
   scrollToHistory,
   onScrollToHistoryDone,
   onRestorationCreated,
@@ -1255,8 +1275,13 @@ export function ProcessingActiveCard({
   const queryClient = useQueryClient();
   const { confirm, ConfirmDialogHost } = useWorkbenchConfirmDialog();
   const retailPriceLock = useRetailPriceLock();
-  /** The page's undo list (#230): what is done on this row can be put back with Ctrl+Z. */
-  const undo = useProcessingUndo();
+  /** The page's undo list (#230): what is done on this row can be put back with Ctrl+Z. Each entry says its row. */
+  const undoList = useProcessingUndo();
+  const undoRowId = row.processing_row_id;
+  const undo = useMemo(
+    () => undoList && { ...undoList, record: (entry: UndoEntry) => undoList.record({ rowId: undoRowId, ...entry }) },
+    [undoList, undoRowId],
+  );
   const priorCheckInsRef = useRef<HTMLDivElement | null>(null);
   const { user } = useAuth();
   const isManager = canAccess(user, ['processing:manage']);
@@ -1272,6 +1297,8 @@ export function ProcessingActiveCard({
   const [restorationTarget, setRestorationTarget] = useState<CheckedInHistoryRow | null>(null);
   // Mark as disputed (Ashley, Dash Updates #1).
   const [disputeTarget, setDisputeTarget] = useState<CheckedInHistoryRow | null>(null);
+  /** Dispute units of the line itself, the queue's window (#100). */
+  const [rowDisputeOpen, setRowDisputeOpen] = useState(false);
   const [checkInSeed, setCheckInSeed] = useState<ProcessingCheckInSeed | null>(null);
   const [checkInProductId, setCheckInProductId] = useState<number | null>(null);
   const [productEditorOpen, setProductEditorOpen] = useState(false);
@@ -1415,13 +1442,14 @@ export function ProcessingActiveCard({
       kept.delete(leaving);
       const fields = left ? pendingFields(left.pending) : [];
       if (!left || !fields.length) return;
-      const { patch, undo: undoList } = leaveToolsRef.current;
+      const { patch, undo: leftUndo } = leaveToolsRef.current;
       const save = (values: RowPending) =>
         Promise.resolve(patch?.({ processing_row_id: leaving, ...patchFor(values) })).then((r) => r !== false, () => false);
       const before = savedValuesOf(left.pending, left.saved);
       void save(left.pending).then((ok) => {
         if (ok) {
-          undoList?.record({
+          leftUndo?.record({
+            rowId: leaving,
             label: `${fieldsPhrase(fields)} on row ${left.rowNum}`,
             undo: () => save(before),
             redo: () => save(left.pending),
@@ -1655,6 +1683,12 @@ export function ProcessingActiveCard({
     setCheckInOpen(true);
   }
 
+  /** The line leaves with everything typed on it: highlighted changes are saved first (#230), then the window opens. */
+  async function openMoveToOrder() {
+    if (pendingFields(editsRef.current.pending).length && !(await applyPending())) return;
+    onMoveToOrder?.();
+  }
+
   function closeDetailedCheckIn() {
     setCheckInOpen(false);
     setCheckInSeed(null);
@@ -1682,6 +1716,7 @@ export function ProcessingActiveCard({
   // A scan from the check-in window opened another row: this row's check-in window closes with it.
   const shownRowId = row.processing_row_id;
   useEffect(() => {
+    setRowDisputeOpen(false);
     setCheckInOpen(false);
     setCheckInSeed(null);
     setCheckInProductId(null);
@@ -2141,6 +2176,21 @@ export function ProcessingActiveCard({
             </Button>
           </Tooltip>
         : null}
+        <Box component="label" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25, cursor: 'pointer', flexShrink: 0 }}>
+          <Switch
+            size="small"
+            checked={autoOpenSearch}
+            onChange={(e) => {
+              const on = e.target.checked;
+              writeAutoOpenRowSearch(user?.id, on);
+              setAutoOpenSearch(on);
+            }}
+            slotProps={{ input: { 'aria-label': 'Open the search on every row I open' } }}
+          />
+          <Typography sx={{ fontSize: '0.6875rem', fontWeight: 700, color: processingTokens.cardHeaderRowDetailText, whiteSpace: 'nowrap' }}>
+            Search every row I open
+          </Typography>
+        </Box>
         {/* What is special about this row, as chips in a kept place: a note here never moves the page (#229,
             Bill 2026-11-25: "NO notifications that cause content to shift"). */}
         <RowProgress
@@ -2193,20 +2243,31 @@ export function ProcessingActiveCard({
             </Button>
           : null}
         </Box>
-        <Box component="label" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25, cursor: 'pointer', flexShrink: 0 }}>
-          <Switch
-            size="small"
-            checked={autoOpenSearch}
-            onChange={(e) => {
-              const on = e.target.checked;
-              writeAutoOpenRowSearch(user?.id, on);
-              setAutoOpenSearch(on);
-            }}
-            slotProps={{ input: { 'aria-label': 'Open the search on every row I open' } }}
-          />
-          <Typography sx={{ fontSize: '0.6875rem', fontWeight: 700, color: processingTokens.cardHeaderRowDetailText, whiteSpace: 'nowrap' }}>
-            Search every row I open
-          </Typography>
+        {/* The line's own action, always here: Move on an Added line, Dispute on a manifest line. */}
+        <Box data-testid="row-action" sx={{ flexShrink: 0, width: ROW_ACTION_PX }}>
+          {isAddedRow && onMoveToOrder ?
+            <Button
+              size="small"
+              variant="outlined"
+              fullWidth
+              startIcon={<DriveFileMoveOutlined />}
+              onClick={() => void openMoveToOrder()}
+              sx={rowActionSx}
+            >
+              Move to another order
+            </Button>
+          : !isAddedRow && row.manifest_row_id != null ?
+            <Button
+              size="small"
+              variant="outlined"
+              fullWidth
+              startIcon={<ReportProblemOutlined />}
+              onClick={() => setRowDisputeOpen(true)}
+              sx={rowActionSx}
+            >
+              Dispute
+            </Button>
+          : null}
         </Box>
       </Box>
       <Box sx={{ minWidth: 0, px: 0.75, pb: 0.55 }}>
@@ -2533,7 +2594,8 @@ export function ProcessingActiveCard({
               onSelectItemId={handleSelectPriorCheckIn}
               onReprintCheckIn={onReprintItems ? (historyRow) => void handleReprintCheckIn(historyRow) : undefined}
               onDeleteItemCheckIn={handleUndoItemCheckIn}
-              onDisputeCheckIn={setDisputeTarget}
+              // Only manifest lines can be disputed.
+              onDisputeCheckIn={isAddedRow ? undefined : setDisputeTarget}
               onSetCheckInProduct={
                 attachedProductOptions.length > 0 ?
                   (historyRow, productId) => void handleSetCheckInProduct(historyRow, productId)
@@ -2557,6 +2619,12 @@ export function ProcessingActiveCard({
         processingRowId={disputeTarget ? row.processing_row_id : null}
         items={(disputeTarget?.items ?? []).filter((it) => it.status === 'on_shelf').map((it) => ({ id: it.id, sku: it.sku ?? '' }))}
         onClose={() => setDisputeTarget(null)}
+      />
+      <RowDisputeDialog
+        open={rowDisputeOpen}
+        orderId={orderId}
+        processingRowId={rowDisputeOpen ? row.processing_row_id : null}
+        onClose={() => setRowDisputeOpen(false)}
       />
       <RestorationRequestDialog
         open={restorationTarget != null}

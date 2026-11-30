@@ -365,8 +365,11 @@ def _normalize_identifiers_dict(raw: Any) -> dict[str, str]:
 
 
 def _next_processing_row_number(order: PurchaseOrder) -> int:
+    """The order's next line number. Inside a transaction: the order is held, so two people adding a line (or moving
+    one in, #240) at once never get the same number."""
     from django.db.models import Max
 
+    PurchaseOrder.objects.select_for_update(no_key=True).order_by().filter(pk=order.pk).values_list('pk').first()
     current = (
         ProcessingRow.objects.filter(purchase_order=order).aggregate(m=Max('row_number')).get('m')
     )

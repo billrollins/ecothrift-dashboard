@@ -46,6 +46,9 @@ import {
   type ClearProcessingDataResponse,
   type PrintedItemPreview,
 } from '../api/inventory.api';
+import { moveAddedLine } from '../api/moveAddedLine.api';
+import { truckPalletsKey } from './useTruckPallets';
+import { truckPlanKey, truckSummaryKey } from './useTruckPlan';
 
 /** Params mirrored to ``GET …/processing-workspace`` (server filters; list is unpaginated in UI). */
 export interface ProcessingWorkspaceListParams {
@@ -88,6 +91,24 @@ export function mergeProcessingWorkspacePatch(
     manifest_qty_dispositioned_total:
       patch.manifest_qty_dispositioned_total ?? prev.manifest_qty_dispositioned_total,
     rows: [...rowsById.values()].sort((a, b) => a.rowNum - b.rowNum),
+  };
+}
+
+/** A list without the lines that left the order (#240), and the order's new numbers. */
+export function workspaceWithoutRows(
+  prev: ProcessingWorkspaceDTO,
+  goneRowIds: readonly number[],
+  patch: ProcessingWorkspacePatchDTO,
+): ProcessingWorkspaceDTO {
+  const gone = new Set(goneRowIds);
+  const rows = prev.rows.filter((r) => !gone.has(r.processing_row_id));
+  const listed = prev.rows.length - rows.length;
+  const less = (count: number | undefined, by: number) => (count == null ? count : Math.max(0, count - by));
+  return {
+    ...mergeProcessingWorkspacePatch({ ...prev, rows }, patch),
+    row_count_filtered: less(prev.row_count_filtered, listed),
+    row_count_search_all: less(prev.row_count_search_all, listed),
+    row_count_total_po: less(prev.row_count_total_po, gone.size),
   };
 }
 
@@ -467,6 +488,41 @@ export function useProcessingDeleteAddedRow(orderId: number) {
       }
       qc.invalidateQueries({ queryKey: ['processing-workspace', orderId] });
       qc.invalidateQueries({ queryKey: ['purchaseOrders', orderId] });
+    },
+  });
+}
+
+/**
+ * Move an Added line to another order (#240): off this order's lists at once; both orders' numbers load again. The page
+ * drops the line's own loaded screen once it has closed it (dropped while open, it would be loaded again).
+ */
+export function useMoveAddedLine(orderId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ processingRowId, toOrderId }: { processingRowId: number; toOrderId: number }) =>
+      moveAddedLine(orderId, processingRowId, toOrderId),
+    onSuccess: (data) => {
+      const gone = data.moved_processing_row_ids;
+      qc.setQueriesData<ProcessingWorkspaceDTO>(
+        { queryKey: ['processing-workspace', orderId] },
+        (prev) => (prev ? workspaceWithoutRows(prev, gone, data.workspace_patch) : prev),
+      );
+      for (const rowId of gone) qc.removeQueries({ queryKey: ['processing-row-detail', data.to_order.id, rowId] });
+      for (const id of [orderId, data.to_order.id]) {
+        qc.invalidateQueries({ queryKey: ['processing-workspace', id] });
+        qc.invalidateQueries({ queryKey: truckPalletsKey(id) });
+        qc.invalidateQueries({ queryKey: truckSummaryKey(id) });
+        qc.invalidateQueries({ queryKey: truckPlanKey(id) });
+        qc.invalidateQueries({ queryKey: ['purchaseOrders', id] });
+      }
+      qc.invalidateQueries({ queryKey: ['purchaseOrders'], refetchType: 'none' });
+      qc.invalidateQueries({ queryKey: ['items'] });
+      qc.invalidateQueries({ queryKey: ['item-check-ins'] });
+      qc.invalidateQueries({ queryKey: ['tars-bench-jobs'] });
+    },
+    // Refused (someone moved it first): the list shows what is so now.
+    onError: () => {
+      qc.invalidateQueries({ queryKey: ['processing-workspace', orderId] });
     },
   });
 }

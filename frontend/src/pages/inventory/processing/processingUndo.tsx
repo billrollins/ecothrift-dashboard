@@ -25,6 +25,8 @@ export interface UndoEntry {
   redo?: () => unknown | Promise<unknown>;
   /** Set when undoing only opens a window where the person finishes (Undo check-in): no "Undone" message. */
   quiet?: boolean;
+  /** The row it was done on: it goes off the list when that row moves to another order (#240). */
+  rowId?: number;
 }
 
 export interface UndoStacks {
@@ -61,6 +63,12 @@ export function afterRedo(stacks: UndoStacks, entry: UndoEntry): UndoStacks {
   return { undo: [...stacks.undo, entry].slice(-UNDO_LIMIT), redo: stacks.redo };
 }
 
+/** Rows that moved to another order (#240) take their actions with them: they cannot be put back from here. */
+export function withoutRows(stacks: UndoStacks, rowIds: readonly number[]): UndoStacks {
+  const stays = (entry: UndoEntry) => entry.rowId == null || !rowIds.includes(entry.rowId);
+  return { undo: stacks.undo.filter(stays), redo: stacks.redo.filter(stays) };
+}
+
 /**
  * Is this key press the page's undo or redo, or the browser's own? In a box that holds typed text the browser undoes
  * the typing; in a window the page stays out of it. An empty box (the scan box at rest) is the page's.
@@ -93,6 +101,8 @@ export function pageUndoKey(e: {
 
 export interface ProcessingUndoApi {
   record: (entry: UndoEntry) => void;
+  /** Drop what was done on these rows: they are not on this order any more. */
+  forgetRows: (rowIds: readonly number[]) => void;
   undo: () => Promise<void>;
   redo: () => Promise<void>;
   /** What Ctrl+Z would undo, or null when there is nothing. */
@@ -129,6 +139,7 @@ export function ProcessingUndoProvider({ scopeKey, children }: {
   }, [scopeKey, put]);
 
   const record = useCallback((entry: UndoEntry) => put(recorded(stacksRef.current, entry)), [put]);
+  const forgetRows = useCallback((rowIds: readonly number[]) => put(withoutRows(stacksRef.current, rowIds)), [put]);
 
   const run = useCallback(
     async (kind: 'undo' | 'redo') => {
@@ -178,13 +189,14 @@ export function ProcessingUndoProvider({ scopeKey, children }: {
   const api = useMemo<ProcessingUndoApi>(
     () => ({
       record,
+      forgetRows,
       undo,
       redo,
       undoLabel: stacks.undo[stacks.undo.length - 1]?.label ?? null,
       redoLabel: stacks.redo[stacks.redo.length - 1]?.label ?? null,
       busy,
     }),
-    [record, undo, redo, stacks, busy],
+    [record, forgetRows, undo, redo, stacks, busy],
   );
 
   return <ProcessingUndoContext.Provider value={api}>{children}</ProcessingUndoContext.Provider>;

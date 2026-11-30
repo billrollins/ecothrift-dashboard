@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link as RouterLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Alert,
   Box,
@@ -18,6 +18,7 @@ import { useSnackbar } from 'notistack';
 import { LoadingScreen } from '../../../components/feedback/LoadingScreen';
 import { useMarkOrderComplete, usePurchaseOrders } from '../../../hooks/useInventory';
 import { getProcessingWorkspace, type ProcessingCheckInPayload } from '../../../api/inventory.api';
+import type { MoveAddedLineResponse } from '../../../api/moveAddedLine.api';
 import {
   useProcessingPatchItem,
   useProcessingRowCheckIn,
@@ -69,6 +70,7 @@ import {
   writeProcessingWorkspaceSession,
 } from './processingWorkspaceSession';
 import {
+  dropProcessingRecentRows,
   type ProcessingRecentRowEntry,
   processingSearchHistoryKey,
   pushProcessingRecentRow,
@@ -78,7 +80,8 @@ import { useWorkbenchConfirmDialog } from '../workbench/useWorkbenchConfirmDialo
 import { apiErrorDetail } from '../../../hooks/useProductSearch';
 import { skuFromScan } from '../../../utils/scanCode';
 import { RowDisputeDialog } from './RowDisputeDialog';
-import { ProcessingUndoProvider } from './processingUndo';
+import { MoveAddedLineDialog } from './MoveAddedLineDialog';
+import { ProcessingUndoProvider, useProcessingUndo } from './processingUndo';
 import { ProcessingPageButtons } from './ProcessingPageButtons';
 
 /** The Processing page for one order, with its undo list around it (Ctrl+Z / Ctrl+Y, #230). */
@@ -94,7 +97,8 @@ export default function ProcessingWorkspacePage() {
 function ProcessingWorkspacePageInner() {
   const { id: idParam } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { enqueueSnackbar } = useSnackbar();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { enqueueSnackbar, closeSnackbar } = useSnackbar();
   const queryClient = useQueryClient();
   const { confirm, ConfirmDialogHost } = useWorkbenchConfirmDialog();
   const orderId = idParam && /^\d+$/.test(idParam) ? Number.parseInt(idParam, 10) : null;
@@ -171,6 +175,28 @@ function ProcessingWorkspacePageInner() {
     setSessionHydratedForOrderId(orderId);
     setRecentRows(readProcessingRecentRows(orderId));
   }, [orderId]);
+
+  // A link to one line (?row=<id>, the "Moved to" message, #240): opens it, and leaves the address as it was.
+  const linkedRow = searchParams.get('row');
+  useEffect(() => {
+    if (orderId == null || sessionHydratedForOrderId !== orderId || linkedRow == null) return;
+    if (/^\d+$/.test(linkedRow)) {
+      setSearch('');
+      setDebouncedSearch('');
+      setSelectedRowIds(new Set());
+      setSelectedItemId(null);
+      setDetailScrollToHistory(false);
+      setDetailProcessingRowId(Number.parseInt(linkedRow, 10));
+    }
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('row');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [orderId, sessionHydratedForOrderId, linkedRow, setSearchParams]);
 
   useEffect(() => {
     if (orderId == null || sessionHydratedForOrderId !== orderId) return;
@@ -517,6 +543,43 @@ function ProcessingWorkspacePageInner() {
     setDetailScrollToHistory(false);
     bumpSearchFocus();
   }, [bumpSearchFocus]);
+
+  /** Move an added line to another order (#240), from the queue or from the line's own screen. */
+  const [moveRow, setMoveRow] = useState<ProcessingWorkspaceRowDTO | null>(null);
+  const undoList = useProcessingUndo();
+  const [movedAway, setMovedAway] = useState<number[]>([]);
+  useEffect(() => {
+    if (!movedAway.length || (detailProcessingRowId != null && movedAway.includes(detailProcessingRowId))) return;
+    for (const rowId of movedAway) queryClient.removeQueries({ queryKey: ['processing-row-detail', orderId, rowId] });
+    setMovedAway([]);
+  }, [movedAway, detailProcessingRowId, orderId, queryClient]);
+  const handleMoved = useCallback(
+    (result: MoveAddedLineResponse) => {
+      const gone = result.moved_processing_row_ids;
+      setMoveRow(null);
+      setMovedAway(gone);
+      undoList?.forgetRows(gone);
+      if (detailProcessingRowId != null && gone.includes(detailProcessingRowId)) backToQueue();
+      else bumpSearchFocus();
+      if (orderId != null) setRecentRows(dropProcessingRecentRows(orderId, gone));
+      enqueueSnackbar(`Moved to ${result.to_order.order_number}, line ${result.row_number}`, {
+        variant: 'success',
+        autoHideDuration: 10_000,
+        action: (key) => (
+          <Button
+            component={RouterLink}
+            to={`/inventory/processing/${result.to_order.id}?row=${result.processing_row_id}`}
+            size="small"
+            color="inherit"
+            onClick={() => closeSnackbar(key)}
+          >
+            Open it
+          </Button>
+        ),
+      });
+    },
+    [undoList, detailProcessingRowId, backToQueue, bumpSearchFocus, orderId, enqueueSnackbar, closeSnackbar],
+  );
 
   const closeModalAndRefocus = useCallback((setter: (v: boolean) => void) => {
     setter(false);
@@ -1159,6 +1222,7 @@ function ProcessingWorkspacePageInner() {
                 peerTogetherRows.length >= 2 ? () => setTogetherRows(peerTogetherRows) : undefined
               }
               onAddItem={() => setAddUnmanifestedOpen(true)}
+              onMoveToOrder={() => setMoveRow(selectedRow)}
               onPatchRowDefaults={async (payload) => {
                 try {
                   await rowPatch.mutateAsync(payload);
@@ -1207,6 +1271,7 @@ function ProcessingWorkspacePageInner() {
                     onOpenDetail={openDetail}
                     onFilterProduct={handleFilterProduct}
                     onDeleteAddedRow={handleDeleteAddedRowClick}
+                    onMoveAddedRow={setMoveRow}
                     onDisputeRow={(row) => setDisputeRowId(row.processing_row_id)}
                     deleteAddedRowLoadingId={
                       deleteAddedRow.isPending ? (deleteAddedRow.variables ?? null) : null
@@ -1322,6 +1387,18 @@ function ProcessingWorkspacePageInner() {
             handleSearchChange(code);
             bumpSearchFocus();
           }}
+        />
+      ) : null}
+
+      {orderId != null ? (
+        <MoveAddedLineDialog
+          orderId={orderId}
+          row={moveRow && (workspace?.rows.find((r) => r.processing_row_id === moveRow.processing_row_id) ?? moveRow)}
+          onClose={() => {
+            setMoveRow(null);
+            bumpSearchFocus();
+          }}
+          onMoved={handleMoved}
         />
       ) : null}
 
