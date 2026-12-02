@@ -1,6 +1,8 @@
-import { Box } from '@mui/material';
+import OpenInNew from '@mui/icons-material/OpenInNew';
+import { Box, Link } from '@mui/material';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { ManifestModalEditorHandle } from './manifestModalEditor';
+import { linkSite, linksIn } from './notesLinks';
 import { processingTokens } from './processingTokens';
 
 export interface ManifestNotesFieldProps {
@@ -54,7 +56,10 @@ export const ManifestNotesField = forwardRef<ManifestModalEditorHandle, Manifest
       },
     }));
 
+    const links = linksIn(draft);
+
     return (
+      <>
       <Box
         component="textarea"
         ref={textareaRef}
@@ -84,6 +89,28 @@ export const ManifestNotesField = forwardRef<ManifestModalEditorHandle, Manifest
           '&::placeholder': { color: processingTokens.textMute, opacity: 1 },
         }}
       />
+      {/* Links in the notes open with one click (staff ask 12-02: Wayfair puts the product page here). The line keeps
+          its height when empty, so nothing moves as a link is typed or removed. */}
+      <Box
+        data-testid="notes-links"
+        sx={{ height: 24, mt: 0.75, display: 'flex', alignItems: 'center', gap: 1.5, overflow: 'hidden', whiteSpace: 'nowrap' }}
+      >
+        {links.map((url) => (
+          <Link
+            key={url}
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={url}
+            underline="hover"
+            sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, fontSize: '0.875rem', fontWeight: 600, flexShrink: 0 }}
+          >
+            {linkSite(url)}
+            <OpenInNew sx={{ fontSize: 15 }} />
+          </Link>
+        ))}
+      </Box>
+      </>
     );
   },
 );

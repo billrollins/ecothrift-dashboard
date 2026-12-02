@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.348.0] -->
-<!-- Last reviewed: 2026-11-30 (2.348.0) -->
+<!-- Line 1 release: ## [2.349.0] -->
+<!-- Last reviewed: 2026-12-02 (2.349.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,15 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.349.0] - 2026-12-02
+
+User-facing theme: **Processing: links in Notes open with one click**
+
+> **For Bill:** When a row's Notes hold a web link (Wayfair puts the product page there), the Notes window now shows it under the text as a link, by its site, that opens in a new tab.
+
+### Changed
+- **Processing: links in a row's Notes open with one click** (Dash Update #241, staff ask 12-02: Wayfair puts the product page in the notes). The Notes window lists each web link in the notes under the text box, by its site (for example "wayfair.com"), opening in a new tab. The line keeps its place when there is no link, so nothing moves.
 
 ## [2.348.0] - 2026-11-30
 
