@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.349.0] -->
-<!-- Last reviewed: 2026-12-02 (2.349.0) -->
+<!-- Line 1 release: ## [2.350.0] -->
+<!-- Last reviewed: 2026-12-03 (2.350.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,19 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.350.0] - 2026-12-03
+
+User-facing theme: **People: Meetings replace Check-ins (Standard, Perf, PIP), private, with a day calendar**
+
+> **For Bill:** Meetings open in one window: who, when, where, a day calendar of shifts and busy times, and the next free time. Perf and PIP get a Review window with their record, talk, pay and level, and wrap-up; private notes stay with you. Staff who left drop off check-ins, onboarding and reminders. Managers see only meetings they run or are invited to.
+
+### Changed
+- People: Meetings replace Check-ins: Standard, Perf and PIP, private to the people in them (others see only Busy); who, when, where, a day calendar with shifts, next free time back and forth, no past dates.
+- Perf and PIP open a Review window: Record (call-ins, no-shows, late in, left early, time fixes, hours), Talk, Pay & level, Wrap-up; private notes beside it; Mark done (signing optional).
+- Send: a Dash message to everyone in the meeting, plus email with a calendar invite and text when ticked.
+- Staff who left (switched off or past their end date) drop off check-ins, onboarding, hiring pickers, routine reminders and the owner's check-ins count.
+- Managers now see only meetings they organize or are invited to. Migrations: hiring 0023, 0024 (old check-ins become Perf), 0025. Dash Update #243.
 
 ## [2.349.0] - 2026-12-02
 

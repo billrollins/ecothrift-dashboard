@@ -40,6 +40,13 @@ export function dayText(iso: string | null | undefined): string {
   return new Date(`${iso.slice(0, 10)}T12:00`).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
+/** " at 2:30 PM" from "14:30", or "" when no time is set. */
+export function timeText(hhmm: string | null | undefined): string {
+  if (!hhmm) return '';
+  const [h, m] = hhmm.split(':').map(Number);
+  return ` at ${new Date(2000, 0, 1, h, m).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+}
+
 export function shortDate(iso: string | null | undefined): string {
   if (!iso) return '';
   const d = new Date(iso);

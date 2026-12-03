@@ -725,14 +725,14 @@ export const NAV_ITEM_CATALOG: Record<string, NavItemDef> = {
     keywords: 'incident report fall injury accident follow up',
     need: ['people:manage', 'admin:manage'],
   },
-  /** 30, 60 and 90-day check-ins: due this week, coming up, done (filled in a meeting, signed by both). */
+  /** Meetings (#243): Standard, Perf (incl. the 30/60/90-day check-ins) and PIP, private to the people in them. */
   checkins: {
     id: 'checkins',
     path: '/people/checkins',
-    label: 'Check-ins',
+    label: 'Meetings',
     icon: 'checkIn',
     roles: ['Manager', 'Admin'],
-    keywords: 'check-ins checkin 30 60 90 day review new hire meeting',
+    keywords: 'meetings check-ins checkin 30 60 90 day review new hire meeting pip perf performance one on one',
     need: ['hiring:manage', 'people:manage'],
   },
   /** Staff purchases by payroll deduction, per pay period, to enter in QuickBooks Payroll. */

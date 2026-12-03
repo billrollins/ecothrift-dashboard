@@ -17,6 +17,7 @@ from rest_framework.views import APIView
 
 from apps.accounts.permissions import IsStaff, IsSuperAdmin
 from apps.accounts.services.access import owner_or
+from apps.accounts.services.staff_customer import left_q
 from apps.core.files import save_upload, stream_s3
 from apps.core.models import S3File
 from apps.hr.models import TimeEntry
@@ -187,6 +188,7 @@ class RoutineViewSet(viewsets.ModelViewSet):
         User = get_user_model()
         rows = (
             User.objects.filter(is_active=True, groups__name__in=STAFF_GROUPS)
+            .exclude(left_q())
             .distinct()
             .select_related('employee__department')
             .prefetch_related('groups')

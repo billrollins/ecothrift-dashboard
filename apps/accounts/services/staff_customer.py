@@ -53,6 +53,16 @@ def can_use_storefront(user) -> bool:
     return is_customer(user) or is_active_staff(user)
 
 
+def left_q(prefix: str = '') -> Q:
+    """People who have left: the login is switched off, or their job ended (termination date today or earlier).
+    Exclude it from every list of staff that still work here (Bill 2026-12-02: inactive = removed from onboarding,
+    check-ins and reminders). ``prefix`` reaches the user from another model, e.g. ``'user__'``."""
+    from django.utils import timezone
+
+    return (Q(**{f'{prefix}is_active': False})
+            | Q(**{f'{prefix}employee__termination_date__lte': timezone.localdate()}))
+
+
 def staff_login_q(prefix: str = '') -> Q:
     """A queryset filter for staff logins (superuser, staff flag, or a staff or consignee group), as
     ``is_staff_login``. ``prefix`` reaches the user from another model, e.g. ``'user__'``."""

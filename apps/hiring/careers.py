@@ -740,7 +740,9 @@ def staff_users():
 
     from apps.accounts.models import User
 
-    return (User.objects.filter(is_active=True).exclude(email='')
+    from apps.accounts.services.staff_customer import left_q
+
+    return (User.objects.filter(is_active=True).exclude(email='').exclude(left_q())
             .filter(Q(is_staff=True) | Q(groups__name__in=STAFF_GROUPS)).distinct())
 
 

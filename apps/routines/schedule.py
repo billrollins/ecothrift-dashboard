@@ -13,6 +13,7 @@ from django.utils import timezone
 
 from apps.webstore.services.hours import _local_now, is_open_day
 from apps.accounts.services.access import owner_or
+from apps.accounts.services.staff_customer import left_q
 
 from .models import QaCallIn, QaDayOverride, Routine, RoutineRun, RoutineSubmission, Section
 from .settings import LATE_RED_MINUTES, retail_qa_settings
@@ -556,7 +557,7 @@ def maybe_draw_spot(run: RoutineRun) -> str:
 
 
 def _staff_qs():
-    return User.objects.filter(is_active=True, groups__name__in=STAFF_GROUPS).distinct()
+    return User.objects.filter(is_active=True, groups__name__in=STAFF_GROUPS).exclude(left_q()).distinct()
 
 
 def current_shift(user) -> str:
@@ -716,7 +717,7 @@ def resolve_assignees(routine: Routine):
         return qs.filter(employee__department_id__in=ids)
     if everyone:
         return _staff_qs()
-    named = list(routine.assigned_users.filter(is_active=True))
+    named = list(routine.assigned_users.filter(is_active=True).exclude(left_q()))
     if named:
         return User.objects.filter(pk__in=[u.pk for u in named])
     return User.objects.none()

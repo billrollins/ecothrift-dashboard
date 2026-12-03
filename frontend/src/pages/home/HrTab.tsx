@@ -111,6 +111,8 @@ const COPY = {
     en: 'Your {day}-day check-in with {who} is around {date}.',
     es: 'Tu revisión de {day} días con {who} es alrededor del {date}.',
   },
+  meetingSoon: { en: 'You have a meeting with {who} on {date}.', es: 'Tienes una reunión con {who} el {date}.' },
+  meetingSigned: { en: 'Your meeting notes are signed. Read them any time.', es: 'Las notas de tu reunión están firmadas. Léelas cuando quieras.' },
   checkinSigned: { en: 'Your {day}-day check-in is signed. Read it any time.', es: 'Tu revisión de {day} días está firmada. Léela cuando quieras.' },
   yourManager: { en: 'your manager', es: 'tu gerente' },
   myCheckins: { en: 'My check-ins', es: 'Mis revisiones' },
@@ -504,12 +506,12 @@ function useHrTabData() {
     };
   } else if (soon) {
     banner = {
-      title: t('checkinSoon').replace('{day}', String(soon.day)).replace('{who}', soon.manager?.name ?? t('yourManager'))
+      title: t(soon.day ? 'checkinSoon' : 'meetingSoon').replace('{day}', String(soon.day)).replace('{who}', soon.manager?.name ?? t('yourManager'))
         .replace('{date}', day(soon.due_date, 'EEE MMM d')),
       to: '/check-ins', action: t('myCheckins'),
     };
   } else if (fresh) {
-    banner = { title: t('checkinSigned').replace('{day}', String(fresh.day)), to: '/check-ins', action: t('myCheckins') };
+    banner = { title: t(fresh.day ? 'checkinSigned' : 'meetingSigned').replace('{day}', String(fresh.day)), to: '/check-ins', action: t('myCheckins') };
   }
   return {
     // The body waits for every list (the banner's too), so the banner and the rows never push anything later.

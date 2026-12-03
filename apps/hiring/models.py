@@ -583,26 +583,48 @@ class HandbookSignature(models.Model):
 
 
 class CheckIn(models.Model):
-    """A 30, 60 or 90-day check-in: filled in a meeting, signed by the manager and the employee with a finger."""
+    """A staff meeting (#243): Standard (open, like a calendar meeting), Perf (a performance talk: the 30, 60 and
+    90-day check-ins are Perf meetings with ``day`` set) or PIP. Perf and PIP are signed by the manager and the employee
+    with a finger; a Standard meeting is marked done. **Private:** only the manager (organizer), the people invited and
+    the owner see it; the employee it is about sees their own (My meetings); anyone else sees only "Busy"."""
 
     STATUS_SCHEDULED = 'scheduled'
     STATUS_DONE = 'done'
     STATUS_SKIPPED = 'skipped'
     STATUS_CHOICES = [(STATUS_SCHEDULED, 'Coming up'), (STATUS_DONE, 'Done'), (STATUS_SKIPPED, 'Skipped')]
 
+    KIND_STANDARD = 'standard'
+    KIND_PERF = 'perf'
+    KIND_PIP = 'pip'
+    KIND_CHOICES = [(KIND_STANDARD, 'Standard'), (KIND_PERF, 'Perf'), (KIND_PIP, 'PIP')]
+
     onboarding = models.ForeignKey(Onboarding, on_delete=models.SET_NULL, null=True, blank=True,
                                    related_name='checkins')
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='checkins')
     manager = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
                                 related_name='checkins_held')
-    day = models.PositiveSmallIntegerField()
+    kind = models.CharField(max_length=12, choices=KIND_CHOICES, default=KIND_STANDARD, db_index=True)
+    topic = models.CharField(max_length=160, blank=True, default='')  # the title; blank shows the type's name
+    # Invited besides the manager (e.g. Carrie). With the manager and the owner, the only staff who see the meeting.
+    invitees = models.ManyToManyField(settings.AUTH_USER_MODEL, blank=True, related_name='meetings_invited')
+    day = models.PositiveSmallIntegerField()  # 30, 60, 90 for a check-in; 0 for any other meeting
     due_date = models.DateField(db_index=True)
+    meet_time = models.TimeField(null=True, blank=True)  # the time it starts, when set
+    minutes = models.PositiveSmallIntegerField(default=30)  # how long
+    location = models.CharField(max_length=120, blank=True, default='')
+    # PIP: when they come back to review it (a follow-up meeting can be booked for that day in one click).
+    follow_up_date = models.DateField(null=True, blank=True)
+    sent_at = models.DateTimeField(null=True, blank=True)  # the invite last went out (Send)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_SCHEDULED, db_index=True)
     # The form as it was when this check-in was first saved (careers file ``checkin``), and the answers:
     # {"questions": {key: text}, "areas": {area: {"rating": str, "note": str}}}.
     form = models.JSONField(default=dict, blank=True)
     answers = models.JSONField(default=dict, blank=True)
     employee_comments = models.TextField(blank=True, default='')
+    # Prep: the organizer side only (manager, invitees, owner). Never shown to the employee, never on the signed PDF.
+    prep_notes = models.TextField(blank=True, default='')
+    # What the employee takes away: on their printout (with their goals) and in the after view once signed.
+    highlights = models.TextField(blank=True, default='')
     close_onboarding = models.BooleanField(default=False)
     skipped_reason = models.CharField(max_length=300, blank=True, default='')
 
@@ -625,4 +647,13 @@ class CheckIn(models.Model):
         ordering = ['due_date', 'id']
 
     def __str__(self):
-        return f'{self.day}-day check-in for {self.user_id}'
+        return f'{self.label} for {self.user_id}'
+
+    @property
+    def label(self) -> str:
+        if self.topic:
+            return self.topic
+        if self.day:
+            return f'{self.day}-day check-in'
+        return {self.KIND_PERF: 'Performance talk', self.KIND_PIP: 'Performance improvement plan'}.get(
+            self.kind, 'Meeting')

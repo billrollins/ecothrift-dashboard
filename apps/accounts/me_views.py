@@ -58,7 +58,7 @@ def next_review(user, profile) -> dict | None:
     checkin = (CheckIn.objects.filter(user=user, status=CheckIn.STATUS_SCHEDULED)
                .select_related('manager').order_by('due_date', 'id').first())
     if checkin is not None:
-        options.append({'kind': 'checkin', 'date': checkin.due_date, 'label': f'{checkin.day}-day check-in',
+        options.append({'kind': 'checkin', 'date': checkin.due_date, 'label': checkin.label,
                         'with': checkin.manager.full_name if checkin.manager_id else ''})
     if profile is not None and profile.next_review_date:
         options.append({'kind': 'review', 'date': profile.next_review_date, 'label': 'Performance review',

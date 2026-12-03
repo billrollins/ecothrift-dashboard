@@ -110,7 +110,8 @@ def start(*, user, by, start_date: date, start_time=None, manager=None, position
     I9Record.objects.create(onboarding=onboarding, user=user, hire_date=start_date)
     from apps.hiring.checkins import schedule
 
-    schedule(user=user, start_date=start_date, manager=manager, onboarding=onboarding)
+    # A check-in is private (#243): with no manager named, the one who started onboarding holds it.
+    schedule(user=user, start_date=start_date, manager=manager or by, onboarding=onboarding)
     refresh(onboarding)
     _event(onboarding, f'Onboarding started: first day {_date_text(start_date)}', by=by)
     sent = send_first_day(onboarding, by=by) if send_email else False

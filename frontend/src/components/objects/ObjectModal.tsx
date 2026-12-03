@@ -51,6 +51,7 @@ const RegisterWindow = lazy(() =>
 const DrawerWindow = lazy(() =>
   import('../pos/windows/DrawerWindow').then((m) => ({ default: m.DrawerWindow })));
 const StaffWindow = lazy(() => import('../staff/StaffWindow').then((m) => ({ default: m.StaffWindow })));
+const MeetingWindow = lazy(() => import('../meetings/MeetingWindow').then((m) => ({ default: m.MeetingWindow })));
 const MemberWindow = lazy(() => import('../pos/windows/MemberWindow').then((m) => ({ default: m.MemberWindow })));
 const SaleWindow = lazy(() => import('../pos/windows/SaleWindow').then((m) => ({ default: m.SaleWindow })));
 const TransactionsWindow = lazy(() =>
@@ -70,6 +71,10 @@ export type ObjectRef =
   | { type: 'member'; id: number }
   /** A staff member (Dash Update #136): the id is their User id. */
   | { type: 'staff'; id: number }
+  /** A staff meeting: check-in, 1:1, PIP (#243). Private: the API answers only the people in it and the owner. */
+  | { type: 'meeting'; id: number }
+  /** A Perf or PIP meeting's review (#243): record, talk, pay and wrap-up. The id is the meeting's. */
+  | { type: 'review'; id: number }
   /** A Transactions list; the id is its scope (`historyKey`). */
   | { type: 'history'; id: string }
   /** A new check-in for a product: "add more of these". */
@@ -92,6 +97,8 @@ const LABEL: Record<ObjectRef['type'], string> = {
   sale: 'Sale',
   member: 'Thrift+ member',
   staff: 'Staff',
+  meeting: 'Meeting',
+  review: 'Review',
   history: 'Transactions',
   'truck-plan': 'Truck Plan',
   'close-truck': 'Close the truck',
@@ -187,7 +194,7 @@ export function ObjectModalProvider({
     () => ({ openObject, showObject, closeObject, current }),
     [openObject, showObject, closeObject, current],
   );
-  const wide = current?.type === 'order';
+  const wide = current?.type === 'order' || current?.type === 'meeting' || current?.type === 'review';
   const theme = useTheme();
   const phone = useMediaQuery(theme.breakpoints.down('sm'));
   const lang = useLanguage();
@@ -207,6 +214,8 @@ export function ObjectModalProvider({
       >
         {current && (
           <>
+            {/* A meeting draws its own title bar ("30-day check-in (Ray Phillip)", Bill 2026-12-02). */}
+            {current.type !== 'meeting' && current.type !== 'review' && (
             <Stack direction="row" alignItems="center" spacing={1} sx={{ px: 2, py: 1, borderBottom: 1, borderColor: 'divider' }}>
               {stack.length > 1 && (
                 <Tooltip title="Back">
@@ -240,6 +249,7 @@ export function ObjectModalProvider({
                 <Close fontSize="small" />
               </IconButton>
             </Stack>
+            )}
             <DialogContent sx={{ p: 0, minHeight: 320 }}>
               <Box key={`${current.type}:${current.id}`} sx={{ display: 'flex', flexDirection: 'column', minHeight: 320 }}>
                 <Suspense fallback={<CircularProgress size={28} sx={{ m: 4 }} />}>
@@ -296,6 +306,8 @@ export function ObjectModalProvider({
                   {current.type === 'sale' && <SaleWindow id={current.id} />}
                   {current.type === 'member' && <MemberWindow personId={current.id} />}
                   {current.type === 'staff' && <StaffWindow userId={current.id} />}
+                  {current.type === 'meeting' && <MeetingWindow id={current.id} onClose={closeObject} />}
+                  {current.type === 'review' && <MeetingWindow id={current.id} onClose={closeObject} mode="review" />}
                   {current.type === 'history' && <TransactionsWindow scopeKey={current.id} />}
                 </Suspense>
               </Box>

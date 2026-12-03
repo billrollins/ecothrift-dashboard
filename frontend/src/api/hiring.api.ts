@@ -1000,7 +1000,27 @@ export interface CheckInRow {
   has_pdf: boolean;
   skipped_reason: string;
   started: boolean;
+  /** #243: Standard, Perf (the 30/60/90 check-ins too) or PIP. */
+  kind: MeetingKind;
+  kind_label: string;
+  /** "30-day check-in", "PIP: Attendance", "1:1". */
+  label: string;
+  topic: string;
+  /** "14:30", or null when no time is set. */
+  meet_time: string | null;
+  minutes: number;
+  location: string;
+  /** PIP: when they come back to review it. */
+  follow_up_date: string | null;
+  /** One of the 30/60/90-day onboarding check-ins (always Perf). */
+  is_checkin: boolean;
+  /** When the invite last went out (Send). */
+  sent_at: string | null;
+  /** Invited besides the manager: with them and the owner, the only staff who see it. */
+  invitees: Person[];
 }
+
+export type MeetingKind = 'standard' | 'perf' | 'pip';
 
 export interface CheckInDetail extends CheckInRow {
   form: CheckInForm;
@@ -1014,6 +1034,22 @@ export interface CheckInDetail extends CheckInRow {
   current_pay: string;
   /** Their level in Dash today, on a check-in still to be signed. */
   current_level: string;
+  /** What the employee takes away (their printout; theirs to read once signed). */
+  highlights?: string;
+  /** The people running it only: never in the employee's own view. */
+  prep_notes?: string;
+  /** The standard questions and areas to pick from (`form` holds the ones shown). */
+  standard?: { areas: string[]; questions: CheckInForm['questions'] };
+  /** Who is double-booked at this time ("Carrie: Busy"). */
+  clashes?: string[];
+}
+
+export interface BusyBlock { id: number | null; title: string; kind: MeetingKind | null; start: string | null; minutes: number }
+export interface PersonDay {
+  id: number;
+  name: string;
+  shifts: { start: string; end: string; label: string }[];
+  meetings: BusyBlock[];
 }
 
 export const getCheckins = (when: 'due' | 'upcoming' | 'done' | 'all' = 'due') =>
@@ -1021,7 +1057,25 @@ export const getCheckins = (when: 'due' | 'upcoming' | 'done' | 'all' = 'due') =
 export const getCheckin = (id: number) => api.get<CheckInDetail>(`/hiring/checkins/${id}/`);
 export const saveCheckin = (
   id: number,
-  data: Partial<{ answers: CheckInAnswers; employee_comments: string; close_onboarding: boolean; manager: number }>,
+  data: Partial<{
+    answers: CheckInAnswers;
+    employee_comments: string;
+    close_onboarding: boolean;
+    manager: number;
+    invitees: number[];
+    due_date: string;
+    meet_time: string | null;
+    topic: string;
+    kind: MeetingKind;
+    minutes: number;
+    location: string;
+    follow_up_date: string | null;
+    user: number;
+    prep_notes: string;
+    highlights: string;
+    areas_shown: string[];
+    questions_shown: string[];
+  }>,
 ) => api.patch<CheckInDetail>(`/hiring/checkins/${id}/`, data);
 export const signCheckin = (
   id: number,
@@ -1037,7 +1091,45 @@ export const signCheckin = (
   },
 ) => api.post<CheckInDetail>(`/hiring/checkins/${id}/sign/`, data);
 export const skipCheckin = (id: number, reason: string) => api.post<CheckInDetail>(`/hiring/checkins/${id}/skip/`, { reason });
+export const getCheckinPrint = (id: number, copy: 'staff' | 'full') =>
+  api.get<Blob>(`/hiring/checkins/${id}/print/`, { params: { copy }, responseType: 'blob' });
 export const getCheckinPdf = (id: number) => api.get<Blob>(`/hiring/checkins/${id}/pdf/`, { responseType: 'blob' });
 export const scheduleCheckins = (data: { user: number; start_date: string; manager?: number | null }) =>
   api.post<CheckInRow[]>('/hiring/checkins/schedule/', data);
-export const getMyCheckins = () => api.get<(CheckInRow & Partial<CheckInDetail>)[]>('/hiring/me/checkins/');
+export const createMeeting = (data: {
+  user: number;
+  kind: MeetingKind;
+  due_date: string;
+  meet_time?: string | null;
+  minutes?: number;
+  location?: string;
+  topic?: string;
+  invitees?: number[];
+}) => api.post<CheckInDetail>('/hiring/checkins/meetings/', data);
+export const getAvailability = (date: string, people: number[], exclude?: number | null) =>
+  api.get<PersonDay[]>('/hiring/checkins/availability/', { params: { date, people: people.join(','), exclude: exclude || undefined } });
+export interface RecordRow { date: string; what: string; detail: string; note: string; kind?: string; minutes?: number }
+export interface StaffRecord {
+  start: string;
+  end: string;
+  last_review: string | null;
+  counts: { call_ins: number; no_shows: number; late: number; early: number; fixes: number };
+  hours: { worked: number; scheduled: number };
+  rows: { call_ins: RecordRow[]; late: RecordRow[]; early: RecordRow[]; fixes: RecordRow[] };
+}
+/** A person's record for a review: call-ins, no-shows, late in, left early, time fixes, hours (#243). */
+export const getStaffRecord = (user: number, days: number, sinceLast = false, exclude?: number | null) =>
+  api.get<StaffRecord>('/hiring/record/', { params: { user, days, since: sinceLast ? 'last' : undefined, exclude: exclude || undefined } });
+export const getNextFree = (people: number[], minutes: number, from: string, exclude?: number | null, at?: string | null, back = false) =>
+  api.get<{ date: string; time: string }>('/hiring/checkins/next-free/', {
+    params: { people: people.join(','), minutes, from, exclude: exclude || undefined, at: at || undefined, back: back ? 1 : undefined },
+  });
+export const finishMeeting = (id: number, data: { answers?: CheckInAnswers; employee_comments?: string; close_onboarding?: boolean }) =>
+  api.post<CheckInDetail>(`/hiring/checkins/${id}/finish/`, data);
+export const sendMeeting = (id: number, data: { email: boolean; text: boolean }) =>
+  api.post<{
+    result: { alerts: number; emails: number; texts: number; texts_held: number; no_email: string[]; no_phone: string[] };
+    meeting: CheckInDetail;
+  }>(`/hiring/checkins/${id}/send/`, data);
+export const bookFollowUp = (id: number) => api.post<CheckInDetail>(`/hiring/checkins/${id}/follow-up/`, {});
+export const getMyCheckins = () => api.get<(CheckInRow & Partial<CheckInDetail> & { agenda: string })[]>('/hiring/me/checkins/');

@@ -292,8 +292,11 @@ def needs_you(now: datetime | None = None) -> dict[str, Any]:
         from apps.hiring.models import CheckIn
 
         today = timezone.localdate()
-        due = [c for c in CheckIn.objects.filter(status=CheckIn.STATUS_SCHEDULED).select_related('user')
-               if hiring_checkins.is_due(c, today)]
+        from apps.accounts.services.staff_customer import left_q
+
+        due = [c for c in CheckIn.objects.filter(status=CheckIn.STATUS_SCHEDULED, day__gt=0)
+               .exclude(left_q('user__'))
+               .select_related('user') if hiring_checkins.is_due(c, today)]
         late = [c for c in due if hiring_checkins.is_overdue(c, today)]
         names = '; '.join(f"{c.user.full_name or c.user.email} ({c.day}-day)" for c in due[:5])
         return [_item('checkins_due', 'New-hire check-ins due', len(due), '/people/checkins', detail=names,

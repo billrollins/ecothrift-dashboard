@@ -26,11 +26,304 @@ from apps.hiring.models import CheckIn, Onboarding, OnboardingTask
 SOON_DAYS = 7  # a check-in shows as due this many days ahead
 
 
+# ── Privacy (#243, Bill 2026-12-02: "Meetings are private and only seen by the staff invited") ──────────────────
+# A meeting, its notes and its PDF are seen by: the owner (superuser), its manager and the people invited. The
+# employee it is about sees their own through My check-ins. No other manager sees it, whatever their access.
+
+def can_see(row: CheckIn, user) -> bool:
+    if user is None or not getattr(user, 'pk', None):
+        return False
+    if user.is_superuser or row.manager_id == user.pk:
+        return True
+    return row.invitees.filter(pk=user.pk).exists()
+
+
+def visible_to(qs, user):
+    """Only the meetings this staff login may see (the owner sees them all)."""
+    from django.db.models import Q
+
+    if user.is_superuser:
+        return qs
+    return qs.filter(Q(manager=user) | Q(invitees=user)).distinct()
+
+
+def set_invitees(row: CheckIn, ids) -> None:
+    """The people invited besides the manager: active staff only."""
+    from apps.accounts.services.staff_customer import left_q, staff_users
+
+    if ids is None:
+        return
+    try:
+        wanted = {int(i) for i in ids}
+    except (TypeError, ValueError):
+        raise ValidationError({'invitees': 'Pick people from the list.'})
+    wanted -= {row.user_id, row.manager_id}  # never the employee it is about, nor its manager (already in it)
+    people = list(staff_users().exclude(left_q()).filter(pk__in=wanted))
+    if len(people) != len(wanted):
+        raise ValidationError({'invitees': 'Someone picked is not active staff.'})
+    row.invitees.set(people)
+
+
+# ── The three kinds (Bill 2026-12-02): what each meeting is for, in the order it is talked through ─────────────
+# PIP: "what is the issue, what is happening, when come back, what are expectations". Perf: "what is going well,
+# what can be focused on, any specific". Standard: open, like a calendar meeting.
+SECTIONS = {
+    CheckIn.KIND_PIP: [
+        {'key': 'issue', 'label': 'The issue', 'type': 'long_text'},
+        {'key': 'happening', 'label': 'What is happening', 'type': 'long_text'},
+        {'key': 'expectations', 'label': 'What we expect', 'type': 'long_text'},
+    ],
+    CheckIn.KIND_PERF: [
+        {'key': 'going_well', 'label': 'What is going well', 'type': 'long_text'},
+        {'key': 'focus', 'label': 'What to focus on', 'type': 'long_text'},
+        {'key': 'specifics', 'label': 'Anything specific', 'type': 'long_text'},
+    ],
+    CheckIn.KIND_STANDARD: [
+        {'key': 'agenda', 'label': 'Agenda', 'type': 'long_text'},
+        {'key': 'notes', 'label': 'Notes', 'type': 'long_text'},
+    ],
+}
+GOAL_KEYS = ('goals', 'focus', 'specifics', 'expectations')  # what goes on their printout as "Your goals"
+LENGTHS = (15, 30, 45, 60, 90, 120)
+
+
+def create_meeting(*, user, kind: str, due_date: date, meet_time=None, minutes: int = 30, location: str = '',
+                   topic: str = '', manager=None, invitees=None) -> CheckIn:
+    """A Standard, Perf or PIP meeting with one employee (the 30/60/90 check-ins come from onboarding)."""
+    if kind not in SECTIONS:
+        raise ValidationError({'kind': 'Pick Standard, Perf or PIP.'})
+    if due_date < timezone.localdate():
+        raise ValidationError({'due_date': 'Pick today or a later day.'})
+    with transaction.atomic():
+        row = CheckIn.objects.create(user=user, manager=manager, kind=kind, day=0, due_date=due_date,
+                                     meet_time=meet_time, minutes=_minutes(minutes),
+                                     location=(location or '').strip()[:120], topic=(topic or '').strip()[:160])
+        set_invitees(row, invitees or [])
+    return row
+
+
+def _minutes(raw) -> int:
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        raise ValidationError({'minutes': 'Pick how long.'})
+    if not 5 <= value <= 480:
+        raise ValidationError({'minutes': 'Between 5 minutes and 8 hours.'})
+    return value
+
+
+def set_details(row: CheckIn, data) -> CheckIn:
+    """When, where, what, who and the kind, until it is done. A new kind brings its own sections."""
+    if row.status != CheckIn.STATUS_SCHEDULED:
+        raise ValidationError({'detail': 'This meeting is done and can no longer change.'})
+    fields = []
+    if 'kind' in data and data['kind'] != row.kind:
+        if data['kind'] not in SECTIONS:
+            raise ValidationError({'kind': 'Pick Standard, Perf or PIP.'})
+        row.kind = data['kind']
+        row.form = {}  # the new kind's sections; answers to the old ones stay until the next save
+        fields += ['kind', 'form']
+    for key, size in (('topic', 160), ('location', 120)):
+        if key in data:
+            setattr(row, key, str(data.get(key) or '').strip()[:size])
+            fields.append(key)
+    if 'minutes' in data:
+        row.minutes = _minutes(data.get('minutes'))
+        fields.append('minutes')
+    for key in ('due_date', 'follow_up_date'):
+        if data.get(key) and data[key] < timezone.localdate():
+            raise ValidationError({key: 'Pick today or a later day.'})
+    for key, value in (('due_date', data.get('due_date')), ('meet_time', data.get('meet_time')),
+                       ('follow_up_date', data.get('follow_up_date'))):
+        if key in data:
+            setattr(row, key, value)
+            fields.append(key)
+    if 'user' in data and data['user'] != row.user_id:
+        from apps.accounts.models import User
+        from apps.accounts.services.staff_customer import left_q
+
+        who = User.objects.filter(pk=data['user'] or 0, is_active=True).exclude(left_q()).first()
+        if who is None:
+            raise ValidationError({'user': 'Pick who the meeting is with.'})
+        row.user = who
+        fields.append('user')
+    if fields:
+        row.save(update_fields=[*fields, 'updated_at'])
+    if 'invitees' in data:
+        set_invitees(row, data.get('invitees') or [])
+    return row
+
+
+@transaction.atomic
+def finish(row: CheckIn, *, by) -> CheckIn:
+    """Mark a meeting done, any kind, without signatures (Bill 2026-12-02: signing is optional). The summary goes to
+    the employee as when signed; a pay or level review still takes effect."""
+    row = CheckIn.objects.select_for_update().get(pk=row.pk)
+    if row.status != CheckIn.STATUS_SCHEDULED:
+        raise ValidationError({'detail': 'This meeting is already done.'})
+    if not row.form:
+        row.form = form_of(row)
+    if row.form.get('pay_review'):
+        problem = _pay_errors((row.answers or {}).get('pay') or {})
+        if problem:
+            raise ValidationError({'pay': problem})
+    row.status = CheckIn.STATUS_DONE
+    row.signed_at = timezone.now()
+    row.signed_by = by
+    row.save(update_fields=['status', 'signed_at', 'signed_by', 'form', 'updated_at'])
+    _after_done(row, by=by)
+    return row
+
+
+def book_follow_up(row: CheckIn, *, by) -> CheckIn:
+    """The PIP's come-back meeting on its follow-up date: same people, place, time and length."""
+    if not row.follow_up_date:
+        raise ValidationError({'follow_up_date': 'Set the follow-up date first.'})
+    new = create_meeting(user=row.user, kind=CheckIn.KIND_PIP, due_date=row.follow_up_date, meet_time=row.meet_time,
+                         minutes=row.minutes, location=row.location, topic=f'{row.label}: follow-up'[:160],
+                         manager=row.manager or by, invitees=list(row.invitees.values_list('pk', flat=True)))
+    return new
+
+
+def _span(row: CheckIn):
+    """(start, end) as minutes after midnight, or None when no time is set."""
+    if not row.meet_time:
+        return None
+    start = row.meet_time.hour * 60 + row.meet_time.minute
+    return start, start + (row.minutes or 30)
+
+
+def availability(day: date, people_ids, viewer, exclude: int | None = None) -> list[dict]:
+    """Free and busy for a day (the scheduling calendar): each person's shifts and meetings. A meeting the viewer is
+    not in shows only as "Busy" with its time (no title, kind, people or id)."""
+    from django.db.models import Q
+
+    from apps.accounts.models import User
+    from apps.hr.models import ScheduledShift
+
+    ids = [int(i) for i in people_ids][:12]
+    people = {u.pk: u for u in User.objects.filter(pk__in=ids)}
+    meetings = list(CheckIn.objects.filter(due_date=day).exclude(status=CheckIn.STATUS_SKIPPED)
+                    .filter(Q(user__in=ids) | Q(manager__in=ids) | Q(invitees__in=ids)).distinct()
+                    .prefetch_related('invitees'))
+    if exclude:
+        meetings = [m for m in meetings if m.pk != exclude]
+    shifts = ScheduledShift.objects.filter(date=day, employee__in=ids).select_related('department')
+    out = []
+    for pk in ids:
+        person = people.get(pk)
+        if person is None:
+            continue
+        mine = []
+        for m in meetings:
+            if pk not in {m.user_id, m.manager_id, *[u.pk for u in m.invitees.all()]}:
+                continue
+            seen = can_see(m, viewer)
+            mine.append({
+                'id': m.pk if seen else None, 'title': m.label if seen else 'Busy', 'kind': m.kind if seen else None,
+                'start': m.meet_time.strftime('%H:%M') if m.meet_time else None, 'minutes': m.minutes,
+            })
+        out.append({
+            'id': pk, 'name': person.full_name or person.email,
+            'shifts': [{'start': f.start_time.strftime('%H:%M'), 'end': f.end_time.strftime('%H:%M'),
+                        'label': f.department.name if f.department_id else 'Shift'} for f in shifts if f.employee_id == pk],
+            'meetings': mine,
+        })
+    return out
+
+
+OPEN_DAY = (8 * 60, 20 * 60)  # someone with no shifts on the schedule (the owner, say) is free 8 AM to 8 PM
+SEARCH_DAYS = 21
+
+
+def next_free(people_ids, minutes: int, start: date, *, now=None, exclude: int | None = None,
+              from_time: str | None = None, back: bool = False) -> dict | None:
+    """The nearest time when everyone is on the schedule (inside a shift that day) and in no other meeting, on the
+    quarter hour, for ``minutes``: after ``from_time`` on ``start`` (or from its start of day), or with ``back``, before
+    it (never before now). Someone with no shifts at all in the window counts as free 8 AM to 8 PM. ``{date, time}``
+    or None."""
+    from django.db.models import Q
+
+    from apps.hr.models import ScheduledShift
+
+    ids = sorted({int(i) for i in people_ids if i})[:12]
+    if not ids:
+        return None
+    minutes = _minutes(minutes)
+    now = timezone.localtime(now or timezone.now())
+    today = now.date()
+    if back:
+        days = [start - timedelta(days=k) for k in range((start - today).days + 1)][:SEARCH_DAYS]
+    else:
+        days = [max(start, today) + timedelta(days=k) for k in range(SEARCH_DAYS)]
+    if not days:
+        return None
+    lo, hi = min(days), max(days)
+    shifts = {}
+    for f in ScheduledShift.objects.filter(employee__in=ids, date__gte=lo, date__lte=hi):
+        shifts.setdefault((f.employee_id, f.date), []).append(
+            (f.start_time.hour * 60 + f.start_time.minute, f.end_time.hour * 60 + f.end_time.minute))
+    scheduled = {pid for pid, _ in shifts}
+    busy = {}
+    meetings = (CheckIn.objects.filter(due_date__gte=lo, due_date__lte=hi, status=CheckIn.STATUS_SCHEDULED,
+                                       meet_time__isnull=False)
+                .filter(Q(user__in=ids) | Q(manager__in=ids) | Q(invitees__in=ids)).distinct()
+                .prefetch_related('invitees'))
+    for m in meetings:
+        if m.pk == exclude:
+            continue
+        for pid in {m.user_id, m.manager_id, *[u.pk for u in m.invitees.all()]} & set(ids):
+            busy.setdefault((pid, m.due_date), []).append(_span(m))
+    pivot = None
+    if from_time:
+        h, mm = (int(x) for x in from_time.split(':'))
+        pivot = h * 60 + mm
+    soonest = ((now.hour * 60 + now.minute) // 15 + 1) * 15
+    for day in days:
+        slots = range(6 * 60, 22 * 60 - minutes + 1, 15)
+        if back:
+            slots = reversed(slots)
+        for t in slots:
+            if day == today and t < soonest:
+                continue
+            if day == start and pivot is not None and (t >= pivot if back else t <= pivot):
+                continue
+            if all(_fits(pid, day, t, minutes, shifts, busy, scheduled) for pid in ids):
+                return {'date': day.isoformat(), 'time': f'{t // 60:02d}:{t % 60:02d}'}
+    return None
+
+
+def _fits(pid, day, t, minutes, shifts, busy, scheduled) -> bool:
+    windows = shifts.get((pid, day)) if pid in scheduled else [OPEN_DAY]
+    if not windows or not any(a <= t and t + minutes <= b for a, b in windows):
+        return False
+    return not any(a < t + minutes and t < b for a, b in busy.get((pid, day), []))
+
+
+def clashes(row: CheckIn, viewer) -> list[str]:
+    """Who is double-booked at this meeting's time ("Carrie: Busy 2:00 PM")."""
+    span = _span(row)
+    if span is None:
+        return []
+    ids = [row.user_id, *([row.manager_id] if row.manager_id else []), *row.invitees.values_list('pk', flat=True)]
+    out = []
+    for person in availability(row.due_date, ids, viewer, exclude=row.pk):
+        for m in person['meetings']:
+            if not m['start']:
+                continue
+            h, mm = (int(x) for x in m['start'].split(':'))
+            start = h * 60 + mm
+            if start < span[1] and span[0] < start + m['minutes']:
+                out.append(f"{person['name']}: {m['title']}")
+    return out
+
+
 def schedule(*, user, start_date: date, manager=None, onboarding: Onboarding | None = None) -> list[CheckIn]:
     """One check-in per day in the careers file, from the start date. Days already scheduled are left alone."""
-    have = set(CheckIn.objects.filter(user=user, onboarding=onboarding).values_list('day', flat=True))
+    have = set(CheckIn.objects.filter(user=user, onboarding=onboarding, day__gt=0).values_list('day', flat=True))
     rows = [
-        CheckIn(user=user, manager=manager, onboarding=onboarding, day=day, due_date=start_date + timedelta(days=day))
+        CheckIn(user=user, manager=manager, onboarding=onboarding, day=day, kind=CheckIn.KIND_PERF,
+                due_date=start_date + timedelta(days=day))
         for day in load_setting()['checkin']['days'] if day not in have
     ]
     return CheckIn.objects.bulk_create(rows)
@@ -46,7 +339,7 @@ def is_overdue(row: CheckIn, today: date | None = None) -> bool:
 
 
 def is_last(row: CheckIn) -> bool:
-    days = CheckIn.objects.filter(user=row.user, onboarding=row.onboarding).values_list('day', flat=True)
+    days = CheckIn.objects.filter(user=row.user, onboarding=row.onboarding, day__gt=0).values_list('day', flat=True)
     return row.day == max(days, default=row.day)
 
 
@@ -54,14 +347,56 @@ def form_of(row: CheckIn) -> dict:
     """The form this check-in uses: its own copy once saved, else today's careers file."""
     if row.form:
         return row.form
+    return full_form(row)
+
+
+def full_form(row: CheckIn) -> dict:
+    """The kind's sections (``SECTIONS``) and, for a Perf meeting, the standard areas from the careers file (the same
+    list for everyone); the 30/60/90 check-ins add the pay and level review on their days."""
     cfg = load_setting()['checkin']
-    form = {k: cfg[k] for k in ('questions', 'areas', 'area_ratings', 'employee_statement')}
+    form = {k: cfg[k] for k in ('area_ratings', 'employee_statement')}
+    form['questions'] = [dict(q) for q in SECTIONS.get(row.kind) or SECTIONS[CheckIn.KIND_STANDARD]]
+    form['areas'] = list(cfg['areas']) if row.kind == CheckIn.KIND_PERF else []
     form['pay_review'] = row.day in (cfg.get('pay_review_days') or [])
     form['level_review'] = row.day in (cfg.get('level_review_days') or [])  # "Level after this review"
     return form
 
 
 PAY_RAISE, PAY_SAME = 'raise', 'no_change'
+
+
+def set_shown(row: CheckIn, *, areas=None, questions=None) -> CheckIn:
+    """The meeting owner picks what shows during and after (#243: "in case we do not want to waste time on Did you
+    clock in"). Picks come from the standard list and keep its order."""
+    if row.status != CheckIn.STATUS_SCHEDULED:
+        raise ValidationError({'detail': 'This meeting is signed (or skipped) and can no longer change.'})
+    full = full_form(row)
+    form = dict(row.form or full)
+    if areas is not None:
+        wanted = {str(a) for a in areas}
+        form['areas'] = [a for a in full['areas'] if a in wanted]
+    if questions is not None:
+        wanted = {str(q) for q in questions}
+        form['questions'] = [q for q in full['questions'] if q['key'] in wanted]
+    row.form = form
+    # Answers to a hidden section stay until the next save, so Undo brings them back; nothing shows, prints or
+    # signs a section that is not in the form.
+    row.save(update_fields=['form', 'updated_at'])
+    return row
+
+
+def save_notes(row: CheckIn, *, prep_notes=None, highlights=None) -> CheckIn:
+    """Prep notes (directors only) and highlights (the employee's takeaway), until it is signed."""
+    if prep_notes is None and highlights is None:
+        return row
+    if row.status != CheckIn.STATUS_SCHEDULED:
+        raise ValidationError({'detail': 'This meeting is signed (or skipped) and can no longer change.'})
+    if prep_notes is not None:
+        row.prep_notes = str(prep_notes).strip()[:8000]
+    if highlights is not None:
+        row.highlights = str(highlights).strip()[:4000]
+    row.save(update_fields=['prep_notes', 'highlights', 'updated_at'])
+    return row
 
 
 def current_level(user) -> str:
@@ -202,10 +537,16 @@ def sign(row: CheckIn, *, manager_name: str, manager_signature: str, employee_na
     row.signed_at, row.signed_by = timezone.now(), by
     row.signer_ip, row.signer_user_agent = ip, (user_agent or '')[:300]
     row.status = CheckIn.STATUS_DONE
-    upload = ContentFile(build_pdf(row, manager_png, employee_png), name=f'checkin-{row.day}-{row.user_id}.pdf')
+    upload = ContentFile(build_pdf(row, manager_png, employee_png), name=f'checkin-{row.kind}-{row.day}-{row.user_id}.pdf')
     upload.content_type = 'application/pdf'
     row.signed_pdf = save_upload(upload, user=by, key_prefix='hiring/checkins')
     row.save()
+    _after_done(row, by=by)
+    return row
+
+
+def _after_done(row: CheckIn, *, by) -> None:
+    """What a finished meeting changes: a raise, the level, the onboarding checklist and, last, onboarding itself."""
     pay = row.answers.get('pay') or {}
     if row.form.get('pay_review') and pay.get('decision') == PAY_RAISE:
         _apply_raise(row, pay)
@@ -217,7 +558,6 @@ def sign(row: CheckIn, *, manager_name: str, manager_signature: str, employee_na
         refresh(row.onboarding)  # ticks "N-day check-in" on the checklist
     if row.close_onboarding and row.onboarding_id and row.onboarding.status == Onboarding.STATUS_ACTIVE:
         _close_onboarding(row, by=by)
-    return row
 
 
 def _apply_level(row: CheckIn) -> None:
@@ -281,7 +621,7 @@ def _html(row: CheckIn) -> str:
     form, answers = row.form, row.answers
     when = timezone.localtime(row.signed_at)
     parts = [
-        f'<h1>{row.day}-day check-in: {html.escape(row.employee_name)}</h1>',
+        f'<h1>{html.escape(row.label)}: {html.escape(row.employee_name)}</h1>',
         f'<p class="date">Due {row.due_date:%B %d, %Y}; met and signed {when:%B %d, %Y at %I:%M %p} (store time). '
         f'Manager: {html.escape(row.manager_name)}.</p>',
     ]
@@ -310,10 +650,83 @@ def _html(row: CheckIn) -> str:
         was = answers.get('level_before')
         parts.append(f'<h2>Level</h2><p><b>Level after this review:</b> {LABELS[level]}'
                      f'{f" (was {LABELS.get(was, was)})" if was and was != level else ""}.</p>')
+    if row.highlights:
+        parts.append(f'<h2>Highlights</h2><p>{_lines(row.highlights)}</p>')
     parts.append(f'<h2>The employee\'s comments</h2><p>{html.escape(row.employee_comments or "(none)")}</p>')
     if row.close_onboarding:
         parts.append('<p><b>This check-in closes onboarding.</b></p>')
     return ''.join(parts)
+
+
+def _lines(text: str) -> str:
+    return '<br>'.join(html.escape(t) for t in (text or '').splitlines())
+
+
+def _goals(row: CheckIn) -> str:
+    """The answer to every question about goals (the careers file's ``goals`` question, or any key with "goal")."""
+    answers = (row.answers or {}).get('questions') or {}
+    out = []
+    for q in form_of(row).get('questions', []):
+        if q['key'] in GOAL_KEYS and (answers.get(q['key']) or '').strip():
+            out.append(answers[q['key']])
+    if row.kind == CheckIn.KIND_PIP and row.follow_up_date:
+        out.append(f'We meet again on {row.follow_up_date:%A, %B %d}.')
+    return '\n'.join(out)
+
+
+def print_html(row: CheckIn, copy: str) -> str:
+    """A printout for the meeting (#243). ``staff``: the employee's copy, highlights and goals only. ``full``: the
+    directors' copy, with the prep notes and everything filled in so far. Neither is the signed record."""
+    when = f'{row.due_date:%A, %B %d, %Y}' + (f' at {row.meet_time:%I:%M %p}'.replace(' 0', ' ') if row.meet_time else '')
+    if row.location:
+        when += f', {row.location}'
+    who = ', '.join(n for n in [row.manager.full_name if row.manager_id else ''] +
+                    [u.full_name or u.email for u in row.invitees.all()] if n)
+    name = row.user.full_name or row.user.email
+    parts = [f'<h1>{html.escape(row.label)}: {html.escape(name)}</h1>',
+             f'<p class="date">{html.escape(when)}{f". With {html.escape(who)}" if who else ""}.</p>']
+    if copy == 'staff':
+        parts.append(f'<h2>Highlights</h2><p>{_lines(row.highlights) or "&nbsp;"}</p>')
+        parts.append(f'<h2>Your goals</h2><p>{_lines(_goals(row)) or "&nbsp;"}</p>')
+        return ''.join(parts)
+    if row.topic:
+        parts.append(f'<p><b>Topic:</b> {html.escape(row.topic)}</p>')
+    parts.append(f'<h2>Prep notes (not for the employee)</h2><p>{_lines(row.prep_notes) or "(none)"}</p>')
+    if row.highlights:
+        parts.append(f'<h2>Highlights</h2><p>{_lines(row.highlights)}</p>')
+    form, answers = form_of(row), row.answers or {}
+    for q in form.get('questions', []):
+        text = (answers.get('questions') or {}).get(q['key']) or ''
+        parts.append(f'<h2>{html.escape(q["label"])}</h2><p>{_lines(text) or "&nbsp;"}</p>')
+    if form.get('areas'):
+        ratings = ' / '.join(form.get('area_ratings') or [])
+        parts.append(f'<h2>Areas</h2><p class="small">{html.escape(ratings)}</p><ul>')
+        for area in form['areas']:
+            given = (answers.get('areas') or {}).get(area) or {}
+            note = f': {html.escape(given["note"])}' if given.get('note') else ''
+            parts.append(f'<li><b>{html.escape(area)}</b>: {html.escape(given.get("rating") or "")}{note}</li>')
+        parts.append('</ul>')
+    return ''.join(parts)
+
+
+def print_pdf(row: CheckIn, copy: str) -> bytes:
+    import pymupdf
+
+    from apps.hiring.offers import _CSS
+
+    margin = 54
+    buffer = io.BytesIO()
+    writer = pymupdf.DocumentWriter(buffer)
+    story = pymupdf.Story(html=print_html(row, copy), user_css=_CSS)
+    mediabox = pymupdf.Rect(0, 0, 612, 792)
+    more = True
+    while more:
+        device = writer.begin_page(mediabox)
+        more, _ = story.place(mediabox + (margin, margin, -margin, -margin))
+        story.draw(device)
+        writer.end_page()
+    writer.close()
+    return buffer.getvalue()
 
 
 def build_pdf(row: CheckIn, manager_png: bytes, employee_png: bytes) -> bytes:
@@ -349,7 +762,7 @@ def build_pdf(row: CheckIn, manager_png: bytes, employee_png: bytes) -> bytes:
                                 f'<p class="small">{label}: {html.escape(name)}</p>', css=_CSS)
             y += 30
         audit = [
-            ('Check-in', f'#{row.pk}, the {row.day}-day check-in, due {row.due_date:%B %d, %Y}'),
+            ('Meeting', f'#{row.pk}, {row.label}, due {row.due_date:%B %d, %Y}'),
             ('Signed in Dash by', (row.signed_by.email if row.signed_by_id else 'unknown') + ' (both signed on this device)'),
             ('Signed (UTC)', row.signed_at.astimezone(dt_timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')),
             ('IP address', row.signer_ip or 'unknown'),
@@ -361,3 +774,99 @@ def build_pdf(row: CheckIn, manager_png: bytes, employee_png: bytes) -> bytes:
         return doc.tobytes(garbage=3, deflate=True)
     finally:
         doc.close()
+
+
+# ── Send the invite (Bill 2026-12-03: "alert in Dash (always), send email (optional) with a meeting invite too, send
+# text (optional)") ──────────────────────────────────────────────────────────────────────────────────────────────
+
+def _when_text(row: CheckIn) -> str:
+    day = f'{row.due_date:%A, %B} {row.due_date.day}'
+    if not row.meet_time:
+        return day
+    t = datetime_for(row)
+    end = t + timedelta(minutes=row.minutes or 30)
+    clock = lambda d: d.strftime('%I:%M %p').lstrip('0').replace(':00', '')  # noqa: E731
+    return f'{day}, {clock(t)} to {clock(end)}'
+
+
+def datetime_for(row: CheckIn):
+    from datetime import datetime
+
+    return timezone.make_aware(datetime.combine(row.due_date, row.meet_time), timezone.get_current_timezone())
+
+
+def meeting_ics(row: CheckIn) -> bytes | None:
+    """A calendar invite for the email (one event; the same UID each time it is sent again)."""
+    if not row.meet_time:
+        return None
+    start = datetime_for(row)
+    end = start + timedelta(minutes=row.minutes or 30)
+
+    def stamp(dt):
+        return dt.astimezone(dt_timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+
+    def clean(text):
+        return (text or '').replace('\\', '\\\\').replace(';', '\\;').replace(',', '\\,').replace('\n', '\\n')
+
+    organizer = row.manager.full_name if row.manager_id else 'Eco-Thrift'
+    lines = [
+        'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Eco-Thrift//Meetings//EN', 'METHOD:PUBLISH', 'BEGIN:VEVENT',
+        f'UID:meeting-{row.pk}@ecothrift.us', f'SEQUENCE:{int(timezone.now().timestamp())}',
+        f'DTSTAMP:{stamp(timezone.now())}', f'DTSTART:{stamp(start)}', f'DTEND:{stamp(end)}',
+        f'SUMMARY:{clean(f"{row.label} with {organizer}")}', f'LOCATION:{clean(row.location or "Eco-Thrift")}',
+        'STATUS:CONFIRMED', 'END:VEVENT', 'END:VCALENDAR',
+    ]
+    return ('\r\n'.join(lines) + '\r\n').encode('utf-8')
+
+
+def send_invite(row: CheckIn, *, by, email: bool = False, text: bool = False) -> dict:
+    """The invite to everyone in it but the sender: a Dash message always (a private thread, the two of them only),
+    an email with the calendar file and a text when asked. Never fails the meeting; says what went where."""
+    from apps.accounts.services import staff_messages
+    from apps.hiring import emails
+    from apps.texting.service import send_staff_text
+
+    if row.status != CheckIn.STATUS_SCHEDULED:
+        raise ValidationError({'detail': 'This meeting is done; there is nothing to send.'})
+    organizer = row.manager.full_name if row.manager_id else (by.full_name or 'your manager')
+    people = [row.user, *row.invitees.all()]
+    if row.manager_id and row.manager_id != by.pk:
+        people.append(row.manager)
+    people = [p for i, p in enumerate(people) if p.pk != by.pk and p.pk not in {q.pk for q in people[:i]}]
+    when = _when_text(row)
+    where = f' · {row.location}' if row.location else ''
+    out = {'alerts': 0, 'emails': 0, 'texts': 0, 'texts_held': 0, 'no_email': [], 'no_phone': []}
+    attachment = meeting_ics(row) if email else None
+    for person in people:
+        about_them = person.pk == row.user_id
+        link = '/check-ins' if about_them else f'/people/checkins?id={row.pk}'
+        lines = [f'{row.label}', f'{when}{where}', f'With {organizer}' + (
+            '' if about_them else f' and {row.user.full_name}'), f'Open it in Dash: {link}']
+        body = '\n'.join(lines)
+        try:
+            staff_messages.start_thread(by, subject=f'Meeting: {when}', body=body, to_user=person, system=True)
+            out['alerts'] += 1
+        except Exception:  # noqa: BLE001 - one person's notice never stops the rest
+            pass
+        if email:
+            if person.email and emails.send(
+                    to=person.email, subject=f'Meeting: {row.label}, {when}',
+                    body=f'Hi {person.first_name or person.full_name},\n\n{body.replace("Open it in Dash: ", "In Dash: https://dash.ecothrift.us")}\n',
+                    attachments=[('meeting.ics', attachment, 'text/calendar')] if attachment else None):
+                out['emails'] += 1
+            elif not person.email:
+                out['no_email'].append(person.full_name)
+        if text:
+            phone = getattr(person, 'phone', '') or ''
+            if not phone:
+                out['no_phone'].append(person.full_name)
+            else:
+                msg = send_staff_text(phone=phone, key='meeting_invite', ref=f'meeting:{row.pk}', by=by,
+                                      body=f'Eco-Thrift: {row.label} with {organizer}, {when}{where}.')
+                if msg.status == 'sent':
+                    out['texts'] += 1
+                else:
+                    out['texts_held'] += 1
+    row.sent_at = timezone.now()
+    row.save(update_fields=['sent_at', 'updated_at'])
+    return out

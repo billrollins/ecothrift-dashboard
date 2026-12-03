@@ -160,7 +160,9 @@ def onboarding_list(request):
     which = request.query_params.get('status') or 'active'
     qs = Onboarding.objects.select_related('user', 'manager').order_by('-start_date', '-id')
     if which != 'all':
-        qs = qs.filter(status=which)
+        from apps.accounts.services.staff_customer import left_q
+
+        qs = qs.filter(status=which).exclude(left_q('user__'))  # someone who left drops off (history stays in All)
     rows = []
     for o in qs[:200]:
         if o.status == Onboarding.STATUS_ACTIVE:
@@ -407,7 +409,7 @@ def my_files(request):
         })
     for row in CheckIn.objects.filter(user=user, status=CheckIn.STATUS_DONE, signed_pdf__isnull=False):
         files.append({
-            'key': f'checkin-{row.pk}', 'kind': 'checkin', 'title': f'{row.day}-day check-in',
+            'key': f'checkin-{row.pk}', 'kind': 'checkin', 'title': row.label,
             'signed_at': row.signed_at, 'pdf': f'/hiring/checkins/{row.pk}/pdf/',
         })
     files.sort(key=lambda f: f['signed_at'] or timezone.now(), reverse=True)
