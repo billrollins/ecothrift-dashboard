@@ -360,3 +360,60 @@ def standard_view(request, order_id: int):
     if not isinstance(cols, dict):
         return _bad('Bad map.')
     return Response(T.standard_manifest(order, {str(k): str(v or '') for k, v in cols.items()}))
+
+
+# -- Final (Dash #247, Bill 2026-12-07): Standard plus every change by a person or the AI, edited in place --------
+
+def _map(request) -> dict[str, str] | Response:
+    import json
+
+    raw = request.query_params.get('map') if request.method == 'GET' else (request.data or {}).get('map')
+    try:
+        cols = json.loads(raw) if isinstance(raw, str) else (raw or {})
+    except ValueError:
+        return _bad('Bad map.')
+    if not isinstance(cols, dict):
+        return _bad('Bad map.')
+    return {str(k): str(v or '') for k, v in cols.items()}
+
+
+@api_view(['GET'])
+@permission_classes(STAFF)
+def final_view(request, order_id: int):
+    order = get_object_or_404(PurchaseOrder, pk=order_id)
+    cols = _map(request)
+    if isinstance(cols, Response):
+        return cols
+    return Response(T.final_manifest(order, cols))
+
+
+@api_view(['POST'])
+@permission_classes(STAFF)
+def final_start_view(request, order_id: int):
+    order = get_object_or_404(PurchaseOrder, pk=order_id)
+    cols = _map(request)
+    if isinstance(cols, Response):
+        return cols
+    try:
+        T.start_final(order, user=request.user, columns=cols)
+    except T.FinalError as exc:
+        return _bad(str(exc), 409)
+    return Response(T.final_manifest(order, cols))
+
+
+@api_view(['POST'])
+@permission_classes(STAFF)
+def final_edit_view(request, order_id: int):
+    order = get_object_or_404(PurchaseOrder, pk=order_id)
+    cols = _map(request)
+    if isinstance(cols, Response):
+        return cols
+    try:
+        row = int(request.data.get('row'))
+    except (TypeError, ValueError):
+        return _bad('Bad row.')
+    try:
+        return Response(T.edit_final(order, row, str(request.data.get('key') or ''), request.data.get('value'),
+                                     user=request.user, columns=cols))
+    except T.FinalError as exc:
+        return _bad(str(exc))

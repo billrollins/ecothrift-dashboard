@@ -62,3 +62,85 @@ class TruckPageTests(TestCase):
         # another mapping: take the title from the brand column
         r = self.c.get(f'/api/prep-steps/orders/{po.pk}/standard/', {'map': '{"title": "Brand"}'}).json()
         self.assertEqual(dict(zip(r['keys'], r['rows'][0]['values']))['title'], 'Wondershop')
+
+
+class FinalTests(TestCase):
+    """The Final tab (Dash #242): start a truck's Preprocessing from its manifest, read it, change cells by hand."""
+
+    def setUp(self):
+        self.vendor = Vendor.objects.create(name='Target', code='TPF1')
+        self.c = APIClient()
+        self.c.force_authenticate(_user('clerk-pf@example.com', 'Employee'))
+        self.po = PurchaseOrder.objects.create(
+            vendor=self.vendor, order_number='PF-1', ordered_date=timezone.localdate(),
+            manifest_headers=['Item #', 'Item Description', 'Qty', 'Unit Retail', 'Brand'])
+        PreprocessingRow.objects.create(purchase_order=self.po, row_number=1, raw_row={
+            'Item #': 'LP1', 'Item Description': 'LEGO Classic Creative Brick Box 790 Pieces', 'Qty': '2',
+            'Unit Retail': '59.99', 'Brand': 'LEGO'})
+        PreprocessingRow.objects.create(purchase_order=self.po, row_number=2, raw_row={
+            'Item #': 'LP2', 'Item Description': 'Threshold Ceramic Table Lamp White', 'Qty': '1',
+            'Unit Retail': '39.99', 'Brand': 'Threshold'})
+        self.base = f'/api/prep-steps/orders/{self.po.pk}/final/'
+
+    def _start(self):
+        r = self.c.post(self.base + 'start/', {}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        return self.c.get(self.base).json()
+
+    def _edit(self, row, key, value):
+        return self.c.post(self.base + 'edit/', {'row': row, 'key': key, 'value': value}, format='json')
+
+    def test_not_started_until_start_then_rows_have_a_price(self):
+        self.assertFalse(self.c.get(self.base).json()['started'])
+        d = self._start()
+        self.assertTrue(d['started'])
+        self.assertEqual(d['headers'][4], 'Price')
+        self.assertEqual([r['row'] for r in d['rows']], [1, 2])
+        self.assertEqual(d['totals']['lines'], 2)
+        self.assertAlmostEqual(d['totals']['retail'], 2 * 59.99 + 39.99, places=2)
+        self.assertEqual(self._edit(9, 'price', '5').status_code, 400)  # no such row
+
+    def test_start_refuses_a_second_time_and_a_truck_in_processing(self):
+        self._start()
+        r = self.c.post(self.base + 'start/', {}, format='json')
+        self.assertEqual(r.status_code, 409)  # Load would wipe the run
+        other = PurchaseOrder.objects.create(vendor=self.vendor, order_number='PF-2', ordered_date=timezone.localdate(),
+                                             finalized_at=timezone.now())
+        PreprocessingRow.objects.create(purchase_order=other, row_number=1, raw_row={'Qty': '1'})
+        with self.assertRaises(T.FinalError):
+            T.start_final(other)
+
+    def test_a_price_set_by_hand_is_marked_person_and_undoable(self):
+        self._start()
+        r = self._edit(1, 'price', '19.50')
+        self.assertEqual(r.status_code, 200, r.content)
+        row = r.json()['row']
+        keys = self.c.get(self.base).json()['keys']
+        self.assertEqual(row['values'][keys.index('price')], '19.50')
+        self.assertEqual(row['marks']['price']['by'], 'person')
+        undo = self.c.post(f"/api/prep-steps/actions/{r.json()['action_id']}/undo/", {}, format='json')
+        self.assertEqual(undo.status_code, 200, undo.content)
+        after = self.c.get(self.base).json()['rows'][0]
+        self.assertNotEqual(after['values'][keys.index('price')], '19.50')
+
+    def test_category_must_be_on_the_list_and_drops_a_subcategory_that_no_longer_fits(self):
+        from apps.prep_steps.services import steps as S
+        cats = {k: v for k, v in S._categories().items() if v}
+        first, second = list(cats)[:2]
+        self._start()
+        self.assertEqual(self._edit(1, 'category', 'Nope').status_code, 400)
+        self.assertEqual(self._edit(1, 'category', first).status_code, 200)
+        self.assertEqual(self._edit(1, 'subcategory', cats[first][0]).status_code, 200)
+        self.assertEqual(self._edit(1, 'subcategory', 'Not a sub').status_code, 400)
+        row = self._edit(1, 'category', second).json()['row']
+        keys = self.c.get(self.base).json()['keys']
+        self.assertEqual((row['values'][keys.index('category')], row['values'][keys.index('subcategory')]), (second, ''))
+        self.assertEqual(self._edit(1, 'ext', '1').status_code, 400)  # not an editable column
+
+    def test_read_only_once_in_processing(self):
+        self._start()
+        PurchaseOrder.objects.filter(pk=self.po.pk).update(finalized_at=timezone.now())
+        from apps.prep_steps.services import send as SD
+        from unittest import mock
+        with mock.patch.object(SD, 'state', return_value={'sent': True, 'sent_at': None}):
+            self.assertEqual(self._edit(1, 'price', '5').status_code, 400)

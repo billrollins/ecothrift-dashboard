@@ -1,13 +1,10 @@
-v2.354.0 — Payroll hours check, Preprocessing name
+v2.355.0 — Preprocessing Final tab
 
-User-facing theme: **Payroll-day hours check (for real), Preprocessing name**
+User-facing theme: **Preprocessing Final tab**
 
-> **For Bill:** The payroll-day hours check listed in the last release was missing; it is in now. Prep Truck is renamed Preprocessing everywhere staff see it.
+> **For Bill:** Preprocessing now has a Final tab: one click turns a truck's manifest into its finished list, and you can fix any cell by double-clicking it, with Undo.
 
-### Changed
-- Preprocessing: new name (Bill): "Prep Truck" is now called Preprocessing (menu, order card button, page header, notes on processing rows). The Raw / Standard page moved to /preprocessing; old /prep/truck links still work. "Truck Prep" now means Processing's truck plan before receiving. Dash Update #247.
-
-### Fixed
-- TimeClock payroll-day hours check (#254) is now really in: the v2.353.0 release notes listed it, but its code was left out of that release. Dash Update #254.
+### Added
+- Preprocessing: Final tab (Bill: "With editing now"): a truck's manifest becomes its finished list in one click (Start Final runs the clean-up, category, pack, retail and price rules). Each row shows Qty, Pack, Retail, Ext. retail and Price; double-click a cell to change it (categories from a list). Cells changed by a person are shaded amber, by the AI blue; Undo steps back through your changes. Read only once the truck is in Processing. Dash Update #247.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

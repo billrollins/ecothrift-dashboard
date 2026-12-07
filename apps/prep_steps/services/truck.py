@@ -209,3 +209,150 @@ def standard_manifest(order, columns: dict[str, str] | None = None) -> dict:
         'rows': rows,
         'has_file': raw['has_file'],
     }
+
+
+# -- Final (Bill 2026-12-07, "With editing now"): Standard plus every change by a person or the AI. -----------------
+# Final reads the truck's Preprocessing run (apps/prep_steps: one line per manifest line, every change recorded and
+# undoable). A truck with no run yet starts one from Standard: the same rules, plus retail and the price rule.
+
+FINAL_COLS = STANDARD_COLS[:4] + (('price', 'Price', ''),) + STANDARD_COLS[4:]
+# What a person may change in Final, and the step each change is recorded under.
+FINAL_EDIT_STEP = {'qty': 'packs', 'retail': 'retail', 'price': 'price', 'title': 'clean', 'brand': 'clean',
+                   'model': 'clean', 'category': 'category', 'subcategory': 'category'}
+START_RULES = ('clean_titles', 'brands', 'category_rule', 'packs_rule', 'retail_manifest', 'price_rule')
+# Where a Final column's value comes from on the line (for who changed it).
+_SOURCE_FIELD = {'pack': 'unit_count', 'ext': 'retail'}
+
+
+class FinalError(ValueError):
+    """The request can't be done; the message is for the person."""
+
+
+def _by(source: str) -> tuple[str, str]:
+    s = str(source or '')
+    if s == 'staff':
+        return 'person', 'Person'
+    if s.startswith('ai'):
+        return 'ai', 'AI'
+    if s.startswith('rule'):
+        return 'rule', 'Rule'
+    return '', ''
+
+
+def _final_row(x, std_row: dict, keys: list[str]) -> dict:
+    """One Final row: the line's values in our columns; a cell that differs from Standard (or a price a person or
+    the AI set) says who set it, why, and what Standard had."""
+    from apps.prep_steps.services import rules as R
+
+    std = dict(zip([k for k, _l, _f in STANDARD_COLS], std_row['values']))
+    pieces = max(1, x.pieces or 1)
+    ext = x.retail * x.qty * pieces if x.retail is not None else None
+    vals = {
+        **std,
+        'qty': str(x.qty), 'pack': R.pack_words(x.unit_count, x.unit_name, x.pack_units),
+        'retail': _money_text(x.retail), 'ext': _money_text(ext), 'price': _money_text(x.price),
+        'title': x.title, 'brand': x.brand, 'model': x.model, 'category': x.category, 'subcategory': x.subcategory,
+    }
+    marks = {}
+    for k in keys:
+        field = _SOURCE_FIELD.get(k, k)
+        by, label = _by((x.sources or {}).get(field))
+        differs = k in std and str(vals[k] or '') != str(std[k] or '')
+        if (differs and by) or (k == 'price' and by in ('person', 'ai')):
+            marks[k] = {'rule': label, 'why': str((x.reasons or {}).get(field) or ''), 'was': str(std.get(k) or ''),
+                        'by': by}
+        elif differs:
+            marks[k] = {'rule': 'Preprocessing', 'why': 'Differs from Standard', 'was': str(std.get(k) or ''), 'by': 'rule'}
+    return {'row': x.row_number, 'line': x.pk, 'values': [vals[k] for k in keys], 'marks': marks}
+
+
+def final_manifest(order, columns: dict[str, str] | None = None) -> dict:
+    from apps.prep_steps.models import PrepRun
+    from apps.prep_steps.services import steps as S
+    from apps.prep_steps.services.send import state as send_state
+
+    keys = [k for k, _l, _f in FINAL_COLS]
+    out = {'order_id': order.pk, 'headers': [label for _k, label, _f in FINAL_COLS], 'keys': keys,
+           'editable': list(FINAL_EDIT_STEP), 'started': False, 'rows': []}
+    run = PrepRun.objects.filter(purchase_order=order).first()
+    if run is None:
+        return out
+    std = standard_manifest(order, columns)
+    std_by_row = {r['row']: r for r in std['rows']}
+    lines = list(run.lines.all().order_by('row_number'))
+    rows = [_final_row(x, std_by_row[x.row_number], keys) for x in lines if x.row_number in std_by_row]
+    sent = send_state(run)
+    retail = sum((x.retail * x.qty * max(1, x.pieces or 1) for x in lines if x.retail is not None), 0)
+    price = sum((x.price * x.qty * max(1, x.pieces or 1) for x in lines if x.price is not None), 0)
+    return {**out, 'started': True, 'run_id': run.pk, 'step': run.step, 'rows': rows,
+            'sent': sent['sent'], 'sent_at': sent['sent_at'], 'categories': S._categories(),
+            'totals': {'retail': float(retail), 'price': float(price),
+                       'priced': sum(1 for x in lines if x.price is not None), 'lines': len(lines)}}
+
+
+def start_final(order, *, user=None, columns: dict[str, str] | None = None):
+    """Make the truck's Preprocessing run from the manifest and run the Standard rules, retail and price on it."""
+    from django.utils import timezone
+
+    from apps.prep_steps.models import PrepRun
+    from apps.prep_steps.services import load as L
+    from apps.prep_steps.services import steps as S
+
+    if PrepRun.objects.filter(purchase_order=order).exists():
+        raise FinalError('Final is already started on this truck.')  # Load would wipe the run: never here
+    if order.finalized_at:
+        raise FinalError('This truck is already in Processing: change it there.')
+    run = L.load(order, user=user, columns=columns)
+    if not run.lines.exists():
+        raise FinalError('No manifest lines to start from.')
+    table = S.rule_table(run)
+    state = dict(run.steps or {})
+    now = timezone.now().isoformat()
+    for name in START_RULES:
+        S.run_rule(run, name, None, user=user)
+        state.setdefault(table[name]['step'], {'state': 'open', 'entered_at': now})
+    run.steps = state
+    run.step = 'clean'
+    run.save(update_fields=['steps', 'step', 'updated_at'])
+    return run
+
+
+def edit_final(order, row: int, key: str, value, *, user=None, columns: dict[str, str] | None = None) -> dict:
+    """A person's change to one Final cell, recorded (and undoable) like any hand edit in Preprocessing.
+    Returns the new row and the edit's action id."""
+    from apps.prep_steps.models import PrepRun
+    from apps.prep_steps.services import changes as ch
+    from apps.prep_steps.services import steps as S
+    from apps.prep_steps.services.send import state as send_state
+
+    run = PrepRun.objects.filter(purchase_order=order).first()
+    if run is None:
+        raise FinalError('Start Final first.')
+    if send_state(run)['sent']:
+        raise FinalError('This truck is already in Processing: change it there.')
+    step = FINAL_EDIT_STEP.get(key)
+    if step is None:
+        raise FinalError('That column cannot be changed here.')
+    x = run.lines.filter(row_number=row).first()
+    if x is None:
+        raise FinalError('No such row.')
+    changes = [{'line': x.pk, 'field': key, 'new': value}]
+    if key in ('category', 'subcategory'):
+        cats = S._categories()
+        if key == 'category':
+            value = str(value or '').strip()
+            if value not in cats:
+                raise FinalError('Pick a category from the list.')
+            if x.subcategory and x.subcategory not in cats[value]:
+                changes.append({'line': x.pk, 'field': 'subcategory', 'new': ''})  # it belonged to the old category
+            changes[0]['new'] = value
+        elif value and value not in cats.get(x.category, []):
+            raise FinalError('Pick a subcategory of this category.')
+    try:
+        action = S.edit(run, step, changes, user=user)
+    except ch.ChangeError as exc:
+        raise FinalError(str(exc)) from None
+    x.refresh_from_db()
+    std = standard_manifest(order, columns)
+    std_row = next(r for r in std['rows'] if r['row'] == row)
+    return {'row': _final_row(x, std_row, [k for k, _l, _f in FINAL_COLS]), 'action_id': action.pk}

@@ -4,10 +4,10 @@
 // read only; the columns can be dragged into another order (kept in this browser, per manifest layout).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Box, ButtonBase, CircularProgress, InputBase, Popover } from '@mui/material';
-import { prepTruckApi, type PrepStatus, type TruckOrder } from '../../api/prepTruck.api';
+import { prepTruckApi, type FinalManifest, type FinalRow, type PrepStatus, type TruckOrder } from '../../api/prepTruck.api';
 import { PageHead } from '../../components/layout/PageHead';
 import { useObjectModal } from '../../components/objects/ObjectModal';
 
@@ -287,7 +287,11 @@ const LAYERS: [Layer, string, string][] = [
   ['final', 'Final', 'Standard plus every change by a person or the AI.'],
 ];
 
-type Mark = { rule: string; why: string; was: string };
+type Mark = { rule: string; why: string; was: string; by?: 'person' | 'ai' | 'rule' | '' };
+// Final's cell editing: the columns a person may change, the category list, and the save (an error message or null).
+type CellEdit = { keys: string[]; categories: Record<string, string[]>; save: (row: number, key: string, value: string) => Promise<string | null> };
+// Shading of a changed cell: a person, the AI, a rule (rules only when asked).
+const MARK_BG: Record<string, string> = { person: 'rgba(237,108,2,.14)', ai: 'rgba(25,118,210,.11)', rule: 'rgba(46,125,50,.08)' };
 type GridRow = { row: number; values: string[]; marks?: Record<string, Mark> };
 type GridData = { headers: string[]; keys?: string[]; sources?: string[]; rows: GridRow[] };
 type SortSpec = { layer: Layer; col: number; dir: 1 | -1 } | null;
@@ -297,10 +301,12 @@ type SortSpec = { layer: Layer; col: number; dir: 1 | -1 } | null;
 // layer it was made in until another sort is picked.
 // `ours` (Standard): our own fixed columns, so a column with nothing in it is left out until a person shows it, and
 // the columns are squeezed to fit the window (the title keeps the most room) instead of scrolling sideways.
-function GridTable({ layer, data, order, sort, onSort, menuExtra, cellMarks, ours, empty }: {
+function GridTable({ layer, data, order, sort, onSort, menuExtra, cellMarks, ours, empty, edit }: {
   layer: Layer; data: GridData; order: number[]; sort: SortSpec; onSort: (s: SortSpec) => void;
-  menuExtra?: (col: number, close: () => void) => React.ReactNode; cellMarks: boolean; ours?: boolean; empty?: boolean[];
+  menuExtra?: (col: number, close: () => void) => React.ReactNode; cellMarks: boolean; ours?: boolean; empty?: boolean[]; edit?: CellEdit;
 }) {
+  // The cell open for a change (Final): double-click opens it; Enter or leaving it saves, Esc puts it back.
+  const [editing, setEditing] = useState<{ row: number; c: number } | null>(null);
   const headers = data.headers;
   const byRow = useMemo(() => new Map(data.rows.map((r) => [r.row, r])), [data]);
   const rows = useMemo(() => order.map((n) => byRow.get(n)).filter(Boolean) as GridRow[], [order, byRow]);
@@ -414,11 +420,22 @@ function GridTable({ layer, data, order, sort, onSort, menuExtra, cellMarks, our
                   <Box sx={{ px: 1, textAlign: 'right', color: T.faint, fontVariantNumeric: 'tabular-nums' }}>{r.row}</Box>
                   {cols.map((c) => {
                     const v = String(r.values[c] ?? '');
-                    const m = data.keys ? r.marks?.[data.keys[c]] : undefined;
-                    const t = m ? `${v}\n— ${m.rule}: ${m.why}${m.was ? `\n— was: ${m.was}` : ''}` : v;
+                    const key = data.keys?.[c] || '';
+                    const m = key ? r.marks?.[key] : undefined;
+                    const canEdit = !!edit && edit.keys.includes(key);
+                    const t = (m ? `${v}\n— ${m.rule}${m.why ? `: ${m.why}` : ''}${m.was ? `\n— Standard: ${m.was}` : ''}` : v) + (canEdit ? '\n(double-click to change)' : '');
+                    const by = m?.by || 'rule';
+                    const shade = m && (by !== 'rule' || cellMarks) ? MARK_BG[by] : undefined;
+                    if (edit && editing && editing.row === r.row && editing.c === c) {
+                      const catAt = data.keys?.indexOf('category') ?? -1;
+                      return (
+                        <CellEditor key={c} field={key} value={v} categories={edit.categories} category={catAt >= 0 ? String(r.values[catAt] ?? '') : ''}
+                          onDone={(next) => { setEditing(null); if (next !== null && next !== v) void edit.save(r.row, key, next); }} />
+                      );
+                    }
                     return (
-                      <Box key={c} title={t} sx={{ px: 1, height: '100%', display: 'flex', alignItems: 'center', minWidth: 0,
-                        bgcolor: m && cellMarks ? 'rgba(46,125,50,.08)' : undefined }}>
+                      <Box key={c} title={t} onDoubleClick={canEdit ? () => setEditing({ row: r.row, c }) : undefined}
+                        sx={{ px: 1, height: '100%', display: 'flex', alignItems: 'center', minWidth: 0, bgcolor: shade, cursor: canEdit ? 'text' : undefined }}>
                         <Box component="span" sx={{ whiteSpace: 'pre', overflow: 'hidden', textOverflow: 'ellipsis' }}>{v}</Box>
                       </Box>
                     );
@@ -479,6 +496,31 @@ function GridTable({ layer, data, order, sort, onSort, menuExtra, cellMarks, our
   );
 }
 
+// One cell open for a change: a box to type in, or the list for Category and Subcategory.
+function CellEditor({ field, value, categories, category, onDone }: {
+  field: string; value: string; categories: Record<string, string[]>; category: string; onDone: (next: string | null) => void;
+}) {
+  const [text, setText] = useState(value);
+  const done = useRef(false);
+  const finish = (next: string | null) => { if (!done.current) { done.current = true; onDone(next); } };
+  const box = { width: '100%', height: '100%', fontSize: '0.72rem', border: `2px solid ${T.brand}`, bgcolor: '#fff', px: 0.75 };
+  if (field === 'category' || field === 'subcategory') {
+    const opts = field === 'category' ? Object.keys(categories) : ['', ...(categories[category] || [])];
+    return (
+      <Box component="select" autoFocus value={value} onChange={(e: React.ChangeEvent<HTMLSelectElement>) => finish(e.target.value)}
+        onBlur={() => finish(null)} onKeyDown={(e: React.KeyboardEvent) => { if (e.key === 'Escape') finish(null); }} sx={box}>
+        {!opts.includes(value) && <option value={value}>{value || '(none)'}</option>}
+        {opts.map((o) => <option key={o || 'none'} value={o}>{o || '(none)'}</option>)}
+      </Box>
+    );
+  }
+  return (
+    <InputBase autoFocus value={text} onChange={(e) => setText(e.target.value)} onFocus={(e) => e.target.select()}
+      onBlur={() => finish(text)} onKeyDown={(e) => { if (e.key === 'Enter') finish(text); if (e.key === 'Escape') finish(null); }}
+      inputProps={{ 'aria-label': `Change ${field}` }} sx={box} />
+  );
+}
+
 // Sorting is only a view: numbers (with $ or commas) sort as numbers, words as words, blanks last.
 function sortRows(rows: GridRow[], col: number, dir: 1 | -1): number[] {
   const num = (v: string) => { const t = v.replace(/[$,\s]/g, ''); return t !== '' && !Number.isNaN(Number(t)) ? Number(t) : null; };
@@ -512,8 +554,44 @@ export default function PrepTruckPage() {
   };
   const rawQ = useQuery({ queryKey: ['prepTruck', 'raw', id], queryFn: () => prepTruckApi.raw(id as number), enabled: !!id, staleTime: 60_000 });
   const stdQ = useQuery({ queryKey: ['prepTruck', 'standard', id, map], queryFn: () => prepTruckApi.standard(id as number, map), enabled: !!id, staleTime: 60_000, placeholderData: (prev) => prev });
+  const finQ = useQuery({ queryKey: ['prepTruck', 'final', id, map], queryFn: () => prepTruckApi.final(id as number, map), enabled: !!id, staleTime: 30_000, placeholderData: (prev) => prev });
   const raw = rawQ.data;
   const std = stdQ.data;
+  const fin = finQ.data;
+  const qc = useQueryClient();
+  const [finMsg, setFinMsg] = useState('');
+  const [undoStack, setUndoStack] = useState<number[]>([]);
+  const [starting, setStarting] = useState(false);
+  useEffect(() => { setFinMsg(''); setUndoStack([]); }, [id]);
+  const errText = (e: unknown) => (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail || 'That did not save.';
+  const startFinal = async () => {
+    if (!id) return;
+    setStarting(true);
+    setFinMsg('');
+    try { qc.setQueryData(['prepTruck', 'final', id, map], await prepTruckApi.startFinal(id, map)); } catch (e) { setFinMsg(errText(e)); }
+    setStarting(false);
+  };
+  const saveCell = async (row: number, key: string, value: string): Promise<string | null> => {
+    if (!id) return null;
+    try {
+      const res = await prepTruckApi.editFinal(id, row, key, value, map);
+      qc.setQueryData<FinalManifest>(['prepTruck', 'final', id, map], (old) => old && { ...old, rows: old.rows.map((r: FinalRow) => (r.row === row ? res.row : r)) });
+      setUndoStack((st) => [...st, res.action_id]);
+      setFinMsg('');
+      return null;
+    } catch (e) { const m = errText(e); setFinMsg(m); return m; }
+  };
+  const undoLast = async () => {
+    const last = undoStack[undoStack.length - 1];
+    if (!last) return;
+    try { await prepTruckApi.undo(last); setUndoStack((st) => st.slice(0, -1)); setFinMsg(''); await finQ.refetch(); } catch (e) { setFinMsg(errText(e)); }
+  };
+  const finEdit: CellEdit | undefined = fin?.started && !fin.sent ? { keys: fin.editable, categories: fin.categories || {}, save: saveCell } : undefined;
+  const finCounts = useMemo(() => {
+    const n = { person: 0, ai: 0 };
+    for (const r of fin?.rows || []) for (const m of Object.values(r.marks || {})) { if (m.by === 'person') n.person += 1; else if (m.by === 'ai') n.ai += 1; }
+    return n;
+  }, [fin]);
   const [layer, setLayer] = useState<Layer>('raw');
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortSpec>(null);
@@ -532,11 +610,13 @@ export default function PrepTruckPage() {
     const found = raw.rows.filter(hit);
     if (!sort) return found.map((r) => r.row);
     const keep = new Set(found.map((r) => r.row));
-    const src = sort.layer === 'standard' && std ? std.rows.filter((r) => keep.has(r.row)) : found;
+    const layerRows = sort.layer === 'standard' ? std?.rows : sort.layer === 'final' ? fin?.rows : undefined;
+    const src = layerRows ? layerRows.filter((r) => keep.has(r.row)) : found;
     return sortRows(src, sort.col, sort.dir);
-  }, [raw, std, query, sort]);
-  const data: GridData | null = layer === 'raw' ? raw || null : layer === 'standard' ? std || null : null;
+  }, [raw, std, fin, query, sort]);
+  const data: GridData | null = layer === 'raw' ? raw || null : layer === 'standard' ? std || null : fin?.started ? fin : null;
   const stdEmpty = useMemo(() => (std ? std.headers.map((_h, c) => std.rows.every((r) => !String(r.values[c] ?? '').trim())) : []), [std]);
+  const finEmpty = useMemo(() => (fin?.started ? fin.headers.map((_h, c) => fin.rows.every((r) => !String(r.values[c] ?? '').trim())) : []), [fin]);
   const emptyNames = std ? std.headers.filter((_h, c) => stdEmpty[c]) : [];
   const changedCells = useMemo(() => (std ? std.rows.reduce((a, r) => a + Object.keys(r.marks || {}).length, 0) : 0), [std]);
   const mapped = Object.keys(map).length;
@@ -575,7 +655,9 @@ export default function PrepTruckPage() {
       </Box>
     );
   };
-  const loading = layer === 'raw' ? rawQ.isLoading : layer === 'standard' ? stdQ.isLoading : false;
+  const loading = layer === 'raw' ? rawQ.isLoading : layer === 'standard' ? stdQ.isLoading : finQ.isLoading;
+  const money = (n: number) => `$${Math.round(n).toLocaleString()}`;
+  const inProcessing = current?.status === 'processing' || current?.status === 'closed';
   return (
     <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', bgcolor: T.page }}>
       <PageHead>
@@ -596,6 +678,15 @@ export default function PrepTruckPage() {
           </Box>
           <InputBase placeholder="Search every column…" value={query} onChange={(e) => setQuery(e.target.value)}
             sx={{ fontSize: 13, px: 1, py: 0.25, border: `1px solid ${T.line}`, borderRadius: 1, width: 300 }} />
+          {layer === 'final' && fin?.started && fin.totals && (
+            <Box sx={{ fontSize: 12, color: T.soft, whiteSpace: 'nowrap', display: 'flex', gap: 1.25, alignItems: 'center' }}>
+              <span><b style={{ color: T.ink, fontSize: 13 }}>{money(fin.totals.price)}</b> Price · {money(fin.totals.retail)} retail · <b style={{ color: T.ink }}>{fin.totals.retail ? Math.round((100 * fin.totals.price) / fin.totals.retail) : 0}%</b></span>
+              <span>· {fin.totals.lines - fin.totals.priced ? `${(fin.totals.lines - fin.totals.priced).toLocaleString()} rows with no Price · ` : ''}<span style={{ background: MARK_BG.person, padding: '0 4px' }}>{finCounts.person.toLocaleString()} by a person</span> <span style={{ background: MARK_BG.ai, padding: '0 4px' }}>{finCounts.ai.toLocaleString()} by the AI</span></span>
+              <span>· {fin.sent ? `in Processing since ${String(fin.sent_at || '').slice(0, 10)}: read only` : 'double-click a cell to change it'}</span>
+              {undoStack.length > 0 && !fin.sent && <ButtonBase onClick={undoLast} sx={{ fontSize: 12, color: T.brand, fontWeight: 600, textDecoration: 'underline' }}>Undo last change{undoStack.length > 1 ? ` (${undoStack.length})` : ''}</ButtonBase>}
+            </Box>
+          )}
+          {layer === 'final' && finMsg && <Box sx={{ fontSize: 12, color: '#b3261e', whiteSpace: 'nowrap' }}>{finMsg}</Box>}
           {raw && layer !== 'final' && (
             <Box sx={{ fontSize: 12, color: T.soft, whiteSpace: 'nowrap' }} title={raw.filename}>
               {query.trim() ? <><b style={{ color: T.ink }}>{order.length.toLocaleString()}</b> of </> : null}{raw.rows.length.toLocaleString()} rows ·{' '}
@@ -606,17 +697,27 @@ export default function PrepTruckPage() {
         </Box>
       )}
       {!id ? <Box sx={{ p: 4, color: T.soft }}>Pick an order to see its manifest.</Box>
-        : layer === 'final' ? (
+        : layer === 'final' && fin && !fin.started ? (
           <Box sx={{ p: 4, color: T.soft, maxWidth: 640, lineHeight: 1.6 }}>
-            <Box sx={{ fontWeight: 700, color: T.ink, mb: 0.5 }}>Final: next to build</Box>
-            {LAYERS[2][2]}
+            <Box sx={{ fontWeight: 700, color: T.ink, mb: 0.5 }}>Final is not started on this truck</Box>
+            {inProcessing ? 'This truck is already in Processing: its prices are changed there.' : (
+              <>
+                <Box sx={{ mb: 1.5 }}>Start makes Final from Standard, with retail and Price by the truck rule. Then change any cell.</Box>
+                <ButtonBase onClick={startFinal} disabled={starting || !raw?.rows.length}
+                  sx={{ px: 2, py: 0.75, borderRadius: 1.5, bgcolor: T.brand, color: '#fff', fontWeight: 700, fontSize: 13, opacity: starting ? 0.6 : 1 }}>
+                  {starting ? 'Starting…' : 'Start Final'}
+                </ButtonBase>
+                {finMsg && <Box sx={{ mt: 1, color: '#b3261e' }}>{finMsg}</Box>}
+              </>
+            )}
           </Box>
         ) : loading ? <Box sx={{ p: 4 }}><CircularProgress size={22} /></Box>
-          : (layer === 'raw' ? rawQ.isError : stdQ.isError) ? <Box sx={{ p: 4, color: '#b3261e' }}>The manifest could not load.</Box>
+          : (layer === 'raw' ? rawQ.isError : layer === 'standard' ? stdQ.isError : finQ.isError) ? <Box sx={{ p: 4, color: '#b3261e' }}>The manifest could not load.</Box>
             : !raw?.rows.length ? <Box sx={{ p: 4, color: T.soft }}>{raw?.has_file ? 'The manifest file is uploaded but its lines have not been read yet.' : 'No manifest uploaded on this order.'}</Box>
               : !order.length ? <Box sx={{ p: 4, color: T.soft }}>No rows match the search.</Box>
                 : data && <GridTable layer={layer} data={data} order={order} sort={sort} onSort={setSort} cellMarks={cellMarks}
-                  menuExtra={layer === 'standard' ? stdMenu : undefined} ours={layer === 'standard'} empty={layer === 'standard' ? stdEmpty : undefined} />}
+                  menuExtra={layer === 'standard' ? stdMenu : undefined} ours={layer !== 'raw'} empty={layer === 'standard' ? stdEmpty : layer === 'final' ? finEmpty : undefined}
+                  edit={layer === 'final' ? finEdit : undefined} />}
     </Box>
   );
 }

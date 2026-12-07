@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.354.0] -->
-<!-- Last reviewed: 2026-12-07 (2.354.0) -->
+<!-- Line 1 release: ## [2.355.0] -->
+<!-- Last reviewed: 2026-12-07 (2.355.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,15 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.355.0] - 2026-12-07
+
+User-facing theme: **Preprocessing Final tab**
+
+> **For Bill:** Preprocessing now has a Final tab: one click turns a truck's manifest into its finished list, and you can fix any cell by double-clicking it, with Undo.
+
+### Added
+- Preprocessing: Final tab (Bill: "With editing now"): a truck's manifest becomes its finished list in one click (Start Final runs the clean-up, category, pack, retail and price rules). Each row shows Qty, Pack, Retail, Ext. retail and Price; double-click a cell to change it (categories from a list). Cells changed by a person are shaded amber, by the AI blue; Undo steps back through your changes. Read only once the truck is in Processing. Dash Update #247.
 
 ## [2.354.0] - 2026-12-07
 
