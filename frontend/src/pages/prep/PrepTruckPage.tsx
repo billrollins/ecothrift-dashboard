@@ -1,4 +1,5 @@
-// Prep page (Dash #242/#247, Bill 2026-12-02). /prep/truck and /prep/truck/:orderId.
+// Preprocessing page (Dash #242/#247, Bill 2026-12-02). /preprocessing and /preprocessing/:orderId.
+// Bill 2026-12-07: the manifest work is called Preprocessing (Truck Prep is processing's truck plan).
 // Top: the order picker (newest first, a status badge on each). Body: Raw = the manifest exactly as uploaded,
 // read only; the columns can be dragged into another order (kept in this browser, per manifest layout).
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -578,7 +579,7 @@ export default function PrepTruckPage() {
   return (
     <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', bgcolor: T.page }}>
       <PageHead>
-        <OrderPicker orders={orders} recent={ordersQ.data?.recent || 50} current={current} onPick={(n) => navigate(`/prep/truck/${n}`)} />
+        <OrderPicker orders={orders} recent={ordersQ.data?.recent || 50} current={current} onPick={(n) => navigate(`/preprocessing/${n}`)} />
         {ordersQ.isLoading && <CircularProgress size={16} />}
         {current && <OrderDetails order={current} />}
       </PageHead>

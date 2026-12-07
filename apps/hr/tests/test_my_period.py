@@ -132,3 +132,42 @@ class MyPeriodApiTests(APITestCase):
         self.assertFalse(current['on_payroll'])
         self.assertEqual(current['total_hours'], '8.00')
         self.assertEqual(current['total_pay'], '0.00')
+
+
+class PayrollPeriodTests(APITestCase):
+    """#254 (Bill 2026-12-07): on payroll day staff check the period being paid, day by day."""
+
+    def setUp(self):
+        self.ashley = _person('Ashley')
+        _worked(self.ashley, PERIOD + timedelta(days=13))  # Sun Oct 11, the period's last day
+
+    def test_payroll_days_are_the_monday_and_tuesday_that_open_a_period(self):
+        paid = {'date_from': '2026-09-28', 'date_to': '2026-10-11', 'label': 'Sep 28 - Oct 11, 2026'}
+        monday = datetime(2026, 10, 12, 9, 0, tzinfo=TZ)
+        self.assertEqual(my_period(self.ashley, now=monday)['payroll'], paid)
+        self.assertEqual(my_period(self.ashley, now=monday + timedelta(days=1))['payroll'], paid)
+        self.assertIsNone(my_period(self.ashley, now=monday + timedelta(days=2))['payroll'])
+        self.assertIsNone(my_period(self.ashley, now=NOW)['payroll'])
+
+    def test_an_earlier_period_shows_its_days_and_nothing_ahead(self):
+        monday = datetime(2026, 10, 12, 9, 0, tzinfo=TZ)
+        data = my_period(self.ashley, now=monday, period_day=PERIOD)
+        self.assertEqual((data['date_from'], data['is_current']), ('2026-09-28', False))
+        self.assertEqual(data['so_far']['hours'], '8.00')
+        self.assertEqual(data['ahead']['hours'], '0.00')
+        self.assertEqual([d['date'] for d in data['days']], ['2026-10-11'])
+        # A later period than today's is never shown: it falls back to today's.
+        later = my_period(self.ashley, now=monday, period_day=date(2027, 1, 4))
+        self.assertTrue(later['is_current'])
+
+    def test_api_takes_a_date_and_shows_only_your_own_time(self):
+        other = _person('Bea')
+        start, _end = payroll_period_bounds()
+        earlier = start - timedelta(days=3)
+        _worked(other, earlier)
+        _worked(self.ashley, earlier)
+        self.client.force_authenticate(self.ashley)
+        body = self.client.get('/api/hr/time-entries/my_period/', {'date': earlier.isoformat(), 'employee': other.pk}).json()
+        self.assertFalse(body['is_current'])
+        self.assertEqual(body['so_far']['shift_count'], 1)
+        self.assertEqual(self.client.get('/api/hr/time-entries/my_period/', {'date': 'nope'}).status_code, 400)

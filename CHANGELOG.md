@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.353.0] -->
-<!-- Last reviewed: 2026-12-07 (2.353.0) -->
+<!-- Line 1 release: ## [2.354.0] -->
+<!-- Last reviewed: 2026-12-07 (2.354.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,18 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.354.0] - 2026-12-07
+
+User-facing theme: **Payroll-day hours check (for real), Preprocessing name**
+
+> **For Bill:** The payroll-day hours check listed in the last release was missing; it is in now. Prep Truck is renamed Preprocessing everywhere staff see it.
+
+### Changed
+- Preprocessing: new name (Bill): "Prep Truck" is now called Preprocessing (menu, order card button, page header, notes on processing rows). The Raw / Standard page moved to /preprocessing; old /prep/truck links still work. "Truck Prep" now means Processing's truck plan before receiving. Dash Update #247.
+
+### Fixed
+- TimeClock payroll-day hours check (#254) is now really in: the v2.353.0 release notes listed it, but its code was left out of that release. Dash Update #254.
 
 ## [2.353.0] - 2026-12-07
 

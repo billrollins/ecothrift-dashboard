@@ -6,7 +6,8 @@
  *   My schedule  my shifts from today on; Store schedule opens the Schedule page (/people/schedule)
  *   Pay          so far and expected this pay period (hidden until the eye; off payroll sees hours)
  *   Time off     ask, see the answer, withdraw
- *   Past shifts  this pay period, newest first, each with Fix (a time change request)
+ *   Past shifts  this pay period, newest first, each with Fix (a time change request); ‹ › step to earlier periods,
+ *                and on payroll day (Mon-Tue of a new period, #254) it opens on the period being paid
  *
  * On a desk: Now | My schedule | Pay over Time off, then Past shifts across. On a phone: one column in that order.
  * The store's week is not drawn in here (#239): an old `?view=everyone` link goes to the Schedule page. The band
@@ -15,12 +16,14 @@
 import { Alert, Box, useMediaQuery, useTheme } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSnackbar } from 'notistack';
-import { useState } from 'react';
+import { addDays, format, parseISO } from 'date-fns';
+import { useEffect, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { withdrawScheduleRequest } from '../../../api/schedule.api';
 import { TimeChangeDialog } from '../../../components/hr/TimeChangeDialog';
 import { FloorPage } from '../../../components/layout/FloorPage';
 import { useHoursNag } from '../../../hooks/useHoursNag';
+import { usePayrollCheck } from '../../../hooks/usePayrollCheck';
 import { useMyPeriod, useWeeklyHoursStatus } from '../../../hooks/useTimeClock';
 import { t } from '../../../i18n/routines';
 import type { MyPeriodWorked } from '../../../types/hr.types';
@@ -50,6 +53,7 @@ export default function TimeClockTab() {
 }
 
 function TimeClockCards() {
+  const [params] = useSearchParams();
   const theme = useTheme();
   const isDesk = useMediaQuery(theme.breakpoints.up('md'));
   const { tc, lang } = useTimeClockCopy();
@@ -64,6 +68,23 @@ function TimeClockCards() {
   const [asking, setAsking] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
   const data = period.data;
+  // Past shifts can show an earlier period (#254): `?period=` a day in it, a step with ‹ ›, or on payroll day the
+  // period being paid. Today's period comes from the query above.
+  const [picked, setPicked] = useState<string | null>(() => params.get('period'));
+  const pastFrom = picked ?? data?.payroll?.date_from ?? null;
+  const earlier = Boolean(pastFrom && data && pastFrom < data.date_from);
+  const earlierPeriod = useMyPeriod(earlier ? pastFrom : null, earlier);
+  const shown = earlier ? earlierPeriod.data : data;
+  const { markChecked } = usePayrollCheck();
+  const payrollFrom = data?.payroll?.date_from;
+  useEffect(() => {
+    if (shown && payrollFrom && shown.date_from === payrollFrom) markChecked(payrollFrom);
+  }, [shown, payrollFrom, markChecked]);
+  const step = (days: number) => {
+    if (!shown) return;
+    const next = format(addDays(parseISO(shown.date_from), days), 'yyyy-MM-dd');
+    setPicked(data && next >= data.date_from ? data.date_from : next);
+  };
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['timeClock', 'myPeriod'] });
@@ -102,7 +123,7 @@ function TimeClockCards() {
         </Box>
       </Box>
       <Box sx={{ gridArea: 'past', minWidth: 0 }}>
-        <PastShifts period={data} onFix={setFixing} />
+        <PastShifts period={shown} payrollFrom={payrollFrom ?? null} onStep={step} onFix={setFixing} />
       </Box>
       <TimeChangeDialog entry={fixing} onClose={() => { setFixing(null); refresh(); }} />
       {asking && data ? (

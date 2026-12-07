@@ -255,6 +255,12 @@ function KeepSearchRedirect({ to }: { to: string }) {
   return <Navigate to={`${to}${search}`} replace />;
 }
 
+// Old address of the Preprocessing page (#247, before 12-07).
+function PrepTruckRedirect() {
+  const { orderId } = useParams();
+  return <Navigate to={`/preprocessing/${orderId ?? ''}`} replace />;
+}
+
 function AppRoutes() {
   return (
     <Routes>
@@ -386,8 +392,11 @@ function AppRoutes() {
         <Route path="/inventory/preprocessing/:id" element={<PreprocessingPage />} />
         <Route path="/prep/steps" element={<PrepStepsPage />} />
         <Route path="/prep/steps/:orderId" element={<PrepStepsPage />} />
-        <Route path="/prep/truck" element={<PrepTruckPage />} />
-        <Route path="/prep/truck/:orderId" element={<PrepTruckPage />} />
+        {/* The Preprocessing page (#247); it lived at /prep/truck until 12-07 and old links still land here. */}
+        <Route path="/preprocessing" element={<PrepTruckPage />} />
+        <Route path="/preprocessing/:orderId" element={<PrepTruckPage />} />
+        <Route path="/prep/truck" element={<Navigate to="/preprocessing" replace />} />
+        <Route path="/prep/truck/:orderId" element={<PrepTruckRedirect />} />
         <Route path="/inventory/processing" element={<ProcessingEntryRedirect />} />
         <Route path="/inventory/processing/:id" element={<ProcessingWorkspacePage />} />
         <Route

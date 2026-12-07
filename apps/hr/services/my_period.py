@@ -14,6 +14,10 @@ worked, the hours and pay so far, and what the scheduled shifts still ahead add 
 - **Off payroll** (family, #121): the hours are the same; every pay figure is None, so the page shows no dollars.
 - **Requests:** each worked shift carries its latest "fix this shift" request (``TimeEntryModificationRequest``), and
   ``requests`` lists the person's own schedule requests (unpaid days off, new times) from the period start on.
+- **An earlier period** (#254, Bill 2026-12-07): ``period_day`` picks the period holding that day (never a later one
+  than today's), so staff can check the hours payroll is about to pay. Nothing is ahead in a finished period.
+- **Payroll days** are the Monday and Tuesday that open a new period (payroll goes in that Monday): ``payroll``
+  names the period being paid, and TimeClock opens on it.
 """
 from __future__ import annotations
 
@@ -24,6 +28,7 @@ from decimal import Decimal
 from django.utils import timezone
 
 CENT = Decimal('0.01')
+PAYROLL_DAYS = 2  # Monday and Tuesday of a new period (Bill 2026-12-07)
 
 
 def _money(value: Decimal | None) -> str | None:
@@ -52,7 +57,19 @@ def scheduled_left(row, now: datetime, clocked_out_today: bool) -> Decimal:
     return (Decimal(max(seconds, 0)) / Decimal(3600)).quantize(CENT)
 
 
-def my_period(user, now: datetime | None = None, request=None) -> dict:
+def payroll_due(today: date) -> dict | None:
+    """On the first two days of a period, the period payroll is paying: {date_from, date_to, label}; else None."""
+    from apps.hr.services.payroll_periods import payroll_period_bounds, payroll_period_label
+
+    start, _end = payroll_period_bounds(today)
+    if (today - start).days >= PAYROLL_DAYS:
+        return None
+    paid_from, paid_to = payroll_period_bounds(start - timedelta(days=1))
+    return {'date_from': paid_from.isoformat(), 'date_to': paid_to.isoformat(),
+            'label': payroll_period_label(paid_from, paid_to)}
+
+
+def my_period(user, now: datetime | None = None, request=None, period_day: date | None = None) -> dict:
     from apps.hr.models import ScheduledShift, ScheduleRequest, TimeEntry, TimeEntryModificationRequest
     from apps.hr.serializers import TimeEntrySerializer
     from apps.hr.services import pay_periods
@@ -64,7 +81,7 @@ def my_period(user, now: datetime | None = None, request=None) -> dict:
 
     now = now or timezone.now()
     today = timezone.localdate(now)
-    start, end = payroll_period_bounds(today)
+    start, end = payroll_period_bounds(min(period_day or today, today))
     on_payroll = is_on_payroll(user)
     profile = getattr(user, 'employee', None) if hasattr(user, 'employee') else None
     rate = Decimal(getattr(profile, 'pay_rate', 0) or 0)
@@ -153,6 +170,8 @@ def my_period(user, now: datetime | None = None, request=None) -> dict:
         'date_to': end.isoformat(),
         'label': payroll_period_label(start, end),
         'today': today.isoformat(),
+        'is_current': start <= today <= end,
+        'payroll': payroll_due(today),
         'days_left': max((end - today).days, 0),
         'on_payroll': on_payroll,
         'so_far': {

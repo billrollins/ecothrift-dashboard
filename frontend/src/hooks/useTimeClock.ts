@@ -45,15 +45,17 @@ export function useMyPay(count = 6) {
   });
 }
 
-/** This pay period for the TimeClock tab (#137); every punch refreshes it (its key is under `timeClock`). */
-export function useMyPeriod() {
+/** This pay period for the TimeClock tab (#137), or the one holding `date` (#254); every punch refreshes it (its
+ * key is under `timeClock`). */
+export function useMyPeriod(date?: string | null, enabled = true) {
   return useQuery({
-    queryKey: ['timeClock', 'myPeriod'],
+    queryKey: ['timeClock', 'myPeriod', date ?? 'now'],
     queryFn: async () => {
-      const { data } = await getMyPeriod();
+      const { data } = await getMyPeriod(date ?? undefined);
       return data;
     },
-    refetchInterval: 60_000,
+    enabled,
+    refetchInterval: date ? false : 60_000,
   });
 }
 

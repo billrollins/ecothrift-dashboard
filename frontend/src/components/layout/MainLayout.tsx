@@ -82,8 +82,8 @@ export default function MainLayout() {
   const isStaffRoutines = location.pathname.startsWith('/routines');
   const isFloorDesk = !isMobile && (isDashboard || isToday || isStaffRoutines || isHomeTab);
   const isPhoneShell = isMobile && showsPhoneTabBar(location.pathname, location.search);
-  // The new Prep page (#247, Bill 12-02): the whole window for the manifest; the menu pops out from the top bar.
-  const isFocusPage = !isMobile && location.pathname.startsWith('/prep/truck');
+  // The Preprocessing page (#247, Bill 12-02): the whole window for the manifest; the menu pops out from the top bar.
+  const isFocusPage = !isMobile && location.pathname.startsWith('/preprocessing');
   const drawerTemporary = isMobile || isFocusPage;
 
   const handleDrawerToggle = () => setMobileOpen(!mobileOpen);

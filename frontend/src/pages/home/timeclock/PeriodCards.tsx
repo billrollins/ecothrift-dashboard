@@ -3,6 +3,8 @@
  * Time off (ask, see the answer, withdraw) and Past shifts (each with Fix: a time change request to a manager).
  * Off payroll (family, #121) sees hours, never dollars. Pay starts hidden behind the eye, for a screen others see.
  */
+import ChevronLeftRounded from '@mui/icons-material/ChevronLeftRounded';
+import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import Visibility from '@mui/icons-material/Visibility';
 import VisibilityOff from '@mui/icons-material/VisibilityOff';
 import { Box, Button, IconButton, Skeleton, Typography } from '@mui/material';
@@ -140,14 +142,44 @@ const PAST_COLUMNS = {
   md: '116px minmax(0, 1.3fr) minmax(0, 1fr) 72px 132px 52px',
 } as const;
 
-export function PastShifts({ period, onFix }: { period: MyPeriod | undefined; onFix: (entry: MyPeriodWorked) => void }) {
+/**
+ * The period's days worked, newest first. ‹ › step to earlier periods (#254: staff check what payroll pays); the title
+ * names the period and its total hours, "Payroll" in front on payroll day. The arrows keep their places whatever shows.
+ */
+export function PastShifts({ period, payrollFrom = null, onStep, onFix }: {
+  period: MyPeriod | undefined;
+  /** On payroll day (Mon-Tue of a new period), the first day of the period being paid. */
+  payrollFrom?: string | null;
+  onStep?: (days: number) => void;
+  onFix: (entry: MyPeriodWorked) => void;
+}) {
   const { tc, lang } = useTimeClockCopy();
   const rows = period ? pastRows(period, tc, lang) : null;
   const quiet = { fontSize: '0.8125rem', color: 'text.secondary' } as const;
+  const isPayroll = Boolean(period && payrollFrom && period.date_from === payrollFrom);
+  const meta = period ? (
+    <>
+      {isPayroll ? <Box component="span" data-testid="payroll-period" sx={{ color: 'primary.dark', fontWeight: 900, mr: 0.75 }}>{tc('payrollWord')}</Box> : null}
+      {period.label.replace(/, \d{4}$/, '')}
+      <Box component="span" data-testid="period-total" sx={{ ml: 0.75, color: 'text.primary', fontWeight: 900, fontVariantNumeric: 'tabular-nums' }}>
+        · {hrs(period.so_far.hours)} h
+      </Box>
+    </>
+  ) : '';
+  const arrows = onStep ? (
+    <>
+      <IconButton size="small" onClick={() => onStep(-14)} disabled={!period} aria-label={tc('earlierPeriod')} data-testid="period-earlier">
+        <ChevronLeftRounded fontSize="small" />
+      </IconButton>
+      <IconButton size="small" onClick={() => onStep(14)} disabled={!period || period.is_current} aria-label={tc('laterPeriod')} data-testid="period-later">
+        <ChevronRightRounded fontSize="small" />
+      </IconButton>
+    </>
+  ) : null;
   return (
-    <Panel testId="past-shifts" title={tc('pastShifts')} meta={period ? period.label.replace(/, \d{4}$/, '') : ''}>
+    <Panel testId="past-shifts" title={tc('pastShifts')} meta={meta} action={arrows}>
       {!rows ? [0, 1, 2].map((n) => <Box key={n} sx={rowSx}><Skeleton variant="text" width="70%" /></Box>) : rows.length === 0 ? (
-        <EmptyRow>{tc('noPast')}</EmptyRow>
+        <EmptyRow>{tc(period?.is_current === false ? 'noShiftsPeriod' : 'noPast')}</EmptyRow>
       ) : rows.map((row) => (
         <Box
           key={row.key}

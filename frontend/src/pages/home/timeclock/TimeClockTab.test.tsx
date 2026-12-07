@@ -15,10 +15,13 @@ import { upcomingShifts } from './MySchedule';
 import { clockInChoices } from './NowCard';
 import { pastRows, shiftRows } from './shifts';
 import { weekWarning } from './weekHours';
+import { payrollDue } from '../../../hooks/usePayrollCheck';
 
 const state = vi.hoisted(() => ({
   entry: null as TimeEntry | null,
   period: null as MyPeriod | null,
+  earlier: null as MyPeriod | null,
+  asked: [] as Array<string | null | undefined>,
   weekly: null as WeeklyHoursStatus | null,
   myWeek: { start: '2026-11-09', end: '2026-11-22', shifts: [] as ScheduledShift[] },
   manager: false,
@@ -50,7 +53,10 @@ vi.mock('../../../api/hr.api', async (orig) => ({
 
 vi.mock('../../../hooks/useTimeClock', () => ({
   useWeeklyHoursStatus: () => ({ data: state.weekly, isLoading: false, dataUpdatedAt: Date.now() }),
-  useMyPeriod: () => ({ data: state.period, isLoading: false, isError: false }),
+  useMyPeriod: (date?: string | null) => {
+    state.asked.push(date);
+    return { data: date ? state.earlier : state.period, isLoading: false, isError: false };
+  },
   useMyPay: () => ({ isLoading: false, data: [] }),
   useCurrentEntry: () => ({ data: state.entry, isLoading: false }),
   useClockIn: () => ({ mutateAsync: vi.fn(), isPending: false }),
@@ -101,7 +107,7 @@ const worked = (over: Partial<MyPeriodWorked> = {}): MyPeriodWorked => ({ ...ent
 
 function period(over: Partial<MyPeriod> = {}): MyPeriod {
   return {
-    date_from: '2026-11-09', date_to: '2026-11-22', label: 'Nov 09 - 22, 2026', today: '2026-11-13', days_left: 9,
+    date_from: '2026-11-09', date_to: '2026-11-22', label: 'Nov 09 - 22, 2026', today: '2026-11-13', is_current: true, payroll: null, days_left: 9,
     on_payroll: true,
     so_far: { hours: '15.50', overtime_hours: '0.00', pending_hours: '15.50', shift_count: 2, pay: '232.50' },
     ahead: { hours: '16.00', shift_count: 2, pay: '240.00' },
@@ -191,6 +197,38 @@ describe('weekWarning (the overtime warning)', () => {
 
   it('counts the overtime allowance in the limit', () => {
     expect(weekWarning(week('42.00', '45.00'), NONE, null, undefined, tc, 'en')).toMatchObject({ tone: 'quiet', limit: 45 });
+  });
+});
+
+describe('payroll day (#254)', () => {
+  beforeEach(() => {
+    setDesk(true);
+    state.entry = null;
+    state.weekly = week('0.00');
+    state.asked = [];
+  });
+
+  it('payrollDue is the Monday and Tuesday that open a period, naming the period being paid', () => {
+    expect(payrollDue('2026-12-07')).toEqual({ date_from: '2026-11-23', date_to: '2026-12-06' });
+    expect(payrollDue('2026-12-08')).toEqual({ date_from: '2026-11-23', date_to: '2026-12-06' });
+    expect(payrollDue('2026-12-09')).toBeNull();
+    expect(payrollDue('2026-12-06')).toBeNull();
+  });
+
+  it('Past shifts opens on the period being paid, with Payroll and its total; › goes back to today\'s', async () => {
+    state.period = period({ date_from: '2026-12-07', date_to: '2026-12-20', label: 'Dec 07 - 20, 2026', today: '2026-12-07', days: [],
+      payroll: { date_from: '2026-11-23', date_to: '2026-12-06', label: 'Nov 23 - Dec 06, 2026' } });
+    state.earlier = period({ date_from: '2026-11-23', date_to: '2026-12-06', label: 'Nov 23 - Dec 06, 2026', is_current: false,
+      so_far: { hours: '61.25', overtime_hours: '0.00', pending_hours: '61.25', shift_count: 8, pay: null } });
+    renderTab();
+    const card = await screen.findByTestId('past-shifts');
+    expect(within(card).getByTestId('payroll-period')).toHaveTextContent('Payroll');
+    expect(within(card).getByTestId('period-total')).toHaveTextContent('61.25 h');
+    expect(state.asked).toContain('2026-11-23');
+    expect(within(card).getAllByTestId(/^shift-row-/).length).toBeGreaterThan(0);
+    await userEvent.click(within(card).getByTestId('period-later'));
+    await waitFor(() => expect(within(screen.getByTestId('past-shifts')).queryByTestId('payroll-period')).toBeNull());
+    expect(within(screen.getByTestId('past-shifts')).getByTestId('period-later')).toBeDisabled();
   });
 });
 

@@ -43,7 +43,7 @@ logger = logging.getLogger(__name__)
 
 ZERO = Decimal('0.00')
 CENT = Decimal('0.01')
-NO_PRICE_NOTE = 'No price from Prep Truck: price it at check-in'
+NO_PRICE_NOTE = 'No price from Preprocessing: price it at check-in'
 NO_TITLE = 'Review raw manifest row {n}'
 MAX_CANDIDATES = 5
 ACTION_NAME = 'send'
@@ -252,7 +252,7 @@ def _why(x: PrepLine, pack: str) -> str:
              (('Title', 'title'), ('Category', 'category'), ('Retail', 'retail'), ('Product', 'match_kind')) if r.get(key)]
     if pack:
         parts.append(f'Pack: {pack}' + (f' ({_pieces(x)} tags a manifest unit)' if _pieces(x) > 1 else ''))
-    return ('Prep Truck. ' + '. '.join(parts))[:1000] if parts else ''
+    return ('Preprocessing. ' + '. '.join(parts))[:1000] if parts else ''
 
 
 def _candidates(x: PrepLine) -> list[dict]:

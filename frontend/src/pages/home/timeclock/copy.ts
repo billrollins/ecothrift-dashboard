@@ -42,6 +42,10 @@ const COPY = {
   // Past shifts
   pastShifts: { en: 'Past shifts', es: 'Turnos pasados' },
   noPast: { en: 'No shifts yet this pay period', es: 'Aún no hay turnos en este periodo' },
+  noShiftsPeriod: { en: 'No shifts this pay period', es: 'No hay turnos en este periodo' },
+  payrollWord: { en: 'Payroll', es: 'Nómina' },
+  earlierPeriod: { en: 'Earlier pay period', es: 'Periodo anterior' },
+  laterPeriod: { en: 'Later pay period', es: 'Periodo siguiente' },
   fix: { en: 'Fix', es: 'Corregir' },
   fixShift: { en: 'Fix this shift', es: 'Corregir este turno' },
   onClock: { en: 'On the clock', es: 'En turno' },

@@ -1,12 +1,13 @@
-v2.353.0 — Payroll hours check, Home calendar, Prep page
+v2.354.0 — Payroll hours check, Preprocessing name
 
-User-facing theme: **Payroll-day hours check, Home calendar, new Prep page**
+User-facing theme: **Payroll-day hours check (for real), Preprocessing name**
 
-> **For Bill:** On payroll day TimeClock opens on the period being paid so everyone can check their hours, and the bell reminds them. Home > Calendar shows your shifts, store events and your meetings. The new Prep page shows a truck's manifest as uploaded and in our columns, with better category, brand and title rules.
+> **For Bill:** The payroll-day hours check listed in the last release was missing; it is in now. Prep Truck is renamed Preprocessing everywhere staff see it.
 
 ### Changed
-- TimeClock: Past shifts steps back through pay periods (‹ ›) with the period total; on payroll day (Mon–Tue of a new period) it opens on the period being paid, marked Payroll, and the bell says "Payroll: check your hours" until you look. Dash Update #254.
-- Home > Calendar: two weeks of your shifts, store events (closed days, holiday hours, sales) and the meetings you're in; Store schedule is a plain link. Dash Update #253.
-- Prep Truck: new Prep page (Raw and Standard) at /prep/truck: pick an order and see its manifest exactly as uploaded (Raw) or in our columns with our rules (Standard); a cell a rule changed says why. Read only, nothing saved. Standard rules tuned on the Walmart truck: category right on 87% of lines (was 73%), brand 90% (was 61%), titles 60 characters at most, Target display codes removed. The same rules feed Prep Truck steps. Dash Update #247.
+- Preprocessing: new name (Bill): "Prep Truck" is now called Preprocessing (menu, order card button, page header, notes on processing rows). The Raw / Standard page moved to /preprocessing; old /prep/truck links still work. "Truck Prep" now means Processing's truck plan before receiving. Dash Update #247.
+
+### Fixed
+- TimeClock payroll-day hours check (#254) is now really in: the v2.353.0 release notes listed it, but its code was left out of that release. Dash Update #254.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

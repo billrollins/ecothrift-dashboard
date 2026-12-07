@@ -16,6 +16,9 @@ import { useUnreadTexts } from '../../api/texting.api';
 import SmsOutlined from '@mui/icons-material/SmsOutlined';
 import { useSafe } from '../../hooks/useSafe';
 import AccountBalanceOutlined from '@mui/icons-material/AccountBalanceOutlined';
+import PaymentsOutlined from '@mui/icons-material/PaymentsOutlined';
+import { format, parseISO } from 'date-fns';
+import { usePayrollCheck } from '../../hooks/usePayrollCheck';
 import { useMyWork } from '../../hooks/useMyWork';
 import { t } from '../../i18n/routines';
 import { dashboardTabHref, saveDashboardTab } from '../../navigation/dashboardTabs';
@@ -46,6 +49,7 @@ export function useWaitingApprovals(enabled: boolean): number {
  *   Messages          unread staff messages          -> Messages
  *   Routines due      what the old "!" counted       -> Dashboard, My day tab
  *   Approvals waiting superusers only                -> Requests
+ *   Payroll           Mon-Tue of a new period, until checked (#254) -> TimeClock
  * Polling is whatever those three already did. Manager nudges, the buyer's bid-now cards and the
  * hours nag keep their cards at the top of the panel, and a new nudge opens the panel by itself.
  */
@@ -70,6 +74,9 @@ export function NotificationBell() {
   // Texts to our toll-free number not read yet (#132): owner and managers.
   const textsAllowed = Boolean(user?.is_superuser) || hasRole('Manager');
   const texts = useUnreadTexts(textsAllowed);
+  // Payroll day (#254): Monday and Tuesday of a new period, until they have looked at the period being paid.
+  const payroll = usePayrollCheck();
+  const payrollCount = payroll.due && !payroll.checked ? 1 : 0;
 
   const messages = inbox.messages;
   const messageKey = messages.map((row) => row.id).join(',');
@@ -83,7 +90,7 @@ export function NotificationBell() {
 
   const nag = nagSummary(work, messages.map((row) => row.run_id), hours.level, buying);
   const routines = nag.tone === 'none' ? 0 : nag.count;
-  const total = unread + routines + approvals + dashFixes + safeAlert + texts;
+  const total = unread + routines + approvals + dashFixes + safeAlert + texts + payrollCount;
   const hot = unread > 0 || texts > 0 || approvals > 0 || dashFixes > 0 || safeAlert > 0 || nag.tone === 'red';
   const badgeColor = hot ? RED : AMBER;
   const close = () => setAnchor(null);
@@ -197,6 +204,17 @@ export function NotificationBell() {
               color={RED}
               onClick={() => go('/owner/approvals')}
               testId="bell-row-approvals"
+            />
+          ) : null}
+          {payroll.due ? (
+            <BellRow
+              icon={<PaymentsOutlined />}
+              label={t('payrollCheck', lang)}
+              sub={`${format(parseISO(payroll.due.date_from), 'MMM d')} – ${format(parseISO(payroll.due.date_to), 'MMM d')}`}
+              count={payrollCount}
+              color={AMBER}
+              onClick={() => goTab('myday')}
+              testId="bell-row-payroll"
             />
           ) : null}
           {safeAlert ? (

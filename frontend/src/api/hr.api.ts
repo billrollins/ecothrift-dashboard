@@ -213,9 +213,10 @@ export function getMyPay(count = 6): Promise<{ data: MyPayPeriod[] }> {
   return api.get<MyPayPeriod[]>('/hr/time-entries/my_pay/', { params: { count } });
 }
 
-/** The TimeClock tab's Mine view (#137): this pay period's days, hours and pay so far and ahead. */
-export function getMyPeriod(): Promise<{ data: MyPeriod }> {
-  return api.get<MyPeriod>('/hr/time-entries/my_period/');
+/** The TimeClock tab's Mine view (#137): this pay period's days, hours and pay so far and ahead; `date` picks an
+ * earlier period (#254). */
+export function getMyPeriod(date?: string): Promise<{ data: MyPeriod }> {
+  return api.get<MyPeriod>('/hr/time-entries/my_period/', date ? { params: { date } } : undefined);
 }
 
 export function getTimeEntryRoster(params: {

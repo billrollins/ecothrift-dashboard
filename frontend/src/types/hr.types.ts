@@ -151,6 +151,10 @@ export interface MyPeriod {
   date_to: string;
   label: string;
   today: string;
+  /** False for an earlier period picked with `?date=` (#254). */
+  is_current: boolean;
+  /** Monday and Tuesday of a new period: the period payroll is paying (#254); else null. */
+  payroll: { date_from: string; date_to: string; label: string } | null;
   days_left: number;
   on_payroll: boolean;
   so_far: { hours: string; overtime_hours: string; pending_hours: string; shift_count: number; pay: string | null };

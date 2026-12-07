@@ -213,6 +213,7 @@ export const STRINGS: Record<string, { en: string; es: string }> = {
   texts: { en: 'Texts', es: 'Mensajes de texto' },
   textsUnread: { en: 'new', es: 'nuevos' },
   safeSwap: { en: 'Office cash: swap with the safe', es: 'Efectivo de oficina: intercambiar con la caja fuerte' },
+  payrollCheck: { en: 'Payroll: check your hours', es: 'Nómina: revisa tus horas' },
   reportFix: { en: 'Ask for an update', es: 'Pedir un cambio' },
   fxPageSub: { en: 'Everything planned for Dash, in the order it is getting done.', es: 'Todo lo planeado para Dash, en el orden en que se hace.' },
   fxInLine: { en: 'In line', es: 'En fila' },

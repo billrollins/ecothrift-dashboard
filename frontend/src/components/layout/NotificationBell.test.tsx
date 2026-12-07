@@ -24,6 +24,10 @@ vi.mock('../../hooks/useAuth', () => ({
     hasRole: () => false,
   }),
 }));
+// Payroll day depends on the calendar; the bell's other rows are tested without it (#254).
+vi.mock('../../hooks/usePayrollCheck', () => ({
+  usePayrollCheck: () => ({ due: null, checked: true, markChecked: () => {} }),
+}));
 vi.mock('../../api/texting.api', () => ({
   useUnreadTexts: (enabled: boolean) => (enabled ? state.texts : 0),
 }));

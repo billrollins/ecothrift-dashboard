@@ -1,4 +1,5 @@
-// Prep Truck (Truck Prep A: Steps, Dash #225). /prep/steps lists trucks; /prep/steps/:orderId preps one.
+// Preprocessing, Steps (was Prep Truck / Truck Prep A, Dash #225). Bill 2026-12-07: the manifest work is called Preprocessing (Truck Prep is processing's truck plan).
+// /prep/steps lists trucks; /prep/steps/:orderId preps one.
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -18,7 +19,7 @@ function Picker() {
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-        <Box sx={{ fontSize: 22, fontWeight: 800 }}>Prep Truck</Box>
+        <Box sx={{ fontSize: 22, fontWeight: 800 }}>Preprocessing</Box>
         <TextField size="small" placeholder="Search trucks" value={q} onChange={(e) => setQ(e.target.value)} sx={{ width: 280 }} />
       </Box>
       <Box sx={{ border: `1px solid ${tone.line}`, borderRadius: 1, bgcolor: '#fff' }}>

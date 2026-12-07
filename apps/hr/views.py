@@ -364,10 +364,15 @@ class TimeEntryViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'])
     def my_period(self, request):
-        """The Time clock tab's Mine view (#137): this pay period's days, scheduled and worked, hours and pay so far,
+        """The Time clock tab's Mine view (#137): this pay period's days (or ``?date=``'s earlier period, #254), scheduled and worked, hours and pay so far,
         and what the scheduled shifts still ahead add. The signed-in person only; off payroll gets no pay figures."""
         from .services.my_period import my_period
-        return Response(my_period(request.user, request=request))
+        raw = request.query_params.get('date')  # any day in an earlier period (#254); never another person
+        try:
+            day = date.fromisoformat(raw) if raw else None
+        except ValueError:
+            return Response({'detail': 'Bad date.'}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(my_period(request.user, request=request, period_day=day))
 
     @action(detail=False, methods=['get'])
     def weekly_status(self, request):

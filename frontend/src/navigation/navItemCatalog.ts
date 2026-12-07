@@ -77,9 +77,9 @@ export const NAV_ITEM_CATALOG: Record<string, NavItemDef> = {
   prepSteps: {
     id: 'prepSteps',
     path: '/prep/steps',
-    label: 'Prep Truck',
+    label: 'Preprocessing',  // Bill 2026-12-07: the manifest work is called Preprocessing (Truck Prep is processing's truck plan).
     icon: 'manifest',
-    keywords: 'truck prep steps preprocessing',
+    keywords: 'preprocessing manifest prep truck steps',
   },
   receiving: {
     id: 'receiving',
