@@ -762,6 +762,10 @@ class ProcessingRow(models.Model):
     specifications = models.JSONField(default=dict, blank=True)
     tracking = models.JSONField(default=dict, blank=True)
     search_tags = models.JSONField(default=list, blank=True)
+    # Preprocessing's pricing inputs (#257): Type (everyday, toys, big, home, tech, seasonal, apparel, unsure,
+    # commodity) and Depth (few = 1-9 identical units, deep = 10+). Set by Send; '' when the truck predates it.
+    price_type = models.CharField(max_length=12, blank=True, default='')
+    price_depth = models.CharField(max_length=8, blank=True, default='')
     search_string = models.TextField(
         blank=True,
         default='',
@@ -1964,6 +1968,10 @@ class Item(models.Model):
     restoration_holdout = models.BooleanField(default=False)
     # Where the retail came from: '' unknown, manifest, typed (by a person), estimate (neither).
     retail_source = models.CharField(max_length=10, blank=True, default='')
+    # Preprocessing's pricing inputs, from the Processing row at check-in (#257): Type and Depth (few / deep). The
+    # ThriftBucks engine and reports read them; '' for items from before or from rows with no Preprocessing.
+    price_type = models.CharField(max_length=12, blank=True, default='')
+    price_depth = models.CharField(max_length=8, blank=True, default='')
     cost = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     source = models.CharField(max_length=20, choices=SOURCE_CHOICES, default='purchased')
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='intake')

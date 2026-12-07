@@ -640,6 +640,8 @@ def _check_in_processing_row(
             retail=item_retail,
             retail_check=retail_check,
             retail_source=retail_found['source'],
+            price_type=row.price_type,
+            price_depth=row.price_depth,
             cost=unit_cost,
             # A check-in on a Misfit order (no real purchase) is a Misfit item (Add item, 2026-10-22).
             source='misfit' if is_misfit_order(order) else 'purchased',

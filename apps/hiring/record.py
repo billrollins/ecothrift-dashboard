@@ -66,7 +66,7 @@ def record(user, start: date, end: date) -> dict:
         first = min(todays, key=lambda s: s.start_time)
         dept = first.department.name if first.department_id else ''
         missed.append({'date': day.isoformat(), 'what': 'Missed, not logged',
-                       'detail': ' '.join(filter(None, [f'{_t(first.start_time)}–{_t(last.end_time)}', dept])),
+                       'detail': ' '.join(filter(None, [f'{_t(first.start_time)}-{_t(last.end_time)}', dept])),
                        'note': 'No clock-in, no call-in'})
     missed.sort(key=lambda r: r['date'], reverse=True)
 

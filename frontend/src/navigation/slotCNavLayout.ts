@@ -69,7 +69,7 @@ export const SLOT_C_NAV_GROUPS: NavGroupDef[] = [
       'posTerminal', 'posTransactions', 'customers', 'posDrawers', 'thriftPlusFinalize', 'quickReprice',
     ],
     setupItemIds: ['posTestTerminal', 'posPrintables'],
-    // Pricing standards (#180): the deep-stock steps and commodity prices.
+    // Pricing standards (#180): commodity prices (the deep-stock step is retired, #257).
     managerItemIds: ['retailQa', 'posCash', 'posSetup', 'thriftPlus', 'inventories', 'pricingStandards'],
     guestItemIds: ['inventoryWorkbench', 'inventoryCount', 'inventoryReview', 'tagErrors'],
   },

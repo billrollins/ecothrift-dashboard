@@ -811,3 +811,20 @@ class QaDayExpected(models.Model):
 
     def __str__(self):
         return f'{self.date} expected {self.expected}'
+
+
+class RoutineRotation(models.Model):
+    """One person owns a routine for a whole week, in turn (#256, restrooms).
+
+    `order` is the list of user ids in turn; `start_week` is the Monday order[0] owns. `swaps` maps a week's Monday
+    (ISO date) to the user id who takes that one week instead. The routine's runs go to that week's owner.
+    """
+
+    routine = models.OneToOneField(Routine, on_delete=models.CASCADE, related_name='rotation')
+    order = models.JSONField(default=list, blank=True)
+    start_week = models.DateField()
+    swaps = models.JSONField(default=dict, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f'rotation {self.routine_id}'

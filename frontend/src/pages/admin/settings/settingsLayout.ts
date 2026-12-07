@@ -236,11 +236,10 @@ export const SETTINGS_LAYOUT: SettingsTabDef[] = [
       {
         id: 'pricing-standards',
         title: 'Pricing standards',
-        help: 'Commodities hold one steady price; deep stock steps down on approval (Retail → Pricing standards).',
+        help: 'Commodities hold one steady price (Retail → Pricing standards). Nothing is ever marked down.',
         keys: [
           'pricing_commodity_name_share', 'pricing_commodity_store_share', 'pricing_commodity_sit_days',
-          'pricing_deep_min_units', 'pricing_deep_check_days', 'pricing_deep_sellout_days', 'pricing_deep_step_share',
-          'pricing_deep_floor_share', 'pricing_deep_floor_commodity_share',
+          'prep_type_depth_pricing',
         ],
       },
     ],

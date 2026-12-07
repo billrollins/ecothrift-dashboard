@@ -3,9 +3,6 @@ Pricing standards (Dash Update #180; services/pricing_standards.py).
 
 GET  /api/inventory/pricing-standards/product/<id>/?retail=   staff: the check-in line (mark, suggestion, price)
 POST /api/inventory/pricing-standards/product/<id>/mark/      staff: {standard: name_brand|store_brand|no|''}
-GET  /api/inventory/pricing-standards/deep-stock/             managers: deep stock with its pace; what is due a step
-POST /api/inventory/pricing-standards/deep-stock/step/        managers: {product_ids} apply one step to those due
-GET  /api/inventory/pricing-standards/stepped/                managers: the report of every step
 GET  /api/inventory/pricing-standards/sat/                    managers: commodities that sat past the sit days
 GET  /api/inventory/pricing-standards/trucks/                 managers: orders with lines not yet checked in
 GET  /api/inventory/pricing-standards/truck/<po_id>/          managers: lines the commodity standard prices
@@ -55,28 +52,6 @@ def product_standard_mark_view(request, pk: int):
     except ps.StandardError as exc:
         return _bad(str(exc))
     return Response(ps.for_product(product, request.data.get('retail')))
-
-
-@api_view(['GET'])
-@permission_classes([IsAuthenticated, IsManagerOrAdmin])
-def deep_stock_view(request):
-    return Response(ps.deep_stock())
-
-
-@api_view(['POST'])
-@permission_classes([IsAuthenticated, IsManagerOrAdmin])
-def deep_stock_step_view(request):
-    try:
-        done = ps.step(request.user, _ids(request, 'product_ids'))
-    except ps.StandardError as exc:
-        return _bad(str(exc))
-    return Response({'changes': done}, status=status.HTTP_201_CREATED)
-
-
-@api_view(['GET'])
-@permission_classes([IsAuthenticated, IsManagerOrAdmin])
-def stepped_view(request):
-    return Response({'results': ps.stepped()})
 
 
 @api_view(['GET'])

@@ -1,9 +1,8 @@
 /**
- * Pricing standards (Dash Update #180): commodities hold one steady price; deep stock steps down to keep it flowing.
+ * Pricing standards (Dash Update #180): commodities hold one steady price. The deep-stock step is retired (#257).
  * Server: `apps/inventory/services/pricing_standards.py`, `apps/inventory/api_pricing_standards.py`.
  */
 import api from './client';
-import type { BulkPriceChange } from './inventorySearch.api';
 
 export type PriceStandard = '' | 'name_brand' | 'store_brand' | 'no';
 
@@ -23,61 +22,6 @@ export interface Standards {
   name_share: number;
   store_share: number;
   sit_days: number;
-  deep_min_units: number;
-  check_days: number;
-  sellout_days: number;
-  step_share: number;
-  floor_share: number;
-  floor_commodity_share: number;
-}
-
-/** mixed: the tags vary more than 2x, so unlike items share the product; never stepped. */
-export type DeepStatus = 'due' | 'waiting' | 'on_pace' | 'at_floor' | 'no_retail' | 'mixed';
-
-export interface DeepStockRow {
-  product_id: number;
-  product_number: string;
-  title: string;
-  brand: string;
-  standard: PriceStandard;
-  commodity: boolean;
-  units: number;
-  sold: number;
-  start: string;
-  days: number;
-  per_week: number;
-  sellout_days: number | null;
-  deadline: string;
-  days_left: number;
-  on_pace: boolean;
-  last_step: string | null;
-  next_check: string;
-  status: DeepStatus;
-  floor_share: number;
-  price_low: string;
-  price_high: string;
-  pct_now: number | null;
-  pct_after: number | null;
-  new_low: string | null;
-  new_high: string | null;
-  stepping: number;
-  no_retail: number;
-  at_floor_units: number;
-}
-
-export interface SteppedRow {
-  id: number;
-  at: string;
-  by: string;
-  product_id: number | null;
-  title: string;
-  units: number;
-  before: string;
-  after: string;
-  pct_before: number | null;
-  pct_after: number | null;
-  sold_since: number;
-  undone_at: string | null;
 }
 
 export interface SatRow {
@@ -123,13 +67,6 @@ export const getProductStandard = (productId: number, retail: string, signal?: A
 
 export const markProductStandard = (productId: number, standard: PriceStandard, retail?: string) =>
   api.post<ProductStandard>(`${BASE}/product/${productId}/mark/`, { standard, retail });
-
-export const getDeepStock = () => api.get<{ standards: Standards; today: string; rows: DeepStockRow[] }>(`${BASE}/deep-stock/`);
-
-export const stepDeepStock = (productIds: number[]) =>
-  api.post<{ changes: (BulkPriceChange & { product_id: number; title: string })[] }>(`${BASE}/deep-stock/step/`, { product_ids: productIds });
-
-export const getStepped = () => api.get<{ results: SteppedRow[] }>(`${BASE}/stepped/`);
 
 export const getSat = () => api.get<{ results: SatRow[]; standards: Standards }>(`${BASE}/sat/`);
 

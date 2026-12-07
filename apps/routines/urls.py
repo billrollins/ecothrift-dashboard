@@ -28,6 +28,7 @@ from .qa_views import (
     QaWeekView,
     QaDaySummaryView,
 )
+from .rotation_views import RotationBoardView, RotationDoneView, RotationPromptView
 from .views import (
     RoutineRunViewSet,
     RoutineSubmissionViewSet,
@@ -71,5 +72,9 @@ urlpatterns = [
     path('qa/mine/', QaMineView.as_view(), name='qa-mine'),
     path('qa/preview/', QaPreviewView.as_view(), name='qa-preview'),
     path('qa/history/', QaHistoryView.as_view(), name='qa-history'),
+    path('rotation/', RotationBoardView.as_view(), name='rotation-board'),
+    path('rotation/<int:routine_id>/', RotationBoardView.as_view(), name='rotation-edit'),
+    path('rotation/prompt/', RotationPromptView.as_view(), name='rotation-prompt'),
+    path('rotation/runs/<int:pk>/done/', RotationDoneView.as_view(), name='rotation-done'),
     path('', include(router.urls)),
 ]

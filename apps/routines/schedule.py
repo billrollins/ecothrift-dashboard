@@ -16,6 +16,7 @@ from apps.accounts.services.access import owner_or
 from apps.accounts.services.staff_customer import left_q
 
 from .models import QaCallIn, QaDayOverride, Routine, RoutineRun, RoutineSubmission, Section
+from .rotation import drop_other_owners, rotation_for, week_owner
 from .settings import LATE_RED_MINUTES, retail_qa_settings
 
 User = get_user_model()
@@ -850,7 +851,7 @@ def materialize_routines(day: date | None = None) -> int:
     skipped = _called_in_ids(day)
     for routine in Routine.objects.filter(is_active=True).exclude(
         trigger=Routine.TRIGGER_ON_DEMAND,
-    ).select_related('assigned_department'):
+    ).select_related('assigned_department', 'rotation'):
         if not should_run_on(routine, day, cfg=cfg):
             continue
         if getattr(routine, 'shift_locked', False) and routine.system_key in (
@@ -860,6 +861,12 @@ def materialize_routines(day: date | None = None) -> int:
         if routine.kind == Routine.KIND_FRESH_TAGS and not is_open_day(day, cfg=cfg):
             continue
         assignees = list(resolve_assignees(routine))
+        rotation = rotation_for(routine)
+        if rotation is not None:
+            # One owner a week, in turn (#256): the run goes to that week's person only.
+            owner = week_owner(rotation, day)
+            drop_other_owners(routine, period_key_for(routine, day), owner.pk if owner else None)
+            assignees = [owner] if owner else []
         pooled = routine.assignment == Routine.ASSIGN_POOLED and routine.subject_source == Routine.SUBJECT_POOL
         locked_pool = bool(getattr(routine, 'shift_locked', False))
         if routine.kind == Routine.KIND_SOCIAL_POST and not _is_social_post_day(day, cfg):

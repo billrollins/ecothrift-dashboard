@@ -228,6 +228,8 @@ def _create_sub_row(
         specifications=copy.deepcopy(root.specifications) if isinstance(root.specifications, dict) else {},
         tracking=copy.deepcopy(root.tracking) if isinstance(root.tracking, dict) else {},
         search_tags=list(root.search_tags) if isinstance(root.search_tags, list) else [],
+        price_type=root.price_type,
+        price_depth=root.price_depth,
     )
 
 

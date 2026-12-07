@@ -32,7 +32,7 @@ _DISCLAIMER = re.compile(
     r'packaging may vary|not in original packaging|missing parts)[^)]*\)?', re.I)
 _PAREN_CODE = re.compile(r'\(\s*[A-Z0-9][A-Z0-9\-./]{3,}\s*\)')  # (21606), (LMS30MASQB6)
 _TRADEMARK = re.compile(r'[™®©]|\(r\)|\(tm\)', re.I)
-_SPLIT = re.compile(r'\s*(?:,|\s[-–—]\s|\s\|\s|;|:\s)\s*')
+_SPLIT = re.compile(r'\s*(?:,|\s[-\u2013\u2014]\s|\s\|\s|;|:\s)\s*')
 _JUNK_TITLE = re.compile(r'^(rc\s+)?generic[_ ]|^unknown|^misc(ellaneous)?\b|^assorted\b|^n/?a$|^item\s*\d*$', re.I)
 _STORE_PREFIX = re.compile(r'^display\s+\d{5,}\s+', re.I)  # Target's shelf-display code: "DISPLAY 240368119 120" Spider"
 # Where a long title turns from the name to its selling points.
@@ -925,6 +925,8 @@ def house_round(price: Decimal, retail: Decimal | None) -> Decimal:
 
 
 def rule_price(lines: Iterable[PrepLine], target: Decimal, force: bool = False, keep_class: bool = False) -> list[dict]:
+    if type_depth_on():
+        return rule_price_type_depth(lines, target, force=force, keep_class=keep_class)
     out = []
     for x in lines:
         if _staff(x, 'price') and not force:
@@ -937,6 +939,210 @@ def rule_price(lines: Iterable[PrepLine], target: Decimal, force: bool = False, 
         share = class_share(code, target)
         price = house_round(Decimal(x.retail) * share, x.retail)
         out.append(_c(x, 'price', price, f'{code} {share:.0%} of ${x.retail}: {why}'))
+    return out
+
+
+
+# -- Price by Type x Depth (#257; Bill 12-07 "Yes, next truck" on the #255 joint plan, section 1) ---------------------
+# Behind the AppSetting ``prep_type_depth_pricing`` (Settings → Inventory, a switch). Off: the classes above, unchanged.
+# A line's class is "<TYPE>-<F|D>": its Type and Few (1-9 identical units) or Deep (10+). Depth counts units of sale of
+# the same product on this truck (every line) plus that product's units on the floor. Never the manifest condition.
+# The Price never moves after this: no markdowns. Only ThriftBucks lower it (#248 owns the build rate).
+
+TYPE_DEPTH_SETTING = 'prep_type_depth_pricing'
+DEEP_UNITS = 10
+# code: (Type key carried onto items, label, Few share, Deep share or None for a set Price), at the usual 55% target.
+# Deep Tech / Seasonal start at 40%, not the plan's 30% (Mainline 12-07): a low first Price barely moved slow stock
+# (#255 ml-report), so ThriftBucks do the rest. Next step: let #255's 3-lookup score (depth + subcategory speed +
+# retail) set the share inside a Type.
+TYPES: dict[str, tuple[str, str, Decimal, Decimal | None]] = {
+    'EVRY': ('everyday', 'Everyday', Decimal('0.60'), Decimal('0.45')),
+    'TOYS': ('toys', 'Toys', Decimal('0.62'), Decimal('0.50')),
+    'BIG': ('big', 'Big', Decimal('0.55'), Decimal('0.45')),
+    'HOME': ('home', 'Home', Decimal('0.55'), Decimal('0.40')),
+    'TECH': ('tech', 'Tech', Decimal('0.50'), Decimal('0.40')),
+    'SEAS': ('seasonal', 'Seasonal', Decimal('0.45'), Decimal('0.40')),
+    'XMS': ('seasonal', 'Christmas', Decimal('0.65'), Decimal('0.40')),  # 65% until Dec 20, then Seasonal's 45%
+    'APRL': ('apparel', 'Apparel', Decimal('0.45'), None),  # Deep: a set Price by retail
+    'UNSR': ('unsure', 'Not sure what it is', Decimal('0.45'), Decimal('0.30')),
+}
+TYPE_OF_CATEGORY = {
+    'Household & cleaning': 'EVRY', 'Health, beauty & personal care': 'EVRY', 'Pet supplies': 'EVRY',
+    'Baby & kids': 'EVRY', 'Office & school supplies': 'EVRY', 'Storage & organization': 'EVRY',
+    'Books & media': 'EVRY', 'Arts & crafts': 'EVRY',
+    'Toys & games': 'TOYS',
+    'Furniture': 'BIG', 'Outdoor & patio furniture': 'BIG',
+    'Kitchen & dining': 'HOME', 'Home décor & lighting': 'HOME', 'Bedding & bath': 'HOME',
+    'Electronics': 'TECH', 'Tools & hardware': 'TECH', 'Appliances': 'TECH', 'Automotive': 'TECH',
+    'Party, seasonal & novelty': 'SEAS', 'Sports & outdoors': 'SEAS', 'Lawn & garden': 'SEAS',
+    'Apparel & accessories': 'APRL',
+    MIXED: 'UNSR',
+}
+XMAS_SEASON = ((11, 1), (12, 20))  # Christmas items take the higher Few share from Nov 1 to Dec 20
+# Apparel Deep set Prices by retail (Mainline 12-07): under $15 -> $2, $15-30 -> $3, $30+ -> $5. (below, Price) rows.
+APPAREL_DEEP = ((Decimal('15'), Decimal('2.00')), (Decimal('30'), Decimal('3.00')), (None, Decimal('5.00')))
+DEPTH_WORDS = {'F': 'few', 'D': 'deep'}
+
+
+def type_depth_on() -> bool:
+    from apps.core.models import AppSetting
+
+    try:
+        value = AppSetting.objects.filter(key=TYPE_DEPTH_SETTING).values_list('value', flat=True).first()
+    except Exception:  # noqa: BLE001 - no table yet: off
+        return False
+    return str(value or '').strip().lower() in ('on', 'true', '1')
+
+
+def split_code(code: str) -> tuple[str, str]:
+    """'HOME-D' -> ('HOME', 'D'); anything else -> ('', '')."""
+    t, _, d = (code or '').partition('-')
+    return (t, d) if t in TYPES and d in DEPTH_WORDS else ('', '')
+
+
+def is_type_depth(code: str) -> bool:
+    return bool(split_code(code)[0])
+
+
+def type_code_for(x: PrepLine) -> tuple[str, str]:
+    """(Type code, why) of a line: by its category, Christmas words first. S1/PL are handled before this."""
+    text = f'{x.title} {x.src_subcategory}'
+    if is_junk_title(x.title):
+        return 'UNSR', 'No real title'
+    if _XMAS.search(text):
+        return 'XMS', 'Christmas item'
+    if _OFF.search(text):
+        return 'SEAS', 'Seasonal item'
+    code = TYPE_OF_CATEGORY.get(x.category or '')
+    if code:
+        return code, x.category
+    if not x.category:
+        return 'UNSR', 'No category'
+    return 'EVRY', f'{x.category} (priced as Everyday)'
+
+
+def _depth_key(x: PrepLine) -> tuple:
+    if x.match_kind == 'is' and x.match_product_id:
+        return ('p', x.match_product_id)
+    upc = (x.upc or '').strip()
+    return ('u', upc) if upc else ('l', x.pk)
+
+
+def depth_units(lines: list[PrepLine]) -> dict[int, int]:
+    """{line id: identical units} = units of sale of the same product on this truck (all lines) + on the floor."""
+    truck: Counter = Counter()
+    for x in lines:
+        truck[_depth_key(x)] += max(1, x.qty or 1) * max(1, x.pieces or 1)
+    floor = {pid: s.get('on_shelf') or 0 for pid, s in product_stats(
+        {k[1] for k in truck if k[0] == 'p'}).items()}
+    return {x.pk: truck[_depth_key(x)] + (floor.get(x.match_product_id, 0) if _depth_key(x)[0] == 'p' else 0)
+            for x in lines}
+
+
+def run_depths(lines: list[PrepLine]) -> dict[int, int]:
+    """Depth needs the whole truck, not the selection: read every line of the lines' run."""
+    run_ids = {x.run_id for x in lines}
+    if not run_ids:
+        return {}
+    return depth_units(list(PrepLine.objects.filter(run_id__in=run_ids)))
+
+
+def type_depth_share(code: str, target: Decimal, today=None) -> Decimal | None:
+    """The share of retail for a Type x Depth class, moved with the truck target. None: a set Price (Apparel Deep)."""
+    from django.utils import timezone
+
+    t, d = split_code(code)
+    if not t:
+        return None
+    _key, _label, few, deep = TYPES[t]
+    if t == 'XMS' and d == 'F':
+        today = today or timezone.localdate()
+        start, end = XMAS_SEASON
+        if not (start <= (today.month, today.day) <= end):
+            few = TYPES['SEAS'][2]
+    base = few if d == 'F' else deep
+    if base is None:
+        return None
+    return min(Decimal('1'), (base * target / USUAL)).quantize(Decimal('0.001'))
+
+
+def apparel_deep_price(retail: Decimal | None) -> Decimal:
+    r = Decimal(retail or 0)
+    for below, price in APPAREL_DEEP:
+        if below is None or r < below:
+            return price
+    return APPAREL_DEEP[-1][1]
+
+
+def is_fixed_price(code: str) -> bool:
+    """Prices a truck target never scales: commodities and Apparel Deep's set Prices."""
+    return code in COMMODITY or code == 'APRL-D'
+
+
+def type_depth_price(code: str, retail, target: Decimal) -> tuple[Decimal | None, str]:
+    """(Price, reason words) for a Type x Depth class; (None, why) when there is no retail."""
+    t, d = split_code(code)
+    label = TYPES[t][1]
+    depth = 'Deep' if d == 'D' else 'Few'
+    if code == 'APRL-D':
+        price = apparel_deep_price(retail)
+        return price, f'{label} {depth}: set Price ${price}'
+    if not retail:
+        return None, 'No retail: price it at check-in'
+    share = type_depth_share(code, target)
+    return house_round(Decimal(retail) * share, retail), f'{label} {depth} {share:.0%} of ${retail}'
+
+
+def rule_price_type_depth(lines: Iterable[PrepLine], target: Decimal, force: bool = False,
+                          keep_class: bool = False) -> list[dict]:
+    lines = list(lines)
+    depths = run_depths(lines)
+    out = []
+    for x in lines:
+        if _staff(x, 'price') and not force:
+            continue
+        units = depths.get(x.pk, max(1, x.qty or 1))
+        if keep_class and (is_type_depth(x.price_class) or x.price_class in COMMODITY):
+            code, why = x.price_class, 'Class kept'
+        else:
+            commodity, cwhy = class_for(x)
+            if commodity in COMMODITY:
+                code, why = commodity, cwhy
+            else:
+                t, twhy = type_code_for(x)
+                d = 'D' if units >= DEEP_UNITS else 'F'
+                code, why = f'{t}-{d}', f'{twhy}; {units} identical units'
+        out.append(_c(x, 'price_class', code, why))
+        if code in COMMODITY:
+            if not x.retail:
+                out.append(_c(x, 'price', None, 'No retail: price it at check-in'))
+                continue
+            share = class_share(code, target)
+            out.append(_c(x, 'price', house_round(Decimal(x.retail) * share, x.retail),
+                          f'{code} {share:.0%} of ${x.retail}: {why}'))
+            continue
+        price, words = type_depth_price(code, x.retail, target)
+        out.append(_c(x, 'price', price, words if price is None else f'{words}: {why}'))
+    return out
+
+
+def carry_type_depth(lines: list[PrepLine]) -> dict[int, tuple[str, str]]:
+    """{line id: (type, depth)} for Processing rows and items: 'home', 'deep'. A Type x Depth class wins (a person may
+    have set it); otherwise the line's Type and Depth are read the same way the Price rule reads them."""
+    depths: dict[int, int] | None = None
+    out = {}
+    for x in lines:
+        t, d = split_code(x.price_class)
+        if t:
+            out[x.pk] = (TYPES[t][0], DEPTH_WORDS[d])
+            continue
+        if depths is None:
+            depths = depth_units(lines)
+        if x.price_class in COMMODITY:
+            key = 'commodity'
+        else:
+            key = TYPES[type_code_for(x)[0]][0]
+        out[x.pk] = (key, 'deep' if depths.get(x.pk, 1) >= DEEP_UNITS else 'few')
     return out
 
 
@@ -985,7 +1191,7 @@ def rule_scale_to_target(lines: list[PrepLine], target_total: Decimal) -> list[d
         n = (x.qty or 1) * max(1, x.pieces or 1)
         if not x.price:
             continue
-        if x.price_class in COMMODITY or _staff(x, 'price'):
+        if is_fixed_price(x.price_class) or _staff(x, 'price'):
             fixed += Decimal(x.price) * n
         else:
             movable.append(x)

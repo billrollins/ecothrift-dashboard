@@ -13,26 +13,9 @@ a name brand, 55% for a store brand (Great Value, Equate, SuperTech, Parent's Ch
   the store brands. It is worked out each time and never stored.
 - **The price** (``commodity_price``) is retail x the share, rounded the house way (``money``).
 
-**2. Deep stock.** 24 or more of the exact same item (one product) on the shelf. It starts at its normal price. Every
-two weeks: is it on pace to sell out within 8 weeks of its first day on the floor? If not, it is **due one step**:
-the tag less 10% of retail, never below 30% of retail (45% for a commodity). Past the 8 weeks with units left it is
-never on pace, so it steps every two weeks down to the floor.
-
-- **The clock:** the lot starts on the earliest floor day of the units on the shelf now (``listed_at``, else
-  ``checked_in_at``, else ``created_at``: the Thrift+ engine's day 1). A check falls ``check_days`` after the lot
-  started or after its last step, whichever is later.
-- **On pace:** units sold since the lot started ÷ the days since = the rate; on pace when the rate x the days left to
-  the 8-week mark covers the units on the shelf.
-- **Mixed:** a product whose shelf tags vary more than 2x holds unlike items under one name ("Amazing Clothing
-  Item"), so it is not the exact same item: it is listed as mixed and never stepped.
-- **Nothing changes by itself.** The list shows what is due; a manager ticks and approves; the step is written as a
-  ``BulkPriceChange`` (rule ``standard: deep_stock``) with an ``ItemHistory`` line per item, so Inventory's Bulk work
-  can undo it, and the page then reprints the price tags through the print server.
-
-**Thrift+ (rulebook P3, P6; Mainline 2026-11-16, logged as guessed for the owner):** the commodity tag holds; a
-member's ThriftBucks still grow as it sits (P6 holds them while a 10+ unit product sells within 90 days of supply).
-A deep-stock step is a retag: the engine keeps the ThriftBucks a unit already has (capped at the new tag's cap), so a
-member gets the step and their ThriftBucks. Accepted as "keep the inventory flowing".
+**2. Deep stock: retired (#257, Bill 2026-12-07).** The old step (10% of retail off every two weeks for a deep stack
+not on pace) was a markdown, and nothing is ever marked down: a Price only drops through ThriftBucks. Deep stock is
+priced at Preprocessing instead (Type x Few/Deep, ``apps/prep_steps/services/rules.py``). It was never used in prod.
 
 **Owner settings** (AppSetting, Settings → Inventory; defaults below until the owner saves one): ``SETTINGS``.
 """
@@ -42,10 +25,9 @@ import re
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal, InvalidOperation
-from typing import Any, Iterable
+from typing import Any
 
 from django.db import transaction
-from django.db.models import Count
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
@@ -54,22 +36,12 @@ STORE_BRAND = 'store_brand'
 NOT_ONE = 'no'
 COMMODITY = (NAME_BRAND, STORE_BRAND)
 MARKS = ('', NAME_BRAND, STORE_BRAND, NOT_ONE)
-DEEP_STOCK = 'deep_stock'
-# Tags on one product varying more than this many times are unlike items under one name (the Thrift+ overstock
-# list's "mixed" flag): never stepped; split the product in Inventory first.
-MIXED_SPREAD = Decimal('2')
 
 # key -> (default, low, high). Shares are 0-1; days and units whole numbers.
 SETTINGS: dict[str, tuple[Any, Any, Any]] = {
     'pricing_commodity_name_share': (0.65, 0.05, 1.0),
     'pricing_commodity_store_share': (0.55, 0.05, 1.0),
     'pricing_commodity_sit_days': (60, 1, 3650),
-    'pricing_deep_min_units': (24, 2, 100000),
-    'pricing_deep_check_days': (14, 1, 365),
-    'pricing_deep_sellout_days': (56, 1, 3650),
-    'pricing_deep_step_share': (0.10, 0.01, 0.9),
-    'pricing_deep_floor_share': (0.30, 0.0, 1.0),
-    'pricing_deep_floor_commodity_share': (0.45, 0.0, 1.0),
 }
 
 LABELS = {
@@ -89,12 +61,6 @@ class Standards:
     name_share: Decimal
     store_share: Decimal
     sit_days: int
-    deep_min_units: int
-    check_days: int
-    sellout_days: int
-    step_share: Decimal
-    floor_share: Decimal
-    floor_commodity_share: Decimal
 
     def share(self, mark: str) -> Decimal | None:
         return {NAME_BRAND: self.name_share, STORE_BRAND: self.store_share}.get(mark)
@@ -102,9 +68,6 @@ class Standards:
     def as_dict(self) -> dict[str, Any]:
         return {
             'name_share': float(self.name_share), 'store_share': float(self.store_share), 'sit_days': self.sit_days,
-            'deep_min_units': self.deep_min_units, 'check_days': self.check_days, 'sellout_days': self.sellout_days,
-            'step_share': float(self.step_share), 'floor_share': float(self.floor_share),
-            'floor_commodity_share': float(self.floor_commodity_share),
         }
 
 
@@ -127,10 +90,7 @@ def standards() -> Standards:
     days = lambda k: int(round(v[k]))  # noqa: E731
     return Standards(
         name_share=share('pricing_commodity_name_share'), store_share=share('pricing_commodity_store_share'),
-        sit_days=days('pricing_commodity_sit_days'), deep_min_units=days('pricing_deep_min_units'),
-        check_days=days('pricing_deep_check_days'), sellout_days=days('pricing_deep_sellout_days'),
-        step_share=share('pricing_deep_step_share'), floor_share=share('pricing_deep_floor_share'),
-        floor_commodity_share=share('pricing_deep_floor_commodity_share'),
+        sit_days=days('pricing_commodity_sit_days'),
     )
 
 
@@ -253,210 +213,9 @@ def for_product(product, retail: Any = None) -> dict[str, Any]:
     }
 
 
-# -- deep stock ---------------------------------------------------------------------------------------------------
+# -- sat too long -------------------------------------------------------------------------------------------------
 def _floor_day():
     return Coalesce('listed_at', 'checked_in_at', 'created_at')
-
-
-def _last_steps(product_ids: Iterable[int]) -> dict[int, date]:
-    from apps.inventory.models import BulkPriceChange
-
-    ids = {int(p) for p in product_ids}
-    out: dict[int, date] = {}
-    rows = (BulkPriceChange.objects.filter(rule__standard=DEEP_STOCK, undone_at__isnull=True)
-            .order_by('created_at').values_list('rule', 'created_at'))
-    for rule, at in rows:
-        pid = (rule or {}).get('product_id')
-        if pid in ids:
-            out[pid] = timezone.localtime(at).date()
-    return out
-
-
-def _step_price(price: Decimal, retail: Decimal | None, floor_share: Decimal, s: Standards) -> tuple[Decimal | None, str]:
-    """One step for one unit: (new price or None, why not)."""
-    if retail is None:
-        return None, 'no_retail'
-    floor = money_up(retail * floor_share, retail)
-    if price <= floor:
-        return None, 'at_floor'
-    new = max(money(price - retail * s.step_share, retail), floor)
-    if new >= price:
-        return None, 'at_floor'
-    return new, ''
-
-
-def deep_stock(today: date | None = None, *, product_ids: list[int] | None = None) -> dict[str, Any]:
-    """Every product with deep stock on the shelf, with its pace and, when due, the step for each unit."""
-    from apps.inventory.models import Item, Product
-
-    s = standards()
-    today = today or timezone.localdate()
-    shelf = Item.objects.filter(status='on_shelf', product_id__isnull=False).exclude(source='consignment')
-    counts = shelf.values('product_id').annotate(n=Count('pk')).filter(n__gte=s.deep_min_units)
-    if product_ids is not None:
-        counts = counts.filter(product_id__in=product_ids)
-    by_count = {r['product_id']: r['n'] for r in counts}
-    if not by_count:
-        return {'standards': s.as_dict(), 'today': today.isoformat(), 'rows': []}
-
-    products = {p.pk: p for p in Product.objects.filter(pk__in=list(by_count))}
-    units: dict[int, list[dict]] = {}
-    for row in (shelf.filter(product_id__in=list(by_count)).annotate(day=_floor_day())
-                .values('pk', 'sku', 'product_id', 'price', 'retail', 'day').order_by('pk')):
-        units.setdefault(row['product_id'], []).append(row)
-    starts = {pid: min(timezone.localtime(u['day']).date() for u in rows) for pid, rows in units.items()}
-    sold = _sold_since(starts)
-    last = _last_steps(by_count)
-
-    out = []
-    for pid, rows in units.items():
-        p = products[pid]
-        start = starts[pid]
-        commodity = p.price_standard in COMMODITY
-        floor_share = s.floor_commodity_share if commodity else s.floor_share
-        days_in = max((today - start).days, 1)
-        n_sold = sold.get(pid, 0)
-        left = len(rows)
-        rate = n_sold / days_in  # units a day
-        deadline = start + timedelta(days=s.sellout_days)
-        days_left = (deadline - today).days
-        on_pace = days_left > 0 and rate * days_left >= left
-        clock = max(start, last.get(pid, start))
-        next_check = clock + timedelta(days=s.check_days)
-
-        steps, reasons = [], {'no_retail': 0, 'at_floor': 0}
-        for u in rows:
-            price = Decimal(u['price'] or 0)
-            new, why = _step_price(price, _dec(u['retail']), floor_share, s)
-            if new is None:
-                reasons[why] += 1
-            else:
-                steps.append({'id': u['pk'], 'sku': u['sku'], 'old': str(price), 'new': str(new),
-                              'retail': str(u['retail'])})
-        prices = [Decimal(u['price'] or 0) for u in rows]
-        mixed = min(prices) > 0 and max(prices) > MIXED_SPREAD * min(prices)
-        if mixed:
-            status = 'mixed'
-        elif not steps:
-            status = 'at_floor' if reasons['at_floor'] else 'no_retail'
-        elif on_pace:
-            status = 'on_pace'
-        elif today < next_check:
-            status = 'waiting'
-        else:
-            status = 'due'
-
-        retails = [r for r in (_dec(u['retail']) for u in rows) if r is not None]
-        retail_total = sum(retails, Decimal('0'))
-        price_total_r = sum((Decimal(u['price'] or 0) for u in rows if _dec(u['retail'])), Decimal('0'))
-        new_total = price_total_r - sum((Decimal(x['old']) - Decimal(x['new']) for x in steps), Decimal('0'))
-        out.append({
-            'product_id': pid, 'product_number': p.product_number or '', 'title': p.title, 'brand': p.brand,
-            'standard': p.price_standard or '', 'commodity': commodity,
-            'units': left, 'sold': n_sold, 'start': start.isoformat(), 'days': days_in,
-            'per_week': round(rate * 7, 1),
-            'sellout_days': round(left / rate) if rate > 0 else None,
-            'deadline': deadline.isoformat(), 'days_left': days_left, 'on_pace': on_pace,
-            'last_step': last[pid].isoformat() if pid in last else None, 'next_check': next_check.isoformat(),
-            'status': status, 'floor_share': float(floor_share),
-            'price_low': str(min(prices)), 'price_high': str(max(prices)),
-            'pct_now': round(float(100 * price_total_r / retail_total)) if retail_total else None,
-            'pct_after': round(float(100 * new_total / retail_total)) if retail_total and steps else None,
-            'new_low': min((x['new'] for x in steps), key=Decimal) if steps else None,
-            'new_high': max((x['new'] for x in steps), key=Decimal) if steps else None,
-            'stepping': len(steps), 'no_retail': reasons['no_retail'], 'at_floor_units': reasons['at_floor'],
-            'items': steps if status == 'due' else [],
-        })
-    order = {'due': 0, 'waiting': 1, 'on_pace': 2, 'at_floor': 3, 'no_retail': 4, 'mixed': 5}
-    out.sort(key=lambda r: (order[r['status']], -r['units'], r['title']))
-    return {'standards': s.as_dict(), 'today': today.isoformat(), 'rows': out}
-
-
-def _sold_since(starts: dict[int, date]) -> dict[int, int]:
-    """Units of each product sold since its lot started."""
-    from apps.inventory.models import Item
-
-    if not starts:
-        return {}
-    earliest = min(starts.values())
-    out: dict[int, int] = {}
-    rows = (Item.objects.filter(product_id__in=list(starts), status='sold', sold_at__date__gte=earliest)
-            .values_list('product_id', 'sold_at'))
-    for pid, at in rows:
-        if at and timezone.localtime(at).date() >= starts[pid]:
-            out[pid] = out.get(pid, 0) + 1
-    return out
-
-
-@transaction.atomic
-def step(user, product_ids: list[int], today: date | None = None) -> list[dict[str, Any]]:
-    """Apply one step to each product that is due now (worked out again, so only what is due is changed)."""
-    from apps.inventory.models import BulkPriceChange, Item
-    from apps.inventory.services import bulk_price
-
-    ids = sorted({int(p) for p in product_ids})
-    if not ids:
-        raise StandardError('Tick at least one product.')
-    rows = [r for r in deep_stock(today, product_ids=ids)['rows'] if r['status'] == 'due']
-    if not rows:
-        raise StandardError('None of these is due a step now.')
-    s = standards()
-    done = []
-    for r in rows:
-        prices = {x['id']: x['new'] for x in r['items']}
-        items = list(Item.objects.select_for_update().filter(pk__in=list(prices), status='on_shelf')
-                     .select_related('product').order_by('pk'))
-        # A price changed since the list was worked out: leave that unit alone.
-        old = {x['id']: x['old'] for x in r['items']}
-        items = [i for i in items if str(i.price) == old[i.pk]]
-        if not items:
-            continue
-        changes = [c for c in bulk_price._rows(items, None)]
-        for c in changes:
-            c['new'] = prices[c['id']]
-        pct = int(round(s.step_share * 100))
-        floor_pct = int(round(Decimal(str(r['floor_share'])) * 100))
-        rule = {'mode': 'standard', 'standard': DEEP_STOCK, 'product_id': r['product_id'],
-                'step_share': str(s.step_share), 'floor_share': str(r['floor_share']),
-                'units': r['units'], 'sold': r['sold'], 'days': r['days'],
-                'pct_before': r['pct_now'], 'pct_after': r['pct_after']}
-        change = BulkPriceChange.objects.create(
-            rule=rule, description=f'Deep stock step: {pct}% of retail off (floor {floor_pct}%)'[:120],
-            item_count=len(changes), changes=changes, created_by=user,
-            total_before=sum((Decimal(c['old']) for c in changes), Decimal('0')),
-            total_after=sum((Decimal(c['new']) for c in changes), Decimal('0')),
-        )
-        bulk_price._write(items, {c['id']: c['new'] for c in changes}, user,
-                          f'Bulk price change #{change.pk}: {change.description}')
-        done.append({**bulk_price.summary(change, with_items=True), 'product_id': r['product_id'], 'title': r['title']})
-    if not done:
-        raise StandardError('The prices changed since the list was made. Refresh and try again.')
-    return done
-
-
-def stepped(limit: int = 200) -> list[dict[str, Any]]:
-    """The report: every deep-stock step, newest first, with how many of its units have sold since."""
-    from apps.inventory.models import BulkPriceChange, Item, Product
-
-    changes = list(BulkPriceChange.objects.filter(rule__standard=DEEP_STOCK)
-                   .select_related('created_by', 'undone_by').order_by('-created_at')[:limit])
-    item_ids = {c_['id'] for c in changes for c_ in (c.changes or [])}
-    sold = set(Item.objects.filter(pk__in=item_ids, status='sold').values_list('pk', flat=True))
-    names = dict(Product.objects.filter(pk__in={(c.rule or {}).get('product_id') for c in changes})
-                 .values_list('pk', 'title'))
-    out = []
-    for c in changes:
-        rule = c.rule or {}
-        who = c.created_by
-        out.append({
-            'id': c.pk, 'at': c.created_at, 'by': (getattr(who, 'first_name', '') or getattr(who, 'email', '')) if who else '',
-            'product_id': rule.get('product_id'), 'title': names.get(rule.get('product_id'), ''),
-            'units': c.item_count, 'before': str(c.total_before), 'after': str(c.total_after),
-            'pct_before': rule.get('pct_before'), 'pct_after': rule.get('pct_after'),
-            'sold_since': sum(1 for x in (c.changes or []) if x['id'] in sold),
-            'undone_at': c.undone_at,
-        })
-    return out
 
 
 def sat_too_long(today: date | None = None, limit: int = 200) -> list[dict[str, Any]]:

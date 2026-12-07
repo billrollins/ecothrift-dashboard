@@ -28,6 +28,7 @@ import { commandKeyAction } from './commandKeys';
 import { CommandHeader } from './CommandHeader';
 import { IssuesBar } from './IssuesBar';
 import { RoutinesCard } from './RoutinesCard';
+import { RotationCard } from './RotationCard';
 import { ScheduleCard } from './ScheduleCard';
 import { NudgePopover } from './NudgePopover';
 import { ScoreDialog } from './ScoreDialog';
@@ -370,6 +371,7 @@ export default function RetailQaPage() {
             onWeekView={() => setWeekOpen(true)}
             closedLabel={closedLabel}
           />
+          <RotationCard />
         </main>
       </div>
       <SummaryDialogs

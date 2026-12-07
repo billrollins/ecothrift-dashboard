@@ -11,7 +11,7 @@ from .api_bulk_price import (
     bulk_price_undo_view,
 )
 from .api_pricing_standards import (
-    deep_stock_step_view, deep_stock_view, product_standard_mark_view, product_standard_view, sat_view, stepped_view,
+    product_standard_mark_view, product_standard_view, sat_view,
     truck_apply_view, truck_view, trucks_view,
 )
 from .api_floor_issues import floor_issue_lookup_view, floor_issue_photo_view, floor_issue_report_view
@@ -117,9 +117,6 @@ urlpatterns = [
     path('bulk-price/<int:pk>/undo/', bulk_price_undo_view, name='bulk-price-undo'),
     path('pricing-standards/product/<int:pk>/', product_standard_view, name='pricing-standards-product'),
     path('pricing-standards/product/<int:pk>/mark/', product_standard_mark_view, name='pricing-standards-mark'),
-    path('pricing-standards/deep-stock/', deep_stock_view, name='pricing-standards-deep-stock'),
-    path('pricing-standards/deep-stock/step/', deep_stock_step_view, name='pricing-standards-step'),
-    path('pricing-standards/stepped/', stepped_view, name='pricing-standards-stepped'),
     path('pricing-standards/sat/', sat_view, name='pricing-standards-sat'),
     path('pricing-standards/trucks/', trucks_view, name='pricing-standards-trucks'),
     path('pricing-standards/truck/<int:po_id>/', truck_view, name='pricing-standards-truck'),

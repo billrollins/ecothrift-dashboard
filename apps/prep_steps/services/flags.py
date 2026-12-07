@@ -90,10 +90,13 @@ def line_flags(x: PrepLine, target_share: Decimal, band: Decimal, stats: dict[in
         add('price', 'no_price')
     if x.price and x.retail:
         share = Decimal(x.price) / Decimal(x.retail)
-        if x.price_class not in ('S1', 'PL'):
-            if share < target_share - band:
+        from apps.prep_steps.services.rules import is_fixed_price, is_type_depth, type_depth_share
+
+        aim = type_depth_share(x.price_class, target_share) if is_type_depth(x.price_class) else target_share
+        if not is_fixed_price(x.price_class) and aim is not None:
+            if share < aim - band:
                 add('price', 'below_band')
-            elif share > target_share + band:
+            elif share > aim + band:
                 add('price', 'above_band')
         if Decimal(x.price) > Decimal(x.retail):
             add('price', 'price_over_retail')

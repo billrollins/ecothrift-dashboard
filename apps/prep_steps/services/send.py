@@ -470,6 +470,15 @@ def send(run: PrepRun, *, user=None) -> dict:
             except (KeyError, ValueError, ProcessingRow.DoesNotExist) as exc:
                 raise SendRefused(f'Line {x.row_number} could not be set to sell by the unit: {exc}') from exc
 
+    # 5. Preprocessing's pricing inputs on the rows (#257): Type and Few/Deep, for check-in to put on the items.
+    carried = R.carry_type_depth(lines)
+    by_staging: dict[tuple[str, str], list[int]] = {}
+    for x in lines:
+        by_staging.setdefault(carried[x.pk], []).append(staging[x.row_number].pk)
+    for (price_type, price_depth), staging_ids in by_staging.items():
+        ProcessingRow.objects.filter(purchase_order=order, preprocessing_row_id__in=staging_ids).update(
+            price_type=price_type, price_depth=price_depth)
+
     # A check-in that landed while this ran: everything above is rolled back.
     if ItemCheckIn.objects.filter(purchase_order=order).exists():
         raise SendRefused('A check-in came in on this truck while it was being sent. Nothing was changed.')

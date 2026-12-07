@@ -31,6 +31,7 @@ import { dashboardPalette } from '../dashboard/dashboardCardStyles';
 import { dutyColors } from '../duty/tokens';
 import { RESTORATION_BENCH_PATH } from '../../pages/restoration/restorationRoutes';
 import { ClockPill } from './ClockPill';
+import { RotationPrompt } from '../routines/RotationPrompt';
 import { TOP_BAR_SLOT_ID, TopBarBannerHost } from './TopBarBanners';
 import { PAGE_HEAD_SLOT_ID } from './PageHead';
 import { NotificationBell } from './NotificationBell';
@@ -256,6 +257,7 @@ export default function MainLayout() {
               {user ? (
                 <>
                   <ClockPill />
+                  <RotationPrompt />
                   <ReportSomethingButton />
                   <NotificationBell />
                   <AccountMenu />

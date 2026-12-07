@@ -1298,3 +1298,43 @@ export function previewQaWeek(values: Record<string, unknown>) {
 export function getQaHistory() {
   return api.get<{ history: QaSettingHistory[] }>('/routines/qa/history/');
 }
+
+/** #256: a routine one person owns a week at a time (Clean Restrooms). */
+export type RotationDayStatus = 'open' | 'done' | 'missed' | 'none' | 'upcoming';
+
+export interface RotationWeek {
+  week: string;
+  owner_id: number | null;
+  owner_name: string;
+  swapped: boolean;
+  is_current: boolean;
+  days: Array<{ date: string; status: RotationDayStatus; run_id: number | null; done_at: string | null; done_by: string }>;
+}
+
+export interface RotationBoard {
+  routine_id: number;
+  title: string;
+  start_week: string;
+  order: Array<{ id: number; name: string }>;
+  weeks: RotationWeek[];
+}
+
+export function getRotations() {
+  return api.get<{ rotations: RotationBoard[]; staff: Array<{ id: number; name: string }> }>('/routines/rotation/');
+}
+
+export function setRotationOrder(routineId: number, order: number[]) {
+  return api.patch<RotationBoard>(`/routines/rotation/${routineId}/`, { order });
+}
+
+export function swapRotationWeek(routineId: number, week: string, userId: number | null) {
+  return api.patch<RotationBoard>(`/routines/rotation/${routineId}/`, { week, user_id: userId });
+}
+
+export function getRotationPrompt() {
+  return api.get<{ runs: Array<{ id: number; title: string; intro: string }> }>('/routines/rotation/prompt/');
+}
+
+export function markRotationDone(runId: number) {
+  return api.post<{ id: number; status: string }>(`/routines/rotation/runs/${runId}/done/`);
+}

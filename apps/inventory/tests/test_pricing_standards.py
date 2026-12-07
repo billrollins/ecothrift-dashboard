@@ -1,4 +1,4 @@
-"""Pricing standards (#180): the suggestion, the commodity price, the deep-stock check and step, the report, the truck."""
+"""Pricing standards (#180): the suggestion, the commodity price, the Sat list, the truck; the deep-stock step is gone (#257)."""
 from datetime import timedelta
 from decimal import Decimal
 
@@ -10,9 +10,8 @@ from rest_framework.test import APIClient
 from apps.accounts.models import User
 from apps.core.models import AppSetting
 from apps.inventory.models import (
-    BulkPriceChange, Category, Item, ItemHistory, ManifestRow, ProcessingRow, Product, PurchaseOrder, Vendor,
+    BulkPriceChange, Category, Item, ManifestRow, ProcessingRow, Product, PurchaseOrder, Vendor,
 )
-from apps.inventory.services import bulk_price
 from apps.inventory.services import pricing_standards as ps
 
 D = Decimal
@@ -47,9 +46,9 @@ class SuggestAndPriceTests(TestCase):
 
     def test_owner_settings_change_the_share_and_bad_values_fall_back(self):
         AppSetting.objects.create(key='pricing_commodity_name_share', value=0.7)
-        AppSetting.objects.create(key='pricing_deep_min_units', value='lots')
+        AppSetting.objects.create(key='pricing_commodity_sit_days', value='lots')
         s = ps.standards()
-        self.assertEqual((s.name_share, s.deep_min_units), (D('0.7'), 24))
+        self.assertEqual((s.name_share, s.sit_days), (D('0.7'), 60))
         self.assertEqual(ps.commodity_price(ps.NAME_BRAND, '10', s), D('7.00'))
 
 
@@ -99,63 +98,18 @@ class CheckInLineTests(Base):
         self.assertEqual(c.post(f'/api/inventory/pricing-standards/product/{p.pk}/mark/', {'standard': 'x'}, format='json').status_code, 400)
 
 
-class DeepStockTests(Base):
-    def test_not_on_pace_is_due_one_step_and_the_step_is_applied_only_on_approval(self):
+class DeepStockRetiredTests(Base):
+    def test_the_markdown_step_is_gone_and_nothing_marks_a_price_down(self):
+        """#257 (Bill 12-07): nothing is ever marked down; a Price only drops through ThriftBucks."""
         p = self._product('Serta King Pillow')
-        units = self._units(p, 30)                                          # 30 on the shelf for 20 days
-        self._units(p, 2, status='sold', sold_days_ago=5)                   # 2 sold since: 0.1 a day
-        row = ps.deep_stock()['rows'][0]
-        self.assertEqual((row['status'], row['units'], row['sold'], row['on_pace']), ('due', 30, 2, False))
-        self.assertEqual((row['new_low'], row['pct_now'], row['pct_after']), ('5.50', 65, 55))
-        units[0].refresh_from_db()
-        self.assertEqual(units[0].price, D('6.50'))                         # the list changes nothing
-
-        self.assertEqual(self._client(self.clerk).post('/api/inventory/pricing-standards/deep-stock/step/',
-                                                       {'product_ids': [p.pk]}, format='json').status_code, 403)
-        res = self._client(self.manager).post('/api/inventory/pricing-standards/deep-stock/step/',
-                                              {'product_ids': [p.pk]}, format='json')
-        self.assertEqual(res.status_code, 201)
-        change = BulkPriceChange.objects.get()
-        self.assertEqual((change.rule['standard'], change.rule['product_id'], change.item_count), ('deep_stock', p.pk, 30))
-        self.assertEqual(Item.objects.filter(product=p, status='on_shelf', price=D('5.50')).count(), 30)
-        self.assertEqual(ItemHistory.objects.filter(event_type='price_change').count(), 30)
-        self.assertEqual(len(res.json()['changes'][0]['items']), 30)        # what the reprint needs
-
-        again = ps.deep_stock()['rows'][0]                                  # the next check is two weeks on
-        self.assertEqual((again['status'], again['last_step']), ('waiting', self.today.isoformat()))
-        report = ps.stepped()
-        self.assertEqual((len(report), report[0]['units'], report[0]['pct_before'], report[0]['pct_after']), (1, 30, 65, 55))
-        bulk_price.undo(change, self.manager)                               # Bulk work's undo puts it back
-        self.assertEqual(Item.objects.filter(product=p, price=D('6.50')).count(), 32)
-        self.assertEqual(ps.deep_stock()['rows'][0]['status'], 'due')      # an undone step does not count
-
-    def test_on_pace_waiting_the_floor_and_under_the_unit_count(self):
-        fast = self._product('Fast Seller')
-        self._units(fast, 24)
-        self._units(fast, 30, status='sold', sold_days_ago=3)               # 1.5 a day: sells out in time
-        young = self._product('Just Out')
-        self._units(young, 25, days_ago=5)                                  # first check on day 14
-        low = self._product('At The Floor')
-        self._units(low, 25, price='3.00')                                  # 30% of $10 already
-        few = self._product('Only Twenty')
-        self._units(few, 20)
-        mixed = self._product('Amazing Item')
-        self._units(mixed, 20, price='2.00')
-        self._units(mixed, 5, price='9.00')                                 # unlike items under one name
-        rows = {r['title']: r for r in ps.deep_stock()['rows']}
-        self.assertEqual(set(rows), {'Fast Seller', 'Just Out', 'At The Floor', 'Amazing Item'})
-        self.assertEqual(rows['Amazing Item']['status'], 'mixed')
-        self.assertEqual(rows['Fast Seller']['status'], 'on_pace')
-        self.assertEqual(rows['Just Out']['status'], 'waiting')
-        self.assertEqual(rows['At The Floor']['status'], 'at_floor')
-        with self.assertRaises(ps.StandardError):
-            ps.step(self.manager, [fast.pk, young.pk, low.pk, mixed.pk])
-
-    def test_a_commodity_stops_at_its_own_floor(self):
-        p = self._product('Tide Pods', standard=ps.NAME_BRAND)
-        self._units(p, 24, price='5.00', days_ago=70)                       # past 8 weeks: never on pace
-        row = ps.deep_stock()['rows'][0]
-        self.assertEqual((row['status'], row['new_low'], row['floor_share']), ('due', '4.50', 0.45))
+        self._units(p, 30)
+        manager = self._client(self.manager)
+        for url in ('deep-stock/', 'deep-stock/step/', 'stepped/'):
+            res = manager.post(f'/api/inventory/pricing-standards/{url}', {'product_ids': [p.pk]}, format='json')
+            self.assertEqual(res.status_code, 404, url)
+        self.assertFalse(hasattr(ps, 'step'))
+        self.assertEqual(Item.objects.filter(product=p, price=D('6.50')).count(), 30)
+        self.assertEqual(BulkPriceChange.objects.count(), 0)
 
 
 class ReportsAndTruckTests(Base):

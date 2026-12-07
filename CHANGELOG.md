@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.355.0] -->
-<!-- Last reviewed: 2026-12-07 (2.355.0) -->
+<!-- Line 1 release: ## [2.356.0] -->
+<!-- Last reviewed: 2026-12-07 (2.356.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,19 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.356.0] - 2026-12-07
+
+User-facing theme: **Clean Restrooms rotation, next-truck pricing switch**
+
+> **For Bill:** Each week one person owns the restrooms; on Monday and Thursday they get a Clean Restrooms pop-up at clock-in, and Retail QA shows who has it and whether it was done. Preprocessing can now price by Type and Few/Deep: it's off until you turn it on for the next truck. The Deep stock markdown step is gone.
+
+### Added
+- Clean Restrooms rotation (Carrie): one person owns the restrooms a week at a time, in turn (Carrie this week, then Jess, then the other Retail staff A-Z). On Monday and Thursday, when that week's person is clocked in, a "Clean Restrooms" pop-up asks for Done (records it) or Later. Retail QA has a Clean Restrooms card: who has this week, Mon/Thu Done or Missed, swap a week, edit the order. Dash Update #256.
+- Preprocessing: first Price by Type and Few/Deep (Bill 12-07: "Yes, next truck"). Behind a switch (Settings > Inventory, off until the next truck). On: the Price step prices each line by its Type (Everyday, Toys, Big, Home, Tech, Seasonal, Apparel, Not sure) and how many identical units there are on the truck and the floor (Few 1-9, Deep 10+); Christmas 65% until Dec 20; Apparel Deep has set Prices ($2 / $3 / $5 by retail); Deep Tech and Seasonal start at 40%. Send carries Type and Few/Deep onto the Processing rows and check-in onto the items. Dash Update #257.
+
+### Removed
+- Pricing standards: the Deep stock markdown step, its Stepped report and its six settings (never used in prod). Nothing is ever marked down; a Price only drops through ThriftBucks. Dash Update #257.
 
 ## [2.355.0] - 2026-12-07
 

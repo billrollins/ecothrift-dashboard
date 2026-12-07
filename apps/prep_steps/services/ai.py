@@ -24,6 +24,7 @@ from django.utils import timezone
 
 from apps.prep_steps.models import PrepAction, PrepLine
 from apps.prep_steps.services import changes as ch
+from apps.prep_steps.services import rules as R
 from apps.prep_steps.services.rules import CLASSES, MIXED, class_share, house_round, pack_words
 
 logger = logging.getLogger(__name__)
@@ -134,7 +135,15 @@ Return {"id", "retail", "ok", "why"}."""
 
 
 def _job_price() -> str:
-    classes = '\n'.join(f'- {code}: {label}' for code, (_s, label) in CLASSES.items())
+    if R.type_depth_on():  # #257: the AI picks the Type; code counts the depth
+        types = '\n'.join(f'- {code}: {label}' for code, (_k, label, _f, _d) in R.TYPES.items())
+        return COMMON + f"""
+
+Give each line its price type (what kind of thing it is). Commodities (everyday consumables with a steady price) are \
+S1 (name brand) or PL (store brand). Otherwise one of:
+{types}
+Today is {timezone.localdate():%B %d, %Y}. Return {{"id", "price_class", "why"}}."""
+    classes ='\n'.join(f'- {code}: {label}' for code, (_s, label) in CLASSES.items())
     return COMMON + f"""
 
 Give each line its price class. The store tags most things at about 55% of retail; the class moves that:
@@ -244,6 +253,17 @@ def _post_retail(x: PrepLine, a: dict, ctx: dict) -> list[dict]:
 
 def _post_price(x: PrepLine, a: dict, ctx: dict) -> list[dict]:
     code = str(a.get('price_class') or '').upper()
+    if R.type_depth_on() and (code in R.TYPES or R.is_type_depth(code)):
+        if 'depths' not in ctx:
+            ctx['depths'] = R.run_depths([x])
+        units = ctx['depths'].get(x.pk, max(1, x.qty or 1))
+        code = f"{code.partition('-')[0]}-{'D' if units >= R.DEEP_UNITS else 'F'}"
+        why = str(a.get('why') or 'AI type')
+        price, words = R.type_depth_price(code, x.retail, ctx['target'])
+        out = [{'line': x.pk, 'field': 'price_class', 'new': code, 'reason': f'{why}; {units} identical units'}]
+        if price is not None:
+            out.append({'line': x.pk, 'field': 'price', 'new': price, 'reason': f'{words}: {why}'})
+        return out
     if code not in CLASSES:
         return []
     why = str(a.get('why') or 'AI class')

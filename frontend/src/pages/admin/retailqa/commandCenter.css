@@ -262,3 +262,15 @@
 .cc-page .nudged{font-size:11.5px;color:#8e948a;white-space:nowrap}
 
 .cc-page .hide{display:none!important}
+
+/* #256 restroom rotation: fixed height, never squeezes or moves on data */
+.cc-page .rotation{flex:none}
+.cc-page .rotation .rows{margin-top:6px}
+.cc-page .rotation .row{grid-template-columns:84px minmax(0,1fr) auto;height:38px}
+.cc-page .rotation .row.current::before{background:var(--good)}
+.cc-page .rotation .row.current .name{font-weight:600}
+.cc-page .rotation .owner{display:flex;align-items:center;min-width:0}
+.cc-page .rotation select.pick{font:inherit;font-size:12.5px;font-weight:500;border:1px solid var(--line2);color:var(--ink);background:#fff;border-radius:6px;padding:3px 6px;width:170px}
+.cc-page .rotation .swapped{margin-left:8px;font-size:11.5px;font-weight:500;color:var(--warn-text);white-space:nowrap}
+.cc-page .rotation .days{display:flex;gap:6px;justify-content:flex-end}
+.cc-page .rotation .days .chip{min-width:108px}
