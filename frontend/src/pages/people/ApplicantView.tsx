@@ -23,6 +23,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import {
   addNote,
   bookInterviewForApplicant,
+  deleteDraft,
   getApplication,
   getResumeBlob,
   inviteToInterview,
@@ -30,6 +31,9 @@ import {
   previewBookInterview,
   previewInvite,
   previewRemindToBook,
+  previewDraft,
+  saveDraft,
+  sendDraft,
   setRating,
   setStage,
   stopTexts,
@@ -38,6 +42,7 @@ import {
   type ApplicationDetail,
   type Job,
   type Option,
+  type SavedDraft,
   type Stage,
 } from '../../api/hiring.api';
 import { ccTokens } from '../../theme';
@@ -49,7 +54,7 @@ import { CandidateMarks, CopyValue, OutreachCard } from './outreachUi';
 import { OfferCard, OfferDialog } from './offerUi';
 import { StartOnboardingDialog } from './onboardingUi';
 import { PracticeChip } from './PracticeDialog';
-import { FollowUpDialog } from './ReplyUi';
+import { FollowUpDialog, TEXT_DONE } from './ReplyUi';
 import { answerText, errorText, shortDate, STAGE_LABEL, STAGES } from './peopleUi';
 import { IconBack as ArrowBackIcon, IconClose as CloseIcon } from '../../icons/ecoIcons';
 import { StaffLink } from '../../components/staff/StaffLink';
@@ -224,6 +229,36 @@ export function ApplicantView({
       return false;
     } finally {
       setBusy(false);
+    }
+  }
+
+  /** A saved draft (Dash #250): open it in the review to edit, send, or save again. */
+  async function openDraft(draft: SavedDraft) {
+    if (!app) return;
+    let saved: ApplicationDetail | null = null;
+    try {
+      const done = await review({
+        title: `Draft for ${app.first_name}`,
+        preview: () => previewDraft(app.id, draft.id),
+        commit: async (email, text) => (await sendDraft(app.id, draft.id, email, text)).data,
+        skipLabel: 'Send the text only',
+        saveDraft: async (words, text) => {
+          saved = (await saveDraft(app.id, { ...words, text, draft: draft.id })).data.application;
+        },
+      });
+      if (saved) {
+        await refreshWith(saved);
+        enqueueSnackbar('Draft saved.', { variant: 'success' });
+      }
+      if (!done) return; // Cancel or Save draft: nothing sent
+      await refreshWith(done.application);
+      const parts = [
+        done.sent === true ? `emailed to ${app.email}` : done.sent === false ? 'the email did not send (the draft is kept)' : '',
+        done.text_status ? TEXT_DONE[done.text_status] ?? '' : '',
+      ].filter(Boolean);
+      enqueueSnackbar(`Draft: ${parts.join(', ') || 'done'}.`, { variant: done.sent === false ? 'warning' : 'success', autoHideDuration: 9000 });
+    } catch (err) {
+      enqueueSnackbar(errorText(err, 'Could not open the draft.'), { variant: 'error' });
     }
   }
 
@@ -623,6 +658,45 @@ export function ApplicantView({
     </Section>
   );
 
+  // Dash #250: emails saved to send later. Only there when there is one.
+  const drafts =
+    app.drafts.length > 0 ? (
+      <Section title="Drafts" count={app.drafts.length}>
+        <Box sx={{ ...card, py: { xs: 0.5, md: 0.75 } }}>
+          {app.drafts.map((d) => (
+            <Box
+              key={d.id}
+              sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 1, borderBottom: `1px solid ${ccTokens.line}`, '&:last-child': { borderBottom: 0 } }}
+            >
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <Typography noWrap sx={{ fontWeight: 600, fontSize: 15 }}>
+                  {d.subject}
+                </Typography>
+                <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>
+                  {d.by_name} · {new Date(d.updated_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
+                  {d.text ? ' · with a text' : ''}
+                </Typography>
+              </Box>
+              <Button size="small" variant="outlined" disabled={busy} onClick={() => void openDraft(d)}>
+                Open
+              </Button>
+              <Button
+                size="small"
+                color="inherit"
+                disabled={busy}
+                onClick={() => {
+                  if (window.confirm(`Delete the draft "${d.subject}"? Nothing was sent.`))
+                    void run(() => deleteDraft(app.id, d.id), 'Could not delete the draft.');
+                }}
+              >
+                Delete
+              </Button>
+            </Box>
+          ))}
+        </Box>
+      </Section>
+    ) : null;
+
   const notes = (
     <Section title="Notes and history" count={app.events.length}>
       <Box sx={card}>
@@ -811,6 +885,7 @@ export function ApplicantView({
           {answers}
           {interviews}
           {offers}
+          {drafts}
           {notes}
           {details}
         </>
@@ -859,6 +934,7 @@ export function ApplicantView({
               {offers}
             </Box>
             <Box sx={{ minWidth: 0 }}>
+              {drafts}
               {notes}
               {details}
             </Box>

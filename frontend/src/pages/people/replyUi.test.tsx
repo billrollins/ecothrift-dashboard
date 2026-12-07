@@ -46,3 +46,12 @@ describe('Follow up / Not now written by AI (Dash #192)', () => {
     expect(screen.getByRole('button', { name: 'Writing… 6s' })).toBeDisabled();
   });
 });
+
+describe('Saved drafts (Dash #250)', () => {
+  it('a saved draft says its words are the saved ones', () => {
+    render(<EmailCompose draft={{ ...AI_DRAFT, saved: true, source: 'A saved draft. Read it before you send.' }} onChange={() => undefined} />);
+    expect(screen.getByText('A saved draft. Read it before you send.')).toBeInTheDocument();
+    expect(screen.getByText('The saved words, as they will go out.')).toBeInTheDocument();
+    expect(screen.queryByText('Edit the template')).not.toBeInTheDocument();
+  });
+});

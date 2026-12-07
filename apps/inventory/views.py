@@ -7182,7 +7182,11 @@ class ProductViewSet(viewsets.ModelViewSet):
         except (TypeError, ValueError):
             limit = 25
         search = (request.query_params.get('search') or request.query_params.get('q') or '').strip()
-        orders = product_check_in_order_options(search=search, limit=limit)
+        try:
+            current_id = int(request.query_params.get('current') or 0) or None
+        except (TypeError, ValueError):
+            current_id = None
+        orders = product_check_in_order_options(search=search, limit=limit, current_id=current_id)
         return Response({'orders': orders})
 
     @action(detail=True, methods=['post'], url_path='check-in')

@@ -19,7 +19,7 @@ ANSWER = {
 CONTEXT = 'some confusion: we only have 1 location. no transportation means we need to pass'
 
 
-class ReplyTests(Base):
+class ReplyBase(Base):
     def setUp(self):
         super().setUp()
         from apps.texting import service as texting
@@ -45,6 +45,8 @@ class ReplyTests(Base):
         self.assertEqual(job['status'], 'done', job.get('error'))
         return started.data['id'], job['result'], llm
 
+
+class ReplyTests(ReplyBase):
     def test_draft_uses_the_context_and_the_application(self):
         app = self.make_app()
         job_id, result, llm = self.draft(app)
@@ -147,3 +149,94 @@ class ReplyTests(Base):
         self.assertEqual(response.status_code, 400)
         app.refresh_from_db()
         self.assertEqual(app.stage, 'new')
+
+
+class SavedDraftTests(ReplyBase):
+    """Dash #250: save the email as a draft, open it later, send (logged like a Follow-up) or delete."""
+
+    def save(self, app, **extra):
+        payload = {'subject': 'Would Restoration interest you?', 'body': 'Hi Dana,\n\nWould Restoration suit you?', **extra}
+        response = self.staff.post(f'/api/hiring/applications/{app.pk}/drafts/', payload, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        return response.data
+
+    def test_save_shows_on_the_applicant_and_sends_nothing(self):
+        app = self.make_app()
+        job_id, result, _ = self.draft(app)
+        data = self.save(app, subject=result['email']['subject'], body=result['email']['body'], context=CONTEXT,
+                         ai=True, text=ANSWER['text'])
+        self.assertEqual(len(mail.outbox), 0)
+        drafts = data['application']['drafts']
+        self.assertEqual([(d['id'], d['subject'], d['ai'], d['text']) for d in drafts],
+                         [(data['draft'], 'About your application', True, ANSWER['text'])])
+        # Save again on the same draft: updated, not a second one.
+        again = self.save(app, draft=data['draft'], subject='New subject')
+        self.assertEqual([d['subject'] for d in again['application']['drafts']], ['New subject'])
+        self.assertEqual(self.staff.get(f'/api/hiring/applications/{app.pk}/').data['drafts'][0]['id'], data['draft'])
+
+    def test_open_then_send_logs_a_follow_up_and_clears_the_draft(self):
+        app = self.make_app()
+        draft_id = self.save(app, context='ask about Restoration')['draft']
+        preview = self.staff.get(f'/api/hiring/applications/{app.pk}/drafts/{draft_id}/').data
+        email = preview['email']
+        self.assertEqual((email['key'], email['to'], email['saved'], email['values']),
+                         ('follow_up', ['dana@example.com'], True, {}))
+        self.assertIsNone(preview['text'])  # no text saved
+        response = self.staff.post(f'/api/hiring/applications/{app.pk}/drafts/{draft_id}/send/', {
+            'email': {'subject': email['subject'], 'body': email['body'] + '\n\nThanks!'},
+        }, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertTrue(response.data['sent'])
+        self.assertEqual(response.data['application']['drafts'], [])
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn('Would Restoration suit you?', mail.outbox[0].body)
+        event = app.events.get(text='Emailed: Follow-up email (edited)')
+        self.assertEqual((event.data['draft'], event.data['ai'], event.data['context']),
+                         (draft_id, False, 'ask about Restoration'))
+        app.refresh_from_db()
+        self.assertEqual(app.stage, 'new')
+
+    def test_a_failed_send_keeps_the_draft(self):
+        from apps.hiring import emails
+
+        app = self.make_app()
+        draft_id = self.save(app)['draft']
+        with mock.patch.object(emails, 'send', return_value=False):
+            response = self.staff.post(f'/api/hiring/applications/{app.pk}/drafts/{draft_id}/send/', {}, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertFalse(response.data['sent'])
+        self.assertEqual(len(response.data['application']['drafts']), 1)
+
+    def test_delete_and_other_applicants_drafts(self):
+        app = self.make_app()
+        other = self.make_app(email='sam@example.com', phone='(402) 555-0123')
+        draft_id = self.save(other)['draft']
+        for url in (f'drafts/{draft_id}/', f'drafts/{draft_id}/send/', f'drafts/{draft_id}/delete/'):
+            call = self.staff.get if url.endswith(f'{draft_id}/') else self.staff.post
+            self.assertEqual(call(f'/api/hiring/applications/{app.pk}/{url}', {}, format='json').status_code, 400, url)
+        self.assertEqual(len(mail.outbox), 0)
+        response = self.staff.post(f'/api/hiring/applications/{other.pk}/drafts/{draft_id}/delete/', {}, format='json')
+        self.assertEqual((response.status_code, response.data['drafts']), (200, []))
+
+    def test_a_draft_needs_a_subject_and_a_message(self):
+        app = self.make_app()
+        for payload in ({'subject': '', 'body': 'x'}, {'subject': 'x', 'body': '  '}):
+            response = self.staff.post(f'/api/hiring/applications/{app.pk}/drafts/', payload, format='json')
+            self.assertEqual(response.status_code, 400, payload)
+
+    def test_the_one_off_command_reads_the_subject_line(self):
+        import io
+        import tempfile
+
+        from django.core.management import call_command
+
+        app = self.make_app()
+        with tempfile.NamedTemporaryFile('w', suffix='.txt', delete=False, encoding='utf-8') as f:
+            f.write('Subject: Eco-Thrift: would Restoration interest you?\n\nHi Dana,\n\nRestoration?\n\nThanks,\nBill')
+        out = io.StringIO()
+        call_command('hiring_save_draft', app.pk, file=f.name, stdout=out)
+        draft = app.drafts.get()
+        self.assertEqual((draft.subject, draft.body), ('Eco-Thrift: would Restoration interest you?',
+                                                       'Hi Dana,\n\nRestoration?\n\nThanks,\nBill'))
+        self.assertIn(f'Saved draft {draft.pk}', out.getvalue())
+        self.assertEqual(len(mail.outbox), 0)

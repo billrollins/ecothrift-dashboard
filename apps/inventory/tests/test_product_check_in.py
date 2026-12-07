@@ -160,6 +160,16 @@ class ProductCheckInOrdersEndpointTests(ProductCheckInBase):
         self.assertTrue(orders[0]['is_default'])
         self.assertEqual(orders[0]['id'], self.misfit_order.id)
 
+    def test_current_order_listed_first(self):
+        # #251: the order open in Processing comes first so the check-in window defaults to it.
+        resp = self.client.get(f'/api/inventory/products/check-in-orders/?current={self.order.id}')
+        self.assertEqual(resp.status_code, 200, resp.data)
+        orders = resp.data['orders']
+        self.assertEqual(orders[0]['id'], self.order.id)
+        self.assertFalse(orders[0]['is_default'])
+        self.assertIn(self.misfit_order.id, [o['id'] for o in orders])
+        self.assertEqual(len({o['id'] for o in orders}), len(orders))
+
 
 class ItemListFilterSortTests(ProductCheckInBase):
     def setUp(self):

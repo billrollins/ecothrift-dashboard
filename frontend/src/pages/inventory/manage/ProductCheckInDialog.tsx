@@ -99,6 +99,20 @@ export interface ProductCheckInDialogProps {
   onOpenProduct: () => void;
   /** When set (workbench embedded), skip navigate-to-manage and call this instead. */
   onSuccess?: (result: ProductCheckInSuccessResult) => void;
+  /** The order in context (e.g. the order open in Processing). Defaults Purchase order to it; else MISFIT (#251). */
+  defaultOrderId?: number | null;
+}
+
+/** Order picked when the window opens: the order in context, else the default (MISFIT) order, else the first. */
+export function pickInitialCheckInOrder(
+  options: ProductCheckInOrderOption[],
+  defaultOrderId?: number | null,
+): ProductCheckInOrderOption | undefined {
+  return (
+    (defaultOrderId ? options.find((o) => o.id === defaultOrderId) : undefined)
+    ?? options.find((o) => o.is_default)
+    ?? options[0]
+  );
 }
 
 export function ProductCheckInDialog({
@@ -108,6 +122,7 @@ export function ProductCheckInDialog({
   onClose,
   onOpenProduct,
   onSuccess,
+  defaultOrderId = null,
 }: ProductCheckInDialogProps) {
   const navigate = useNavigate();
   const { enqueueSnackbar } = useSnackbar();
@@ -129,7 +144,7 @@ export function ProductCheckInDialog({
   const [estimate, setEstimate] = useState<RestorationRequestForm>(EMPTY_REQUEST);
 
   const debouncedOrderSearch = useDebouncedValue(orderSearch, 300);
-  const ordersQuery = useProductCheckInOrders(debouncedOrderSearch, open);
+  const ordersQuery = useProductCheckInOrders(debouncedOrderSearch, open, defaultOrderId);
   const orderOptions = ordersQuery.data ?? [];
 
   const qtyValue = useMemo(() => parseCheckInQuantity(quantity), [quantity]);
@@ -158,9 +173,9 @@ export function ProductCheckInDialog({
 
   useEffect(() => {
     if (!open || selectedOrder || !orderOptions.length) return;
-    const defaultOrder = orderOptions.find((o) => o.is_default) ?? orderOptions[0];
+    const defaultOrder = pickInitialCheckInOrder(orderOptions, defaultOrderId);
     if (defaultOrder) setSelectedOrder(defaultOrder);
-  }, [open, orderOptions, selectedOrder]);
+  }, [open, orderOptions, selectedOrder, defaultOrderId]);
 
   useEffect(() => {
     if (salvageLocked && dispatch !== 'salvage') setDispatch('salvage');

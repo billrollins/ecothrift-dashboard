@@ -1354,12 +1354,14 @@ export function useDeleteCategory() {
   });
 }
 
-export function useProductCheckInOrders(search: string, enabled = true) {
+export function useProductCheckInOrders(search: string, enabled = true, currentOrderId?: number | null) {
   const q = search.trim();
+  const current = currentOrderId ?? undefined;
   return useQuery({
-    queryKey: ['productCheckInOrders', q],
+    queryKey: ['productCheckInOrders', q, current ?? null],
     queryFn: async () => {
-      const { data } = await getProductCheckInOrders(q ? { search: q } : undefined);
+      const params = { ...(q ? { search: q } : {}), ...(current ? { current } : {}) };
+      const { data } = await getProductCheckInOrders(Object.keys(params).length ? params : undefined);
       return data.orders;
     },
     enabled,

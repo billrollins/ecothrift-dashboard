@@ -274,6 +274,55 @@ class ApplicationViewSet(viewsets.ModelViewSet):
                                       text=data.get('text'), by=request.user)
         return Response({**result, 'application': ApplicationDetailSerializer(self._fresh(application)).data})
 
+    # ── Saved drafts (Dash #250): save now, open in the review later, send or delete ──
+
+    def _draft(self, application, draft_id):
+        from apps.hiring.models import ApplicationDraft
+
+        draft = ApplicationDraft.objects.filter(pk=draft_id, application=application).select_related(
+            'application').first() if str(draft_id).isdigit() else None
+        if draft is None:
+            raise ValidationError({'detail': 'That draft is gone.'})
+        return draft
+
+    @action(detail=True, methods=['post'], url_path='drafts')
+    def save_draft(self, request, pk=None):
+        """Save the email as a draft: ``subject``, ``body``, ``text`` (optional), ``context`` and ``ai`` (from a
+        Follow up), ``draft`` (an id: update that one). Nothing is sent."""
+        from apps.hiring import reply
+
+        application = self.get_object()
+        data = request.data if isinstance(request.data, dict) else {}
+        draft = self._draft(application, data['draft']) if data.get('draft') else None
+        saved = reply.save_draft(application, subject=data.get('subject'), body=data.get('body'),
+                                 text=data.get('text') or '', context=data.get('context') or '',
+                                 ai=data.get('ai') in (True, 'true', '1', 1), by=request.user, draft=draft)
+        return Response({'draft': saved.pk, 'application': ApplicationDetailSerializer(self._fresh(application)).data})
+
+    @action(detail=True, methods=['get'], url_path=r'drafts/(?P<draft_id>\d+)')
+    def draft_preview(self, request, pk=None, draft_id=None):
+        """The review screen's email and text for a saved draft."""
+        from apps.hiring import reply
+
+        return Response(reply.draft_preview(self._draft(self.get_object(), draft_id)))
+
+    @action(detail=True, methods=['post'], url_path=r'drafts/(?P<draft_id>\d+)/send')
+    def draft_send(self, request, pk=None, draft_id=None):
+        """Send the saved draft as reviewed (``email``, ``text`` like Follow up); logged as a Follow-up email."""
+        from apps.hiring import reply
+
+        application = self.get_object()
+        data = request.data if isinstance(request.data, dict) else {}
+        result = reply.send_draft(self._draft(application, draft_id), email=data.get('email'), text=data.get('text'),
+                                  by=request.user)
+        return Response({**result, 'application': ApplicationDetailSerializer(self._fresh(application)).data})
+
+    @action(detail=True, methods=['post'], url_path=r'drafts/(?P<draft_id>\d+)/delete')
+    def draft_delete(self, request, pk=None, draft_id=None):
+        application = self.get_object()
+        self._draft(application, draft_id).delete()
+        return Response(ApplicationDetailSerializer(self._fresh(application)).data)
+
     @action(detail=True, methods=['post'], url_path='texts-stop')
     def texts_stop(self, request, pk=None):
         """They asked not to be texted: recorded like a STOP (house standard texting.md)."""

@@ -13,7 +13,7 @@ import {
 } from '@mui/material';
 import { useSnackbar } from 'notistack';
 import { useEffect, useState } from 'react';
-import { draftReply, sendFollowUp, type ApplicationDetail, type ReplyWhich } from '../../api/hiring.api';
+import { draftReply, saveDraft, sendFollowUp, type ApplicationDetail, type ReplyWhich } from '../../api/hiring.api';
 import { useEmailReview } from './EmailReview';
 import { errorText } from './peopleUi';
 
@@ -89,7 +89,7 @@ export function useAiReply(applicationId: number) {
   return { write, writing, seconds, error, setError };
 }
 
-const TEXT_DONE: Record<string, string> = {
+export const TEXT_DONE: Record<string, string> = {
   sent: 'texted',
   held: 'text held (texting is not live yet)',
   failed: 'the text could not be sent',
@@ -122,13 +122,23 @@ export function FollowUpDialog({
     const result = await ai.write('follow_up', context);
     if (!result) return;
     const { job, draft } = result;
+    let saved: ApplicationDetail | null = null;
     try {
       const done = await review({
         title: `Follow up with ${application.first_name}`,
         preview: async () => ({ data: { email: draft.email, text: draft.text } }),
         commit: async (email, text) => (await sendFollowUp(application.id, job, email, text)).data,
         skipLabel: 'Send the text only',
+        // Dash #250: keep it on the application to send later.
+        saveDraft: async (words, text) => {
+          saved = (await saveDraft(application.id, { ...words, text, context, ai: true })).data.application;
+        },
       });
+      if (saved) {
+        setContext('');
+        onDone(saved, 'Draft saved. It is under Drafts on this applicant.');
+        return;
+      }
       if (!done) return; // Cancel: back to the words, nothing sent
       setContext('');
       const parts = [

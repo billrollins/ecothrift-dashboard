@@ -2667,6 +2667,7 @@ export function ProcessingActiveCard({
           rowDetailsSeed={productEditorProductId == null ? newProductEditorSeed : undefined}
           rowDetailsSeedKey={productEditorProductId == null ? row.processing_row_id : undefined}
           onClose={closeProductEditor}
+          checkInOrderId={orderId}
           pagePaste={
             productEditorProductId == null ?
               { processingRowId: row.processing_row_id, onDraft: (r) => setPageRetail(r.retail) }

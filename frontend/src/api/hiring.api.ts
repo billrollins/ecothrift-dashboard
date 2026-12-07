@@ -209,6 +209,18 @@ export interface ApplicationDetail extends ApplicationRow {
   } | null;
   /** May we text them (Phase 6), and is texting live. */
   texting: TextingState;
+  /** Emails saved to send later (Dash #250), newest first. */
+  drafts: SavedDraft[];
+}
+
+export interface SavedDraft {
+  id: number;
+  subject: string;
+  body: string;
+  text: string;
+  ai: boolean;
+  by_name: string;
+  updated_at: string;
 }
 
 export interface Option {
@@ -277,6 +289,8 @@ export interface EmailDraft {
   notes?: InviteNotes | null;
   /** Written by AI from staff's words for this one email (Dash #192): no template behind it. */
   ai?: boolean;
+  /** A saved draft (Dash #250). */
+  saved?: boolean;
 }
 
 /** What to send: the edited template (linked values still {placeholders}), or nothing. */
@@ -687,6 +701,26 @@ export const sendFollowUp = (id: number, aiJob: string, email?: EmailChoice, tex
     `/hiring/applications/${id}/follow-up/`,
     { ai_job: aiJob, email, text },
   );
+
+// ── Saved drafts (Dash #250) ────────────────────────────────────────────────
+
+/** Save the email (and text) to send later; ``draft`` updates that one. Nothing is sent. */
+export const saveDraft = (
+  id: number,
+  data: { subject: string; body: string; text?: string; context?: string; ai?: boolean; draft?: number },
+) => api.post<{ draft: number; application: ApplicationDetail }>(`/hiring/applications/${id}/drafts/`, data);
+
+/** The review screen's email and text for a saved draft. */
+export const previewDraft = (id: number, draft: number) => api.get<EmailPreview>(`/hiring/applications/${id}/drafts/${draft}/`);
+
+export const sendDraft = (id: number, draft: number, email?: EmailChoice, text?: TextChoice) =>
+  api.post<{ sent: boolean | null; text_status: string | null; application: ApplicationDetail }>(
+    `/hiring/applications/${id}/drafts/${draft}/send/`,
+    { email, text },
+  );
+
+export const deleteDraft = (id: number, draft: number) =>
+  api.post<ApplicationDetail>(`/hiring/applications/${id}/drafts/${draft}/delete/`, {});
 
 /** Every email Eco-Thrift sends about hiring, in the order an applicant meets them. */
 export const EMAIL_TEMPLATES: { key: string; label: string; group: string; to: string; when: string }[] = [
@@ -1113,9 +1147,9 @@ export interface StaffRecord {
   start: string;
   end: string;
   last_review: string | null;
-  counts: { call_ins: number; no_shows: number; late: number; early: number; fixes: number };
+  counts: { call_ins: number; no_shows: number; missed: number; late: number; early: number; fixes: number };
   hours: { worked: number; scheduled: number };
-  rows: { call_ins: RecordRow[]; late: RecordRow[]; early: RecordRow[]; fixes: RecordRow[] };
+  rows: { call_ins: RecordRow[]; missed: RecordRow[]; late: RecordRow[]; early: RecordRow[]; fixes: RecordRow[] };
 }
 /** A person's record for a review: call-ins, no-shows, late in, left early, time fixes, hours (#243). */
 export const getStaffRecord = (user: number, days: number, sinceLast = false, exclude?: number | null) =>

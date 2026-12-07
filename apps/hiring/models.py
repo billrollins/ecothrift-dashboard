@@ -422,6 +422,33 @@ class ApplicationEvent(models.Model):
         return f'{self.application_id} {self.kind} @ {self.at}'
 
 
+class ApplicationDraft(models.Model):
+    """An email to one applicant, saved to send later (Bill 2026-12-04, Dash #250): subject, body and an optional
+    text. Opened in the usual review to edit, send (logged like a Follow-up email) or delete. Sent = deleted."""
+
+    application = models.ForeignKey(Application, on_delete=models.CASCADE, related_name='drafts')
+    subject = models.CharField(max_length=300)
+    body = models.TextField()
+    text = models.TextField(blank=True, default='')
+    # What the AI was told when it wrote it (Follow up), kept for the history line when it goes.
+    context = models.TextField(blank=True, default='')
+    ai = models.BooleanField(default=False)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+    )
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-updated_at', '-id']
+
+    def __str__(self):
+        return f'Draft {self.pk} for {self.application_id}: {self.subject}'
+
+
 # ── Onboarding (Phase 4) ────────────────────────────────────────────────────
 
 

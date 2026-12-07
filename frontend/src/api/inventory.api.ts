@@ -1858,6 +1858,8 @@ export interface ProductCheckInOrdersResponse {
 export function getProductCheckInOrders(params?: {
   search?: string;
   limit?: number;
+  /** The order in context (e.g. open in Processing): listed first so check-in defaults to it (#251). */
+  current?: number;
 }): Promise<{ data: ProductCheckInOrdersResponse }> {
   return api.get<ProductCheckInOrdersResponse>('/inventory/products/check-in-orders/', { params });
 }

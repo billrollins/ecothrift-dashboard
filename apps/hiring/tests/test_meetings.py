@@ -317,10 +317,49 @@ class RecordTests(MeetingPrivacyTests):
         TimeEntryChange.objects.create(entry=entry, action='edited', actor=self.boss, note='Forgot break')
         TimeEntryChange.objects.create(entry=entry, action='approved', actor=self.boss)  # not a fix
         data = _client(self.boss).get(f'/api/hiring/record/?user={self.worker.pk}&days=30').data
-        self.assertEqual(data['counts'], {'call_ins': 1, 'no_shows': 1, 'late': 1, 'early': 1, 'fixes': 1})
+        self.assertEqual(data['counts'], {'call_ins': 1, 'no_shows': 1, 'missed': 0, 'late': 1, 'early': 1, 'fixes': 1})
         self.assertEqual(data['rows']['late'][0]['minutes'], 20)
         self.assertEqual(data['rows']['early'][0]['minutes'], 30)
         self.assertEqual(data['hours'], {'worked': 9.2, 'scheduled': 12.0})  # 9:20-2:30 and 10-2, from the punches
+
+    def test_missed_not_logged(self):
+        """#249: a scheduled shift that ended with no punch and no call-in is a missed day; today before the shift ends,
+        future days, call-in days and deleted punches are handled."""
+        from datetime import datetime, time as t
+        from unittest import mock
+
+        from apps.hiring.record import record
+        from apps.hr.models import CallIn, Department, ScheduledShift, TimeEntry
+
+        dept = Department.objects.create(name='Processing test', slug='processing-test')
+        today = timezone.localdate()
+        tz = timezone.get_current_timezone()
+
+        def shift(day):
+            ScheduledShift.objects.create(employee=self.worker, date=day, department=dept, start_time=t(9), end_time=t(15))
+
+        missed_day, called_day, worked_day, deleted_day = (today - timedelta(days=n) for n in (2, 3, 4, 5))
+        for d in (missed_day, called_day, worked_day, deleted_day, today, today + timedelta(days=1)):
+            shift(d)
+        CallIn.objects.create(employee=self.worker, shift_date=called_day, kind='called_in')
+        TimeEntry.objects.create(employee=self.worker, date=worked_day, total_hours=6,
+                                 clock_in=timezone.make_aware(datetime.combine(worked_day, t(9)), tz))
+        TimeEntry.objects.create(employee=self.worker, date=deleted_day, total_hours=6, deleted_at=timezone.now(),
+                                 clock_in=timezone.make_aware(datetime.combine(deleted_day, t(9)), tz))
+        start, end = today - timedelta(days=10), today + timedelta(days=1)
+
+        noon = timezone.make_aware(datetime.combine(today, t(12)), tz)
+        with mock.patch('django.utils.timezone.now', return_value=noon):
+            data = record(self.worker, start, end)
+        self.assertEqual(data['counts']['missed'], 2)  # missed_day and the deleted-punch day; not today at noon
+        self.assertEqual([r['date'] for r in data['rows']['missed']], [missed_day.isoformat(), deleted_day.isoformat()])
+        self.assertEqual(data['rows']['missed'][0]['what'], 'Missed, not logged')
+        self.assertIn('Processing test', data['rows']['missed'][0]['detail'])
+
+        evening = timezone.make_aware(datetime.combine(today, t(16)), tz)
+        with mock.patch('django.utils.timezone.now', return_value=evening):
+            data = record(self.worker, start, end)
+        self.assertEqual(data['counts']['missed'], 3)  # today's shift is over now; tomorrow never counts
 
     def test_staff_cannot_read_a_record(self):
         response = _client(self.bystander).get(f'/api/hiring/record/?user={self.worker.pk}')

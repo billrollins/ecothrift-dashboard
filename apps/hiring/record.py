@@ -5,6 +5,8 @@ One answer for a period: the counts (the big numbers in the Review window and th
 rows behind each. Read only, from what Dash already keeps:
 
 - **Call-ins** and **no-shows**: ``hr.CallIn``.
+- **Missed, not logged** (#249): a scheduled day with no punch and no ``CallIn``, once the shift has ended (today counts
+  only after its last shift ends; future days never). Nobody logged why they weren't there.
 - **Late in** / **Left early**: each punch against that day's ``ScheduledShift``, more than ``GRACE`` minutes off. Only
   departments on fixed times count (``hr.fixed_schedule_departments``, Retail by default): the other departments flex,
   so their times are the plan, not a rule (owner 2026-10-21).
@@ -51,6 +53,23 @@ def record(user, start: date, end: date) -> dict:
     entries = list(TimeEntry.objects.filter(employee=user, date__gte=start, date__lte=end).order_by('date', 'clock_in'))
     worked = sum(float(e.total_hours or 0) for e in entries)
 
+    call_in_days = {c['date'] for c in call_ins}
+    tz = timezone.get_current_timezone()
+    now = timezone.now()
+    missed = []
+    for day, todays in shifts.items():
+        if day.isoformat() in call_in_days or any(e.date == day for e in entries):
+            continue
+        last = max(todays, key=lambda s: s.end_time)
+        if timezone.make_aware(datetime.combine(day, last.end_time), tz) > now:
+            continue  # not over yet: today before the shift ends, or a future day
+        first = min(todays, key=lambda s: s.start_time)
+        dept = first.department.name if first.department_id else ''
+        missed.append({'date': day.isoformat(), 'what': 'Missed, not logged',
+                       'detail': ' '.join(filter(None, [f'{_t(first.start_time)}–{_t(last.end_time)}', dept])),
+                       'note': 'No clock-in, no call-in'})
+    missed.sort(key=lambda r: r['date'], reverse=True)
+
     late, early = [], []
     for day, todays in shifts.items():
         punches = [e for e in entries if e.date == day]
@@ -60,7 +79,6 @@ def record(user, start: date, end: date) -> dict:
         last = max(todays, key=lambda s: s.end_time)
         if not (shift.department and shift.department.slug in fixed):
             continue  # flexible departments: the times are the plan
-        tz = timezone.get_current_timezone()
         starts = timezone.make_aware(datetime.combine(day, shift.start_time), tz)
         ends = timezone.make_aware(datetime.combine(day, last.end_time), tz)
         first_in = min(p.clock_in for p in punches)
@@ -90,11 +108,11 @@ def record(user, start: date, end: date) -> dict:
     return {
         'start': start.isoformat(), 'end': end.isoformat(), 'fixed_only': sorted(fixed),
         'counts': {
-            'call_ins': len(call_ins) - no_shows, 'no_shows': no_shows, 'late': len(late), 'early': len(early),
+            'call_ins': len(call_ins) - no_shows, 'no_shows': no_shows, 'missed': len(missed), 'late': len(late), 'early': len(early),
             'fixes': len(fixes),
         },
         'hours': {'worked': round(worked, 1), 'scheduled': round(scheduled_hours, 1)},
-        'rows': {'call_ins': call_ins, 'late': late, 'early': early, 'fixes': fixes},
+        'rows': {'call_ins': call_ins, 'missed': missed, 'late': late, 'early': early, 'fixes': fixes},
     }
 
 

@@ -1,28 +1,29 @@
 /**
- * A staff member's record for a review (#243): call-ins, no-shows, late in, left early, time fixes and hours, from the
+ * A staff member's record for a review (#243): call-ins, no-shows, missed days nobody logged (#249), late in, left early, time fixes and hours, from the
  * time clock and the Schedule (`GET /api/hiring/record/`, `apps/hiring/record.py`).
  *
- * - Full (the Review window's Record tab): the period (30 days, 90 days, since their last review), six big numbers,
+ * - Full (the Review window's Record tab): the period (30 days, 90 days, since their last review), seven big numbers,
  *   and the rows behind the one picked. The list keeps one height (4 to 8 rows, then it scrolls), so picking a number
  *   never moves the window.
- * - Compact (the Meeting window, as soon as the person is picked): the six numbers for the last 30 days, no list.
+ * - Compact (the Meeting window, as soon as the person is picked): the seven numbers for the last 30 days, no list.
  */
 import { Box, Chip, Stack, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { getStaffRecord, type RecordRow, type StaffRecord } from '../../api/hiring.api';
 
-type Key = 'call_ins' | 'no_shows' | 'late' | 'early' | 'fixes' | 'hours';
+type Key = 'call_ins' | 'no_shows' | 'missed' | 'late' | 'early' | 'fixes' | 'hours';
 const TILES: { key: Key; label: string }[] = [
   { key: 'call_ins', label: 'Call-ins' },
   { key: 'no_shows', label: 'No-shows' },
+  { key: 'missed', label: 'Missed, not logged' },
   { key: 'late', label: 'Late in' },
   { key: 'early', label: 'Left early' },
   { key: 'fixes', label: 'Time fixes' },
   { key: 'hours', label: 'Hours' },
 ];
 const EMPTY_TEXT: Record<Key, string> = {
-  call_ins: 'No call-ins.', no_shows: 'No no-shows.', late: 'Never late in.', early: 'Never left early.',
+  call_ins: 'No call-ins.', no_shows: 'No no-shows.', missed: 'No missed days.', late: 'Never late in.', early: 'Never left early.',
   fixes: 'No time fixes.', hours: '',
 };
 const ROW_H = 40;
@@ -65,7 +66,7 @@ export function RecordPanel({ userId, compact = false, exclude }: { userId: numb
           </Typography>
         </Stack>
       )}
-      <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: 'repeat(3, minmax(0, 1fr))', md: 'repeat(6, minmax(0, 1fr))' } }}>
+      <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: 'repeat(4, minmax(0, 1fr))', md: 'repeat(7, minmax(0, 1fr))' } }}>
         {TILES.map((t) => {
           const n = count(t.key);
           const hot = n != null && n > 0;
@@ -84,7 +85,7 @@ export function RecordPanel({ userId, compact = false, exclude }: { userId: numb
               }}
             >
               <Typography noWrap sx={{ fontSize: 11.5, fontWeight: 700, color: 'text.secondary' }}>{t.label}</Typography>
-              <Typography sx={{ fontSize: compact ? 20 : 26, fontWeight: 800, lineHeight: 1.2, color: hot ? (t.key === 'no_shows' ? 'error.main' : 'warning.dark') : 'text.primary' }}>
+              <Typography sx={{ fontSize: compact ? 20 : 26, fontWeight: 800, lineHeight: 1.2, color: hot ? (t.key === 'no_shows' || t.key === 'missed' ? 'error.main' : 'warning.dark') : 'text.primary' }}>
                 {!data ? '–' : t.key === 'hours' ? data.hours.worked : n}
               </Typography>
               {t.key === 'hours' && (
@@ -116,7 +117,7 @@ export function RecordPanel({ userId, compact = false, exclude }: { userId: numb
             )}
           </Box>
           <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 0.75 }}>
-            Late in and left early: fixed-time departments, more than 5 minutes off the shift.
+            Missed, not logged: a scheduled shift that ended with no clock-in and no call-in. Late in and left early: fixed-time departments, more than 5 minutes off the shift.
           </Typography>
         </Box>
       )}

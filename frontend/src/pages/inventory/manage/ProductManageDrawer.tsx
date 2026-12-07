@@ -105,6 +105,8 @@ export interface ProductManagePanelProps {
   onOpenItemsForProduct?: (productId: number, status?: string) => void;
   /** New product on a Processing row (#224): a box to paste a vendor's product page; the AI fills the product. */
   pagePaste?: { processingRowId: number; onDraft?: (result: PageDraftResult) => void };
+  /** The order in context (e.g. open in Processing): the check-in window defaults Purchase order to it (#251). */
+  checkInOrderId?: number | null;
 }
 
 type SectionTone = 'identity' | 'catalog' | 'tracking';
@@ -458,6 +460,7 @@ export function ProductManagePanel({
   onOpenProductCheckIns,
   onOpenItemsForProduct,
   pagePaste,
+  checkInOrderId = null,
 }: ProductManagePanelProps) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -1529,6 +1532,7 @@ export function ProductManagePanel({
       <ProductCheckInDialog
         open={checkInOpen}
         product={checkInProduct}
+        defaultOrderId={checkInOrderId}
         onClose={() => {
           setCheckInOpen(false);
           setCheckInProduct(null);

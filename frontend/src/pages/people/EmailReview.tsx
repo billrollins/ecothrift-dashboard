@@ -140,7 +140,11 @@ export function EmailCompose({
           </>
         ) : (
           <Typography variant="caption" color="text.secondary">
-            {draft.ai ? 'The AI’s words, as they will go out.' : 'The template’s words, as they will go out.'}
+            {draft.saved
+              ? 'The saved words, as they will go out.'
+              : draft.ai
+                ? 'The AI’s words, as they will go out.'
+                : 'The template’s words, as they will go out.'}
           </Typography>
         )}
       </Box>
@@ -302,6 +306,9 @@ export interface ReviewRun<T> {
   sendLabel?: string;
   /** "Book without emailing". Shown when the server allows it. */
   skipLabel?: string;
+  /** Save draft (Dash #250): keep the words (and the text, '' for none) on the application to send later. The
+   * review then closes as on Cancel (nothing sent); the caller says it was saved. */
+  saveDraft?: (email: { subject: string; body: string }, text: string) => Promise<void>;
 }
 
 function ReviewPanel({
@@ -350,6 +357,23 @@ function ReviewPanel({
       onDone(await run.commit(email, textChoice));
     } catch (err) {
       setError(errorText(err, 'That did not work. Nothing was sent.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function save() {
+    if (!words.subject.trim() || !words.body.trim()) {
+      setError('The email needs a subject and a message.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      await run.saveDraft!(words, text && textOn ? textWords : '');
+      onCancel();
+    } catch (err) {
+      setError(errorText(err, 'Could not save the draft.'));
     } finally {
       setBusy(false);
     }
@@ -427,6 +451,11 @@ function ReviewPanel({
               </Button>
             )}
           </>
+        )}
+        {run.saveDraft && (
+          <Button variant="outlined" onClick={() => void save()} disabled={busy}>
+            Save draft
+          </Button>
         )}
         <Button color="inherit" onClick={onCancel} disabled={busy}>
           Cancel

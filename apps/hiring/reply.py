@@ -5,7 +5,8 @@ email and a short text from his words, the application, the role and the store's
 usual review before send (``compose`` / EmailReview): he edits, sends or cancels.
 
 - The AI runs as a ``HiringAiJob`` (kind ``reply``) in the background like the other hiring AI (``ai.py``); the result
-  is the review's email draft and text draft. Nothing is saved or sent by drafting.
+  is the review's email draft and text draft. Nothing is sent by drafting; Save draft keeps it on the application
+  (``ApplicationDraft``, Dash #250) to open, send or delete later.
 - **Follow up** sends from the careers mailbox (``emails.send``) and logs on the application; no stage change.
 - **Not now** goes through ``services.mark_not_now`` (the one Not now path) with the AI's words.
 - The text goes from our number through ``texts.send_words`` → ``apps.texting.service.send``, which checks consent.
@@ -19,7 +20,7 @@ from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from apps.hiring import careers, compose, emails, texts
-from apps.hiring.models import Application, ApplicationEvent, HiringAiJob
+from apps.hiring.models import Application, ApplicationDraft, ApplicationEvent, HiringAiJob
 
 FOLLOW_UP = 'follow_up'
 NOT_NOW = 'not_now'
@@ -242,6 +243,12 @@ def send_follow_up(application: Application, *, job_id, email, text, by) -> dict
     original = drafted(application, job_id)
     if original is None:
         raise ValidationError({'detail': 'That draft is gone. Write it again.'})
+    return _send(application, original, email=email, text=text, by=by)
+
+
+def _send(application: Application, original: dict, *, email, text, by) -> dict:
+    """The follow-up as reviewed, against the words it started from (``original``: subject, body, text, context,
+    and ``ai``/``draft`` for the history line)."""
     review = compose.parse_text(text, compose.parse(email, user=by))
     if review.skip and review.text_body is None:
         raise ValidationError({'email': 'Nothing to send: no email and no text.'})
@@ -257,8 +264,9 @@ def send_follow_up(application: Application, *, job_id, email, text, by) -> dict
             application=application, kind=ApplicationEvent.KIND_EMAIL, by=by,
             text=('Emailed: Follow-up email' if sent else 'Email could not be sent: Follow-up email')
             + (' (edited)' if edited else ''),
-            data={'email': FOLLOW_UP, 'sent': sent, 'subject': subject, 'body': body, 'edited': edited, 'ai': True,
-                  'context': original['context']},
+            data={'email': FOLLOW_UP, 'sent': sent, 'subject': subject, 'body': body, 'edited': edited,
+                  'ai': original.get('ai', True), 'context': original['context'],
+                  **({'draft': original['draft']} if original.get('draft') else {})},
         )
     message = None
     if review.text_body is not None:
@@ -266,3 +274,48 @@ def send_follow_up(application: Application, *, job_id, email, text, by) -> dict
                                    edited=' '.join(review.text_body.split()) != ' '.join(original['text'].split()))
     application.save(update_fields=['updated_at'])
     return {'sent': sent, 'text_status': message.status if message is not None else None}
+
+
+# ── Saved drafts (Dash #250) ────────────────────────────────────────────────
+# An email (and text) saved to send later. Sent like a Follow-up email; sent = deleted. Not now stays a one-go action.
+
+SAVED_SOURCE = 'A saved draft. Read it before you send.'
+
+
+def save_draft(application: Application, *, subject, body, text='', context='', ai=False, by=None,
+               draft: ApplicationDraft | None = None) -> ApplicationDraft:
+    """Save (or update) a draft. Also the prod one-off path (``manage.py hiring_save_draft``)."""
+    subject = ' '.join(str(subject or '').split())[:300]
+    body = str(body or '').replace('\r\n', '\n').strip()[:8000]
+    if not subject:
+        raise ValidationError({'subject': 'The draft needs a subject.'})
+    if not body:
+        raise ValidationError({'body': 'The draft needs a message.'})
+    text = ' '.join(str(text or '').split())[:600]
+    if draft is None:
+        return ApplicationDraft.objects.create(
+            application=application, subject=subject, body=body, text=text, context=str(context or '')[:CONTEXT_MAX],
+            ai=bool(ai), created_by=by, updated_by=by,
+        )
+    draft.subject, draft.body, draft.text, draft.updated_by = subject, body, text, by
+    draft.save(update_fields=['subject', 'body', 'text', 'updated_by', 'updated_at'])
+    return draft
+
+
+def draft_preview(draft: ApplicationDraft) -> dict:
+    """The review screen's email and text for a saved draft."""
+    application = draft.application
+    email = compose.draft(FOLLOW_UP, to=application.email or '', template={'subject': draft.subject, 'body': draft.body},
+                          values={}, practice=application.is_practice)
+    email.update({'source': SAVED_SOURCE, 'ai': True, 'saved': True, 'skip_allowed': False})
+    return {'email': email, 'text': texts.draft_words(application, FOLLOW_UP, draft.text) if draft.text else None}
+
+
+def send_draft(draft: ApplicationDraft, *, email, text, by) -> dict:
+    """Send a saved draft as reviewed. The draft goes once the email is out (kept when it could not be sent)."""
+    original = {'subject': draft.subject, 'body': draft.body, 'text': draft.text, 'context': draft.context,
+                'ai': draft.ai, 'draft': draft.pk}
+    result = _send(draft.application, original, email=email, text=text, by=by)
+    if result['sent'] is not False:
+        draft.delete()
+    return result

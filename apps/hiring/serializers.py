@@ -221,14 +221,26 @@ class ApplicationDetailSerializer(ApplicationListSerializer):
     booking_link = serializers.SerializerMethodField()
     onboarding = serializers.SerializerMethodField()
     texting = serializers.SerializerMethodField()
+    drafts = serializers.SerializerMethodField()
 
     class Meta(ApplicationListSerializer.Meta):
         fields = ApplicationListSerializer.Meta.fields + [
             'answers', 'events', 'resume_file', 'sms_consent', 'sms_consent_at', 'not_now_note', 'not_now_stage',
             'not_now_reason_label', 'not_now_email_status', 'not_now_email_subject', 'not_now_email_body', 'not_now_at',
             'received_email_sent', 'employee', 'interviews', 'offers', 'booking_link', 'invited_at', 'onboarding',
-            'texting',
+            'texting', 'drafts',
         ]
+
+    def get_drafts(self, obj):
+        """Emails saved to send later (Dash #250), newest first."""
+        rows = obj.drafts.select_related('updated_by', 'created_by')
+        out = []
+        for d in rows:
+            who = d.updated_by or d.created_by
+            out.append({'id': d.pk, 'subject': d.subject, 'body': d.body, 'text': d.text, 'ai': d.ai,
+                        'by_name': ((who.full_name or '').strip() or who.email) if who else 'Dash',
+                        'updated_at': d.updated_at})
+        return out
 
     def get_texting(self, obj):
         """May we text them (Phase 6): agreed, stopped, never, or no_number; and whether texting is live."""

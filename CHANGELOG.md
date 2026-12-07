@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.350.0] -->
-<!-- Last reviewed: 2026-12-03 (2.350.0) -->
+<!-- Line 1 release: ## [2.351.0] -->
+<!-- Last reviewed: 2026-12-07 (2.351.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,17 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.351.0] - 2026-12-07
+
+User-facing theme: **Record counts missed days, applicant email drafts, Check in opens on your order**
+
+> **For Bill:** A staff Record now shows scheduled days with no clock-in and nothing logged as Missed. Applicant emails can be saved as drafts and sent later from the applicant page. Checking in a product while processing an order now starts on that order instead of MISFIT.
+
+### Changed
+- People: a staff member's Record now counts "Missed, not logged": a scheduled shift that ended with no clock-in and no call-in (today only after the shift ends, never future days), with its own number and rows beside call-ins and no-shows. Dash Update #249.
+- Applicants: Save draft on a Follow up email. Drafts show on the applicant page; open one to edit, send (logged as a Follow-up email) or delete. Migration hiring 0026. Dash Update #250.
+- Processing: Check in from a product opens on the order you're working, not MISFIT (pick another from the list). Dash Update #251.
 
 ## [2.350.0] - 2026-12-03
 

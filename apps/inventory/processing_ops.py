@@ -2416,8 +2416,12 @@ def processing_add_item(user, order: PurchaseOrder, data: dict) -> dict:
     }
 
 
-def product_check_in_order_options(*, search: str = '', limit: int = 25) -> list[dict]:
-    """Preferred purchase orders for product-first check-in (default misfit, then manual adds)."""
+def product_check_in_order_options(*, search: str = '', limit: int = 25, current_id: int | None = None) -> list[dict]:
+    """Preferred purchase orders for product-first check-in (order in context, default misfit, then manual adds).
+
+    ``current_id`` is the order the caller is working (e.g. the order open in Processing): listed first so the
+    check-in window can default to it (#251).
+    """
 
     seen: set[int] = set()
     out: list[dict] = []
@@ -2435,6 +2439,12 @@ def product_check_in_order_options(*, search: str = '', limit: int = 25) -> list
             'is_default': is_default,
             'hint': hint,
         })
+
+    if current_id:
+        append(
+            PurchaseOrder.objects.select_related('vendor').filter(pk=current_id).first(),
+            hint='The order you are working',
+        )
 
     misfit = (
         PurchaseOrder.objects
