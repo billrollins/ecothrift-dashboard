@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.351.0] -->
-<!-- Last reviewed: 2026-12-07 (2.351.0) -->
+<!-- Line 1 release: ## [2.352.0] -->
+<!-- Last reviewed: 2026-12-07 (2.352.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,15 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.352.0] - 2026-12-07
+
+User-facing theme: **Processing: Bring here moves a scanned item from another order onto this one**
+
+> **For Bill:** Scan an item that was checked in on the wrong order, like MISFIT, and a Bring here window moves it onto the order you are working, as a new line or onto the manifest line you pick. Lines can now be moved off MISFIT.
+
+### Changed
+- Processing: scan an item that was checked in on the wrong order (like MISFIT) and Bring here moves it to this order, as a new line or onto the manifest line you pick; lines can now move off MISFIT. Dash Update #252.
 
 ## [2.351.0] - 2026-12-07
 

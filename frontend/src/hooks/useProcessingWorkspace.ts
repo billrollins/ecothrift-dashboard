@@ -46,7 +46,7 @@ import {
   type ClearProcessingDataResponse,
   type PrintedItemPreview,
 } from '../api/inventory.api';
-import { moveAddedLine } from '../api/moveAddedLine.api';
+import { bringHere, moveAddedLine } from '../api/moveAddedLine.api';
 import { truckPalletsKey } from './useTruckPallets';
 import { truckPlanKey, truckSummaryKey } from './useTruckPlan';
 
@@ -523,6 +523,32 @@ export function useMoveAddedLine(orderId: number) {
     // Refused (someone moved it first): the list shows what is so now.
     onError: () => {
       qc.invalidateQueries({ queryKey: ['processing-workspace', orderId] });
+    },
+  });
+}
+
+/** Bring here (#252): the scanned item's Added line comes to this order; both orders' numbers load again. */
+export function useBringHere(orderId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ sku, joinProcessingRowId }: { sku: string; joinProcessingRowId: number | null }) =>
+      bringHere(orderId, sku, joinProcessingRowId),
+    onSuccess: (data) => {
+      for (const id of [orderId, data.from_order.id]) {
+        qc.invalidateQueries({ queryKey: ['processing-workspace', id] });
+        qc.invalidateQueries({ queryKey: truckPalletsKey(id) });
+        qc.invalidateQueries({ queryKey: truckSummaryKey(id) });
+        qc.invalidateQueries({ queryKey: truckPlanKey(id) });
+        qc.invalidateQueries({ queryKey: ['purchaseOrders', id] });
+      }
+      qc.invalidateQueries({ queryKey: ['processing-row-detail', orderId, data.processing_row_id] });
+      for (const rowId of data.moved_processing_row_ids) {
+        qc.removeQueries({ queryKey: ['processing-row-detail', data.from_order.id, rowId] });
+      }
+      qc.invalidateQueries({ queryKey: ['purchaseOrders'], refetchType: 'none' });
+      qc.invalidateQueries({ queryKey: ['items'] });
+      qc.invalidateQueries({ queryKey: ['item-check-ins'] });
+      qc.invalidateQueries({ queryKey: ['tars-bench-jobs'] });
     },
   });
 }

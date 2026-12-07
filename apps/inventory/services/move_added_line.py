@@ -14,6 +14,11 @@ Two trucks are processed side by side, so goods get added to the wrong one. In o
 Moving it back is the same action (the pallets come back too). The record: an entry in the line's own list
 (``ProcessingRow.transforms``, op ``move_order``: who, when, from and to) and a note in each item's history (the Item
 window shows it).
+
+Bring here (Dash Update #252): the same move started from the order the goods belong to, and it may land on one of that
+order's manifest lines instead of as an Added line (``join_row_id``). Then the check-ins and items become that manifest
+line's, the Added line is removed, and the manifest line keeps the record (op ``join_added_line``: the Added line's
+title, numbers, check-ins and items). A Misfit item brought to a real truck becomes a purchased item, and back.
 """
 from __future__ import annotations
 
@@ -39,6 +44,7 @@ RECENT_DAYS = 7          # an order with a check-in this recently is being proce
 SEARCH_LIMIT = 25
 OP_MOVE_ORDER = 'move_order'
 HISTORY_NOTE = 'Line moved to another order in Processing'
+OP_JOIN_ADDED_LINE = 'join_added_line'
 _COPY_MARK = 'DUPLICATE_FOR_RESALE_FROM:'          # services/resale_duplicate.py
 _COPY_OF = re.compile(re.escape(_COPY_MARK) + r'(\S+)')
 
@@ -52,6 +58,12 @@ class MoveLineError(ValueError):
 
 def closed_word(order: PurchaseOrder) -> str:
     """Why nothing moves on or off this order; empty while it is open."""
+    from apps.inventory.services.misfit import is_misfit_order
+
+    if is_misfit_order(order):
+        # A holding order, made "complete" (no real purchase): its lines always move off to the truck they belong to
+        # (#252). Nothing moves onto it here: it has no Processing queue.
+        return ''
     if order.truck_finalized_at or order.closeout_status == 'finalized':
         return 'finalized'
     if order.status == 'complete' or order.closed_at:
@@ -168,9 +180,38 @@ def _pallets_there(rows: list[ProcessingRow], order: PurchaseOrder) -> dict[int,
     return out
 
 
-def move(user, order: PurchaseOrder, processing_row_id: int, to_order_id: Any) -> dict[str, Any]:
-    """Move the Added line, its check-ins and its items to the other order. Raises MoveLineError with plain words."""
+def _join_target(to_order: PurchaseOrder, join_row_id: Any) -> ProcessingRow | None:
+    """The manifest line of the other order the goods join (Bring here, #252), locked; None = they stay an Added line."""
+    if join_row_id in (None, '', 0, '0'):
+        return None
+    try:
+        jid = int(str(join_row_id).strip())
+    except (TypeError, ValueError):
+        raise MoveLineError('Pick a manifest line.') from None
+    target = ProcessingRow.objects.select_for_update().filter(pk=jid).first()
+    if target is None or target.purchase_order_id != to_order.pk:
+        raise MoveLineError(f'That line is not on {to_order.order_number}. Pick another one.')
+    if target.row_kind != ProcessingRow.ROW_KIND_MANIFEST or not target.manifest_row_id:
+        raise MoveLineError(f'Line {target.row_number} is not a manifest line. Pick a manifest line or Add line.')
+    return target
+
+
+def _source_for(order: PurchaseOrder, current: str) -> str:
+    """A Misfit order's items are Misfit items; a real truck's are purchased (processing_ops check-in rule)."""
+    from apps.inventory.services.misfit import is_misfit_order
+
+    if current not in ('misfit', 'purchased'):
+        return current
+    return 'misfit' if is_misfit_order(order) else 'purchased'
+
+
+def move(
+    user, order: PurchaseOrder, processing_row_id: int, to_order_id: Any, join_row_id: Any = None,
+) -> dict[str, Any]:
+    """Move the Added line, its check-ins and its items to the other order; with ``join_row_id``, onto that manifest
+    line of it (Bring here, #252). Raises MoveLineError with plain words."""
     from apps.inventory.processing_ops import _next_processing_row_number
+    from apps.inventory.services.processing_workspace import merge_product_links_for_rows
     from apps.stocktake.models import BadTag
 
     try:
@@ -198,6 +239,7 @@ def move(user, order: PurchaseOrder, processing_row_id: int, to_order_id: Any) -
             raise MoveLineError(f'{to_order.order_number} is {closed_word(to_order)}. Pick an open order.')
         if to_order.finalized_at is None:
             raise MoveLineError(f'{to_order.order_number} has no Processing queue yet (its prep is not finished).')
+        target = _join_target(to_order, join_row_id)
 
         row_ids = [r.pk for r in rows]
         check_ins = list(ItemCheckIn.objects.filter(processing_row_id__in=row_ids, purchase_order=from_order).order_by('pk'))
@@ -217,11 +259,13 @@ def move(user, order: PurchaseOrder, processing_row_id: int, to_order_id: Any) -
         now = timezone.now()
         number = _next_processing_row_number(to_order)
         was: dict[int, str] = {}
+        from_numbers: dict[int, int] = {}
         became: dict[int, str] = {}
         for r in sorted(rows, key=lambda x: (x.split_parent_id is not None, x.row_number)):
             from_number = r.row_number
+            from_numbers[r.pk] = from_number
             was[r.pk] = f'{from_order.order_number} line {from_number}'
-            became[r.pk] = f'{to_order.order_number} line {number}'
+            became[r.pk] = f'{to_order.order_number} line {target.row_number if target else number}'
             r.purchase_order = to_order
             r.row_number = number
             r.transforms = [*(r.transforms or []), {
@@ -244,11 +288,12 @@ def move(user, order: PurchaseOrder, processing_row_id: int, to_order_id: Any) -
         RestorationJob.objects.filter(item_check_in_id__in=row_of_check_in).update(purchase_order=to_order)
         by_retail: dict[Any, list[int]] = defaultdict(list)
         for item in items:
-            by_retail[item.retail].append(item.pk)
-        for retail, ids in by_retail.items():
+            by_retail[(item.retail, _source_for(to_order, item.source))].append(item.pk)
+        for (retail, source), ids in by_retail.items():
             # Plain updates: Item.save() would figure every other item of both orders again, unchanged.
             Item.objects.filter(pk__in=ids).update(
-                purchase_order=to_order, pallet=None, cost=to_order.compute_item_cost(retail), updated_at=now,
+                purchase_order=to_order, pallet=None, cost=to_order.compute_item_cost(retail), source=source,
+                updated_at=now,
             )
         BadTag.objects.filter(item_id__in=item_ids, purchase_order=from_order).update(purchase_order=to_order, pallet=None)
         for pallet_id, ids in pallets_there.items():
@@ -267,11 +312,38 @@ def move(user, order: PurchaseOrder, processing_row_id: int, to_order_id: Any) -
             )
             for item in items
         ], batch_size=500)
-        refresh_processing_rows_denorm(to_order, processing_row_ids=row_ids)
+        if target is not None:
+            # Onto the manifest line: its check-ins and items now, the Added line goes (#252).
+            ItemCheckIn.objects.filter(pk__in=row_of_check_in).update(
+                processing_row=target, manifest_row_id=target.manifest_row_id,
+                origin=ItemCheckIn.ORIGIN_PROCESSING, updated_at=now,
+            )
+            Item.objects.filter(pk__in=item_ids).update(manifest_row_id=target.manifest_row_id, updated_at=now)
+            target.product_links = merge_product_links_for_rows(target, *rows)
+            target.transforms = [*(target.transforms or []), {
+                'op': OP_JOIN_ADDED_LINE,
+                'from_order_id': from_order.pk,
+                'from_order_number': from_order.order_number,
+                'added_rows': [
+                    {'id': r.pk, 'title': r.title, 'from_row_number': from_numbers[r.pk],
+                     'quantity': r.quantity}
+                    for r in rows
+                ],
+                'check_ins': sorted(row_of_check_in),
+                'items': sorted(item_ids),
+                'by': getattr(user, 'pk', None),
+                'at': now.isoformat(),
+            }]
+            target.save(update_fields=['product_links', 'transforms', 'updated_at'])
+            ProcessingRow.objects.filter(pk__in=row_ids).delete()
+            refresh_processing_rows_denorm(to_order, processing_row_ids=[target.pk])
+        else:
+            refresh_processing_rows_denorm(to_order, processing_row_ids=row_ids)
 
-    moved = next(r for r in rows if r.pk == processing_row_id)
+    moved = target or next(r for r in rows if r.pk == processing_row_id)
     return {
         'processing_row_id': moved.pk,
+        'joined': target is not None,
         'moved_processing_row_ids': row_ids,
         'from_order': {'id': from_order.pk, 'order_number': from_order.order_number},
         'to_order': {'id': to_order.pk, 'order_number': to_order.order_number},

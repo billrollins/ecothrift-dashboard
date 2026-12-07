@@ -18,7 +18,9 @@ import { useSnackbar } from 'notistack';
 import { LoadingScreen } from '../../../components/feedback/LoadingScreen';
 import { useMarkOrderComplete, usePurchaseOrders } from '../../../hooks/useInventory';
 import { getProcessingWorkspace, type ProcessingCheckInPayload } from '../../../api/inventory.api';
-import type { MoveAddedLineResponse } from '../../../api/moveAddedLine.api';
+import {
+  getBringHere, OUR_SKU, type BringHereLocate, type BringHereResponse, type MoveAddedLineResponse,
+} from '../../../api/moveAddedLine.api';
 import {
   useProcessingPatchItem,
   useProcessingRowCheckIn,
@@ -81,6 +83,7 @@ import { apiErrorDetail } from '../../../hooks/useProductSearch';
 import { skuFromScan } from '../../../utils/scanCode';
 import { RowDisputeDialog } from './RowDisputeDialog';
 import { MoveAddedLineDialog } from './MoveAddedLineDialog';
+import { BringHereDialog } from './BringHereDialog';
 import { ProcessingUndoProvider, useProcessingUndo } from './processingUndo';
 import { ProcessingPageButtons } from './ProcessingPageButtons';
 
@@ -546,6 +549,8 @@ function ProcessingWorkspacePageInner() {
 
   /** Move an added line to another order (#240), from the queue or from the line's own screen. */
   const [moveRow, setMoveRow] = useState<ProcessingWorkspaceRowDTO | null>(null);
+  // A scanned item found on another order (#252): the Bring here window.
+  const [bringItem, setBringItem] = useState<Extract<BringHereLocate, { found: true }> | null>(null);
   const undoList = useProcessingUndo();
   const [movedAway, setMovedAway] = useState<number[]>([]);
   useEffect(() => {
@@ -616,6 +621,35 @@ function ProcessingWorkspacePageInner() {
     bumpSearchFocus();
   }, [bumpSearchFocus, rememberRecentRow]);
 
+  /**
+   * One exact SKU lookup on any order (#252): on this order, open its line; on another, the Bring here window. True when
+   * the scan was answered; false lets the order's text search run (not a SKU we know, or the lookup failed).
+   */
+  const locateSku = useCallback(async (q: string): Promise<boolean> => {
+    if (!orderId) return false;
+    try {
+      const found = await getBringHere(orderId, q);
+      if (!found.found) {
+        if (!OUR_SKU.test(q)) return false;
+        setScanNote({ text: `No item has the SKU ${found.sku}.`, tone: 'warning' });
+        bumpSearchFocus();
+        return true;
+      }
+      if (found.same_order) {
+        if (!found.line) return false;
+        openScanMatch(found.line.processing_row_id);
+        return true;
+      }
+      setSearch('');
+      setDebouncedSearch('');
+      setScanNote(null);
+      setBringItem(found);
+      return true;
+    } catch {
+      return false;
+    }
+  }, [orderId, bumpSearchFocus, openScanMatch]);
+
   const handleSearchEnter = useCallback(async () => {
     const q = skuFromScan(search);
     if (!orderId || !q) return;
@@ -628,6 +662,8 @@ function ProcessingWorkspacePageInner() {
         openScanMatch(onPageSole);
         return;
       }
+      // Our SKU (ITM + digits): one exact lookup on any order instead of the order's text search (#252).
+      if (OUR_SKU.test(q) && (await locateSku(q))) return;
     }
     // A scan or a search looks at every line of the order, whatever filter is on (#223).
     let wholeCount: number | null = null;
@@ -649,6 +685,8 @@ function ProcessingWorkspacePageInner() {
           return;
         }
       }
+      // An old tag (not ITM + digits) on no line here: the same one exact lookup, only after the order's search missed.
+      if (wholeCount === 0 && scan && !OUR_SKU.test(q) && (await locateSku(q))) return;
       if (wholeCount === 0) {
         // Nothing on this truck: say so where the eye already is, and keep the cursor ready for the next scan.
         setScanNote({ text: `Nothing on this truck matches ${q}.`, tone: 'warning' });
@@ -679,7 +717,18 @@ function ProcessingWorkspacePageInner() {
       setDetailProcessingRowId(null);
       setSelectedItemId(null);
     }
-  }, [search, orderId, detailProcessingRowId, workspace?.rows, queueFilters, productFilterProductId, openScanMatch, bumpSearchFocus, showWholeOrder]);
+  }, [search, orderId, detailProcessingRowId, workspace?.rows, queueFilters, productFilterProductId, openScanMatch, bumpSearchFocus, showWholeOrder, locateSku]);
+
+  const handleBrought = useCallback((result: BringHereResponse) => {
+    setBringItem(null);
+    enqueueSnackbar(
+      result.joined
+        ? `Brought from ${result.from_order.order_number} onto line ${result.row_number}`
+        : `Brought from ${result.from_order.order_number} as line ${result.row_number}`,
+      { variant: 'success', autoHideDuration: 6_000 },
+    );
+    openScanMatch(result.processing_row_id);
+  }, [enqueueSnackbar, openScanMatch]);
 
   // While a row is open, typing says at once how many lines of the order match; Enter shows them (#223).
   const typedMatchNote = useMemo((): { text: string; tone?: 'info' | 'warning' } | null => {
@@ -1387,6 +1436,19 @@ function ProcessingWorkspacePageInner() {
             handleSearchChange(code);
             bumpSearchFocus();
           }}
+        />
+      ) : null}
+
+      {orderId != null ? (
+        <BringHereDialog
+          orderId={orderId}
+          orderNumber={workspace?.order.number ?? ''}
+          located={bringItem}
+          onClose={() => {
+            setBringItem(null);
+            bumpSearchFocus();
+          }}
+          onBrought={handleBrought}
         />
       ) : null}
 

@@ -47,3 +47,50 @@ export function moveAddedLine(orderId: number, processingRowId: number, toOrderI
     .post<MoveAddedLineResponse>(url(orderId, processingRowId), { to_order_id: toOrderId })
     .then((r) => r.data);
 }
+
+// --- Bring here (#252): scan an item on the wrong order, bring its Added line to this one ---------------------------
+// Server: `apps/inventory/services/bring_here.py`.
+
+/** One of our SKUs: `ITM` + digits. The scan box asks Bring here first for these, not the order's text search. */
+export const OUR_SKU = /^ITM\d+$/i;
+
+export interface BringHereLine {
+  processing_row_id: number;
+  row_number: number;
+  row_kind: 'manifest' | 'added';
+  title: string;
+  quantity: number;
+  checked_in: number;
+}
+
+export type BringHereLocate =
+  | { found: false; sku: string }
+  | {
+      found: true;
+      sku: string;
+      item: { id: number; title: string; price: string | null; status: string };
+      order: { id: number | null; order_number: string };
+      same_order: boolean;
+      line: BringHereLine | null;
+      /** Why its line cannot come here; empty when it can. */
+      bring_blocked: string;
+      /** This order's manifest lines to join: the likely ones, or the ones the search found. */
+      lines: BringHereLine[];
+    };
+
+export type BringHereResponse = MoveAddedLineResponse & { joined: boolean };
+
+const bringUrl = (orderId: number) => `/inventory/orders/${orderId}/bring-here/`;
+
+export function getBringHere(orderId: number, sku: string, search = '', signal?: AbortSignal) {
+  return api
+    .get<BringHereLocate>(bringUrl(orderId), { params: search ? { sku, search } : { sku }, signal })
+    .then((r) => r.data);
+}
+
+/** No line = it comes as an Added line; a manifest line = its check-ins and items join that line. */
+export function bringHere(orderId: number, sku: string, joinProcessingRowId: number | null) {
+  return api
+    .post<BringHereResponse>(bringUrl(orderId), { sku, join_processing_row_id: joinProcessingRowId })
+    .then((r) => r.data);
+}
