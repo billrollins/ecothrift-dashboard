@@ -32,10 +32,33 @@ _DISCLAIMER = re.compile(
     r'packaging may vary|not in original packaging|missing parts)[^)]*\)?', re.I)
 _PAREN_CODE = re.compile(r'\(\s*[A-Z0-9][A-Z0-9\-./]{3,}\s*\)')  # (21606), (LMS30MASQB6)
 _TRADEMARK = re.compile(r'[™®©]|\(r\)|\(tm\)', re.I)
-_SPLIT = re.compile(r'\s*(?:,|\s-\s|\s\|\s|;)\s*')
+_SPLIT = re.compile(r'\s*(?:,|\s[-–—]\s|\s\|\s|;|:\s)\s*')
 _JUNK_TITLE = re.compile(r'^(rc\s+)?generic[_ ]|^unknown|^misc(ellaneous)?\b|^assorted\b|^n/?a$|^item\s*\d*$', re.I)
+_STORE_PREFIX = re.compile(r'^display\s+\d{5,}\s+', re.I)  # Target's shelf-display code: "DISPLAY 240368119 120" Spider"
+# Where a long title turns from the name to its selling points.
+_CUT = re.compile(r'\s(?:with|for|w/|featuring|includes?|including|compatible with|perfect for|ideal for)\s', re.I)
 SMALL = {'a', 'an', 'and', 'or', 'of', 'the', 'for', 'with', 'in', 'on', 'to', 'by', 'x'}
-MAX_TITLE = 80
+_DANGLING = SMALL | {'&', 'w/', '-', 'from', 'at', 'as', 'no', 'non'}
+MAX_TITLE = 60  # a title fits one line of the table and of a price tag (Bill 2026-12-03)
+
+
+def shorten_title(t: str) -> str:
+    """A title over the limit ends at the last "with / for" that fits, else at the last whole word that fits."""
+    if len(t) <= MAX_TITLE:
+        return t
+    best = ''
+    for m in _CUT.finditer(t):
+        head = t[:m.start()]
+        if len(head) > MAX_TITLE:
+            break
+        if len(head) >= 20 and len(head.split()) >= 3:
+            best = head
+    if not best:
+        best = t[:MAX_TITLE + 1].rsplit(' ', 1)[0]
+    words = best.split()
+    while len(words) > 2 and words[-1].lower() in _DANGLING:
+        words.pop()
+    return ' '.join(words)
 
 
 def is_junk_title(title: str) -> bool:
@@ -63,6 +86,7 @@ def title_case(text: str) -> str:
 def clean_title(src: str, brand: str = '', model: str = '') -> str:
     """The seller's long title cut to the product's name: no disclaimers, codes, trademarks or tail of specs."""
     t = fix_text(src)
+    t = _STORE_PREFIX.sub('', t)
     t = _DISCLAIMER.sub(' ', t)
     t = _TRADEMARK.sub('', t)
     t = _PAREN_CODE.sub(' ', t)
@@ -81,10 +105,8 @@ def clean_title(src: str, brand: str = '', model: str = '') -> str:
             head = f'{head} {parts[i]}'
             i += 1
         t = head
-    t = title_case(t)
-    if len(t) > MAX_TITLE:
-        t = t[:MAX_TITLE].rsplit(' ', 1)[0]
-    return re.sub(r'\s+', ' ', t).strip(' -,/;|(')
+    t = shorten_title(title_case(re.sub(r'\s+', ' ', t).strip()))
+    return re.sub(r'\s+', ' ', t).strip(' -,/;:|(')
 
 
 def rule_clean_titles(lines: Iterable[PrepLine], force: bool = False) -> list[dict]:
@@ -158,7 +180,96 @@ def brand_from_title(title: str) -> str:
 
 CAPS_WORDS = {'LED', 'USB', 'NEW', 'XL', 'XXL', 'THE', 'SET', 'PACK', 'MENS', 'WOMENS', 'KIDS', 'BABY', 'HOME', 'RC',
               'DIY', 'PVC', 'TV', 'HD', 'UV', 'AC', 'DC', 'LCD', 'RGB', 'GPS', 'BBQ', 'ABS', 'NFL', 'NBA', 'MLB', 'NHL',
-              'SPF', 'XMAS', 'MINI', 'MAX', 'PRO', 'BIG', 'HOT', 'FOR', 'AND', 'WITH', 'LARGE', 'SMALL', 'BLACK', 'WHITE'}
+              'SPF', 'XMAS', 'MINI', 'MAX', 'PRO', 'BIG', 'HOT', 'FOR', 'AND', 'WITH', 'LARGE', 'SMALL', 'BLACK', 'WHITE',
+              'DVD', 'CD', 'AA', 'AAA', 'USA', 'US', 'RV', 'ATV', 'SUV', 'EV', 'OTC', 'CPAP', 'PC', 'PCS', 'FT', 'OZ',
+              'ML', 'IN', 'ON', 'OF', 'TO', 'BY', 'OR', 'MEN', 'WOMEN', 'GIRLS', 'BOYS', 'ADULT', 'UPGRADED', 'UPGRADE'}
+COLORS = {'black', 'white', 'brown', 'gray', 'grey', 'blue', 'red', 'green', 'pink', 'purple', 'beige', 'ivory', 'gold',
+          'silver', 'clear', 'multicolor', 'multi', 'navy', 'orange', 'yellow', 'tan', 'cream', 'natural', 'khaki',
+          'large', 'small', 'medium', 'assorted', 'new'}
+_EDGE = '.,()[]:;!"\'’'
+_BY_END = re.compile(r'\bby\s+([A-Z][\w&\'.+ ]{1,30})$')
+_DASH_END = re.compile(r'\s-\s*([A-Z][\w&\' ]{2,30})\s*$')
+
+
+@lru_cache(maxsize=1)
+def _common_words() -> frozenset[str]:
+    """Words that are ordinary in a title: seen past the first word in 3+ of our newest product titles.
+    A seller's own name ("Ecetana", "Ainfox") is only ever the first word, so it is not in here."""
+    from apps.inventory.models import Product
+
+    seen: Counter = Counter()
+    titles = Product.objects.filter(is_active=True).order_by('-id').values_list('title', flat=True)[:100000]
+    for title in titles.iterator(chunk_size=5000):
+        words = [w.strip(_EDGE).lower() for w in str(title or '').split()]
+        seen.update({w for w in words[1:] if w})
+    return frozenset(w for w, n in seen.items() if n >= 3)
+
+
+def _ordinary(word: str) -> bool:
+    """True when the word is a plain title word (a noun, a color, a size), not a name."""
+    k = word.strip(_EDGE).lower()
+    if len(k) < 3 or not k[0].isalpha() or any(ch.isdigit() for ch in k) or k in SMALL or k in COLORS:
+        return True
+    common = _common_words()
+    return k in common or all(p in common or len(p) < 3 for p in k.split('-'))
+
+
+def _caps_brand(words: list[str]) -> str:
+    """The run of capital words a title starts with, when the rest is not capitals: "BLISSFUL STEP Women's Shoes"."""
+    run = []
+    for w in words[:3]:
+        k = w.strip(_EDGE)
+        if len(k) >= 2 and k.isupper() and k.replace('&', '').replace('.', '').isalpha() and k not in CAPS_WORDS:
+            run.append(k)
+        else:
+            break
+    if not run or len(run) == len(words) or (len(run) == 1 and not 3 <= len(run[0]) <= 12):
+        return ''
+    if len(run) == 1:
+        return run[0]
+    return ' '.join(w.capitalize() if len(w) > 3 else w for w in run)
+
+
+def _lead_brand(words: list[str]) -> str:
+    """A first word that is no ordinary title word is the seller's name: "Ecetana House Slippers for Women".
+    Needs our product titles to know which words are ordinary; says nothing without them."""
+    if len(words) < 3 or len(_common_words()) < 500 or _ordinary(words[0]):
+        return ''
+    first = words[0].strip(_EDGE)
+    if not first.replace('-', '').replace('.', '').replace('&', '').isalpha():
+        return ''
+    return first
+
+
+def _brand_key(brand: str) -> str:
+    from apps.inventory.services.product_profile import normalize_brand
+
+    return normalize_brand(brand)
+
+
+def brand_in_title(src_title: str) -> tuple[str, str]:
+    """(brand, why) read from a title that came with no brand column, the surest reading first."""
+    title = _DISCLAIMER.sub(' ', fix_text(src_title or '')).strip(' -,/;|')
+    new = brand_from_title(title)
+    if new:
+        return new, 'Found at the start of the title'
+    m = _BY_END.search(title)
+    if m and len(m.group(1).split()) <= 4:
+        return canonical_brand(m.group(1).strip(' .')), 'The title ends "by" the brand'
+    m = _DASH_END.search(title)
+    if m:
+        tail = canonical_brand(m.group(1))
+        known = tail and _known_brands().get(_brand_key(tail))
+        if tail and (known or not any(_ordinary(w) for w in tail.split())):  # "- Wondershop", not "- Brown"
+            return tail, 'Brand at the end of the title'
+    words = title.split()
+    new = _caps_brand(words)
+    if new:
+        return new, 'Capital words at the start: likely the brand'
+    new = _lead_brand(words)
+    if new:
+        return new, 'The first word is a name, not a product word'
+    return '', ''
 
 
 def rule_brands(lines: Iterable[PrepLine], force: bool = False) -> list[dict]:
@@ -172,15 +283,7 @@ def rule_brands(lines: Iterable[PrepLine], force: bool = False) -> list[dict]:
             if not new:
                 new, why = brand_from_title(x.src_title), 'Manifest says no brand; found in the title'
         else:
-            new, why = brand_from_title(x.src_title), 'Found at the start of the title'
-            if not new:
-                m = re.search(r'\s-\s*([A-Z][\w&\' ]{2,30})\s*$', x.src_title or '')
-                if m:
-                    new, why = canonical_brand(m.group(1)), 'Brand at the end of the title'
-            if not new:
-                m = re.match(r'^([A-Z][A-Z0-9&]{2,11})\s', fix_text(x.src_title))
-                if m and m.group(1) not in CAPS_WORDS and not m.group(1).isdigit():
-                    new, why = m.group(1), 'Capital word at the start: likely the brand'
+            new, why = brand_in_title(x.src_title)
         if new and new != x.brand:
             out.append(_c(x, 'brand', new, why))
     return out
@@ -452,7 +555,7 @@ SUB_RULES: dict[str, list[tuple[str, str]]] = {
 def subcategory_for(category: str, text: str) -> str:
     t = str(text or '').lower()
     for pattern, sub in SUB_RULES.get(category, []):
-        if re.search(pattern, t):
+        if re.search(rf'\b(?:{pattern})', t):  # words start at a word edge: "litter" is not in "glittered" (#236)
             return sub
     return ''
 
@@ -491,13 +594,49 @@ SELLER_WORDS: dict[str, tuple[str, str]] = {
     'office': ('Office & school supplies', ''), 'baby': ('Baby & kids', ''), 'books': ('Books & media', ''),
     'video games': ('Books & media', 'Video games'), 'kitchen & dining': ('Kitchen & dining', ''),
 }
-# Words in a title that settle the category whatever the seller says (checked when the seller is vague).
+# Words in a title that name the item so plainly they beat the seller's category: Walmart files a toaster under
+# "Large Appliances", a space heater under "Plumbing & HVAC" and paper cups under "Household Cleaning".
+STRONG_CATS: list[tuple[str, str, str]] = [
+    (r'espresso|coffee maker|blender|air fryer|deep fryer|toaster|stand mixer|hand mixer|kettle|microwave|slow cooker|'
+     r'instant pot|pressure cooker|food processor|juicer|rice cooker|waffle maker|bread maker|chocolate fountain|'
+     r'warming tray|griddle|popcorn (maker|machine)|ice cream maker|sandwich maker|hot plate|food dehydrator|'
+     r'coffee grinder|electric skillet|egg cooker|milk frother|can opener|ice cream machine|vacuum sealer|'
+     r'percolator|food warmer', 'Kitchen & dining', 'Small appliances'),
+    (r'pressure washer|power washer', 'Tools & hardware', 'Pressure washers'),
+    (r'(space|wall|radiator|tower|ceramic|infrared|garage|water|oil filled|electric) heaters?|fireplace heater',
+     'Appliances', 'Heaters'),
+    (r'christmas trees?|artificial tree|ornaments?|wreaths?|garlands?|nutcracker|advent calendar|nativity|'
+     r'christmas (swag|stems?|picks?|decor\w*|village|stockings?|inflatable)|tree (skirt|topper)|'
+     r'halloween (inflatable|decor\w*|prop|animatronic)|thanksgiving inflatable|skeleton|animatronic',
+     'Party, seasonal & novelty', 'Holiday'),
+    (r'costumes?', 'Party, seasonal & novelty', 'Costumes'),
+    (r'(solar|string|fairy|rope|strip|curtain) lights?|led strip|light strips?', 'Home décor & lighting', 'String & LED lights'),
+    (r'lanterns?|(wall|night|flood|street|pathway|porch|ceiling|pendant|vanity) lights?|wall sconces?|light fixtures?|'
+     r'light bulbs?|chandelier|floor lamp|table lamp|desk lamp', 'Home décor & lighting', 'Lamps & lighting'),
+    (r'(oil|aroma|essential oil|reed) diffusers?|candles?|wax melts?', 'Home décor & lighting', 'Candles & fragrance'),
+    (r'(plastic|paper|disposable) (cups?|bowls?|plates?|spoons?|forks?|cutlery|silverware|utensils)|'
+     r'disposable cutlery|plastic cutlery', 'Kitchen & dining', 'Disposables'),
+    (r'shower (curtains?|liners?|caddy|caddies|rods?|heads?|mats?)|bath (rugs?|mats?)|bathroom rugs?|toilet (seat|brush)',
+     'Bedding & bath', 'Shower & bath accessories'),
+    (r'towel (bar|rack|holder|hook)|toilet paper holder', 'Bedding & bath', 'Shower & bath accessories'),
+    (r'curtain rod|curtain panel|blackout curtain|window curtain', 'Home décor & lighting', 'Curtains & blinds'),
+    (r'area rug', 'Home décor & lighting', 'Indoor rugs'),
+    (r'patio umbrella|umbrella base', 'Outdoor & patio furniture', 'Umbrellas & bases'),
+    (r'(chair|sofa|couch|recliner|loveseat) (seat )?cover|slipcover', 'Furniture', 'Covers, pads & parts'),
+    (r'jewelry (box|organizer)', 'Storage & organization', ''),
+    (r'power inverter|car (dvd|stereo)|carplay|dash cam', 'Electronics', ''),
+    (r'(apple|galaxy|smart) ?watch|watch bands?|fitness tracker', 'Electronics', 'Wearables'),
+    (r'(phone|iphone|tablet|ipad) cases?|screen protectors?', 'Electronics', 'Phone & tablet cases'),
+    (r'storage (baskets?|bins?|bags?|boxes|box|totes?|cubes?)|organizer bins?|woven baskets?|laundry (baskets?|hampers?)',
+     'Storage & organization', ''),
+]
+# Words in a title that settle the category when the seller is vague or gives none.
 KEYWORD_CATS: list[tuple[str, str, str]] = [
     (r'espresso|coffee maker|blender|air fryer|toaster|stand mixer|kettle|microwave|slow cooker|instant pot|'
      r'pressure cooker|food processor|juicer|rice cooker|waffle maker', 'Kitchen & dining', 'Small appliances'),
     (r'christmas tree|artificial tree|ornament|wreath|garland|nutcracker|advent', 'Party, seasonal & novelty', 'Holiday'),
     (r'costume', 'Party, seasonal & novelty', 'Costumes'),
-    (r'halloween|thanksgiving|easter', 'Party, seasonal & novelty', 'Holiday'),
+    (r'halloween|thanksgiving|easter\b|christmas|xmas|pumpkin|trunk or treat|spooky', 'Party, seasonal & novelty', 'Holiday'),
     (r'trampoline|treadmill|dumbbell|kettlebell|exercise bike|yoga mat|basketball hoop', 'Sports & outdoors', 'Fitness'),
     (r'bike|bicycle|scooter', 'Sports & outdoors', 'Bikes & scooters'), (r'tent|sleeping bag|camping', 'Sports & outdoors', 'Camping'),
     (r'wheelchair|walker|rollator|knee scooter|commode|incontinence', 'Health, beauty & personal care', 'Incontinence & wellness'),
@@ -508,6 +647,7 @@ KEYWORD_CATS: list[tuple[str, str, str]] = [
     (r'pressure washer', 'Tools & hardware', 'Pressure washers'),
     (r'cutlery|disposable plates|paper plates|plastic cups|plastic forks', 'Kitchen & dining', 'Disposables'),
     (r'\btv\b|television|soundbar|headphones|earbuds|speaker', 'Electronics', ''),
+    (r'balloon', 'Party, seasonal & novelty', 'Balloons & banners'),
     (r'dog |cat |pet |litter', 'Pet supplies', ''), (r'diaper|baby wipes|stroller|car seat|crib|high chair', 'Baby & kids', ''),
     (r'sofa|sectional|loveseat|recliner|dresser|nightstand|bookcase|bed frame|headboard|dining table|tv stand|'
      r'hall tree|bar stool|accent chair|futon', 'Furniture', ''),
@@ -518,16 +658,51 @@ KEYWORD_CATS: list[tuple[str, str, str]] = [
     (r'comforter|sheet set|duvet|mattress|pillow|blanket|towel', 'Bedding & bath', ''),
     (r'cookware|pan set|skillet|dinnerware|knife set|food storage|tumbler|water bottle', 'Kitchen & dining', ''),
     (r'lego|doll|action figure|playset|puzzle|board game|plush|toy', 'Toys & games', ''),
+    (r'markers?\b|crayon|colored pencil|paint\b|paints|crafts?\b|glitter|sticker', 'Arts & crafts', ''),
+    (r'pens?\b|pencil|notebook|label maker|correction tape|stapler|binders?\b|folders?\b|planner|index card|'
+     r'desk organizer|sticky note|calculator', 'Office & school supplies', ''),
+    (r'balloons?|banner|party (favors?|supplies|decor\w*)|pinata|gift (wrap|bags?)|wrapping paper', 'Party, seasonal & novelty', ''),
+    (r'doorbell|alarm clock|batteries\b|cassette|dvd player|keyboard|monitor (arm|stand)|charger|'
+     r'power strip|extension cord|webcam|microphone|projector|router', 'Electronics', ''),
+    (r'rugs?\b|door ?mat|vases?\b|(picture|photo) frame|wall (decor|clock)|clocks?\b|artificial (flower|plant|greenery)|'
+     r'faux (flower|plant)|planter|figurine|tapestry|blinds\b|drapes', 'Home décor & lighting', ''),
+    (r'tablecloths?|dish (drying )?racks?|mason jars?|mixing bowls?|tongs|spice racks?|cutting boards?|colanders?|'
+     r'utensils?|strainers?|lunch (box|bag)|casserole|measuring (cups?|spoons?)|whisk|oven mitts?|pot holders?|'
+     r'dish towel|kitchen|canister|dutch oven|potato ricer|knife|knives|baking|pasta\b|food\b|bowls?\b|mugs?\b|'
+     r'drinking glasses|wine glasses|bottles?\b|pitcher|silverware|flatware|meal prep|dessert stand|cookie cutter|'
+     r'freezer bags|plastic wrap', 'Kitchen & dining', ''),
+    (r'organizer|hangers?\b|shelf|shelves|closet|shoe rack|baskets?\b|bins?\b|drawer|caddy', 'Storage & organization', ''),
+    (r'bedspread|quilt|bed pad|mattress (pad|protector|topper)|bath\b|bathroom|shower', 'Bedding & bath', ''),
 ]
+# A store's own seasonal brands say what the item is when nothing else does (Target).
+BRAND_CATS: dict[str, tuple[str, str]] = {
+    'hyde and eek! boutique': ('Party, seasonal & novelty', 'Holiday'), 'wondershop': ('Party, seasonal & novelty', 'Holiday'),
+    'spritz': ('Party, seasonal & novelty', ''),
+}
 VAGUE = re.compile(r'other|misc|mixed|general|assorted|home decor, kitchen', re.I)
+# The one vague Walmart category that still says something: its items are home decor unless a kitchen word says more.
+HOME_DEFAULT = re.compile(r'home decor, kitchen', re.I)
+
+
+def _first_hit(rules: list[tuple[str, str, str]], text: str, whole: bool) -> tuple[str, str]:
+    t = str(text or '').lower()
+    for pattern, cat, sub in rules:
+        # Words start at a word edge: "pet" is not in "carpet", "cat" not in "bobcat" (#236). `whole` also ends
+        # there (a plural still counts).
+        if re.search(rf'\b(?:{pattern})' + (r'(?:s|es)?\b' if whole else ''), t):
+            return cat, sub
+    return '', ''
+
+
+def strong_category(text: str) -> tuple[str, str]:
+    """Title words that beat the seller's category (whole words only)."""
+    return _first_hit(STRONG_CATS, text, True)
 
 
 def keyword_category(text: str) -> tuple[str, str]:
-    t = str(text or '').lower()
-    for pattern, cat, sub in KEYWORD_CATS:
-        if re.search(pattern, t):
-            return cat, sub
-    return '', ''
+    """Title words that settle the category: the strong ones, then the looser ones (these match a word's start)."""
+    hit = _first_hit(STRONG_CATS, text, True)
+    return hit if hit[0] else _first_hit(KEYWORD_CATS, text, False)
 
 
 def _sub_text(x: PrepLine) -> str:
@@ -540,36 +715,47 @@ def _sub_text(x: PrepLine) -> str:
 
 
 def category_by_rule(x: PrepLine, product_cat: dict[int, tuple[str, str]]) -> tuple[str, str, str]:
-    """(category, subcategory, why): the matched product's, else title words that settle it, else the seller's
-    item-level category, else the seller's code, else looser title words."""
+    """(category, subcategory, why): the matched product's, else title words that name the item plainly, else the
+    seller's item-level category, else looser title words, else the seller's codes, else a best guess."""
     from apps.inventory.canonical_categories import canonical_category_name
 
     if x.match_product_id and x.match_kind == 'is':
         cat, sub = product_cat.get(x.match_product_id, ('', ''))
         if cat and cat != MIXED:
             return cat, sub or subcategory_for(cat, x.title), 'Same as the matched product'
+    title = x.title or x.src_title
     text = _sub_text(x)
-    kcat, ksub = keyword_category(x.title or x.src_title)
+    scat, ssub = strong_category(title)
+    if scat:
+        return scat, ssub or subcategory_for(scat, text), 'Words in the title name it'
     seller = SELLER_WORDS.get((x.src_subcategory or '').strip().lower())
     vague = bool(VAGUE.search(x.src_subcategory or ''))
     if seller and not vague:
-        return seller[0], seller[1] or (ksub if kcat == seller[0] else '') or subcategory_for(seller[0], text), \
-            f'From the seller category ({x.src_subcategory[:40]})'
+        return seller[0], seller[1] or subcategory_for(seller[0], text),             f'From the seller category ({x.src_subcategory[:40]})'
+    kcat, ksub = keyword_category(title)
     if kcat:
         return kcat, ksub or subcategory_for(kcat, text), 'Words in the title settle it'
     if seller:
-        return seller[0], seller[1] or subcategory_for(seller[0], text), \
-            f'From the seller category ({x.src_subcategory[:40]})'
+        return seller[0], seller[1] or subcategory_for(seller[0], text),             f'From the seller category ({x.src_subcategory[:40]})'
+    # The seller's own item words ("MARKERS", "ADULT COSTUMES") read the same way a title is.
+    if x.src_subcategory and not vague:
+        kcat, ksub = keyword_category(x.src_subcategory)
+        if kcat:
+            return kcat, ksub or subcategory_for(kcat, text), f'From the seller subcategory ({x.src_subcategory[:40]})'
     for value, label in ((x.src_subcategory, 'seller subcategory'), (x.src_category, 'seller category')):
-        if value and label == 'seller subcategory' and vague:
-            continue
-        if value:
+        if value and not VAGUE.search(value):  # a "MIXED_..." pallet code says nothing about one item
             cat = canonical_category_name(value)
             if cat != MIXED:
                 return cat, subcategory_for(cat, text), f'From the {label} ({value[:40]})'
     cat = _keyword_category(x.title)
     if cat:
         return cat, subcategory_for(cat, text), 'Words in the title'
+    by_brand = BRAND_CATS.get((x.brand or x.src_brand or '').strip().lower())
+    if by_brand:
+        return by_brand[0], by_brand[1] or subcategory_for(by_brand[0], text), f'A seasonal brand ({x.brand or x.src_brand})'
+    if HOME_DEFAULT.search(x.src_subcategory or ''):
+        cat = 'Home décor & lighting'
+        return cat, subcategory_for(cat, text), 'Seller says home decor or kitchen; no kitchen word in the title'
     if x.match_product_id:
         cat, sub = product_cat.get(x.match_product_id, ('', ''))
         if cat and cat != MIXED:

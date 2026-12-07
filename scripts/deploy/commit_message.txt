@@ -1,10 +1,12 @@
-v2.352.0 — Processing: Bring here
+v2.353.0 — Payroll hours check, Home calendar, Prep page
 
-User-facing theme: **Processing: Bring here moves a scanned item from another order onto this one**
+User-facing theme: **Payroll-day hours check, Home calendar, new Prep page**
 
-> **For Bill:** Scan an item that was checked in on the wrong order, like MISFIT, and a Bring here window moves it onto the order you are working, as a new line or onto the manifest line you pick. Lines can now be moved off MISFIT.
+> **For Bill:** On payroll day TimeClock opens on the period being paid so everyone can check their hours, and the bell reminds them. Home > Calendar shows your shifts, store events and your meetings. The new Prep page shows a truck's manifest as uploaded and in our columns, with better category, brand and title rules.
 
 ### Changed
-- Processing: scan an item that was checked in on the wrong order (like MISFIT) and Bring here moves it to this order, as a new line or onto the manifest line you pick; lines can now move off MISFIT. Dash Update #252.
+- TimeClock: Past shifts steps back through pay periods (‹ ›) with the period total; on payroll day (Mon–Tue of a new period) it opens on the period being paid, marked Payroll, and the bell says "Payroll: check your hours" until you look. Dash Update #254.
+- Home > Calendar: two weeks of your shifts, store events (closed days, holiday hours, sales) and the meetings you're in; Store schedule is a plain link. Dash Update #253.
+- Prep Truck: new Prep page (Raw and Standard) at /prep/truck: pick an order and see its manifest exactly as uploaded (Raw) or in our columns with our rules (Standard); a cell a rule changed says why. Read only, nothing saved. Standard rules tuned on the Walmart truck: category right on 87% of lines (was 73%), brand 90% (was 61%), titles 60 characters at most, Target display codes removed. The same rules feed Prep Truck steps. Dash Update #247.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

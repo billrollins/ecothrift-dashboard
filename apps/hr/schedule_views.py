@@ -243,3 +243,12 @@ def schedule_clear_week_view(request):
 def my_week_view(request):
     """My shifts this week and next (``?start=`` another week)."""
     return Response(schedule.my_week(request.user, schedule.parse_day(request.query_params.get('start'))))
+
+
+@api_view(['GET'])
+@permission_classes([IsTeamMember])
+def my_calendar_view(request):
+    """Home > Calendar: my shifts, store events and my meetings for two weeks (``?start=`` another week)."""
+    from .services.my_calendar import my_calendar
+
+    return Response(my_calendar(request.user, schedule.parse_day(request.query_params.get('start'))))

@@ -32,6 +32,7 @@ import { dutyColors } from '../duty/tokens';
 import { RESTORATION_BENCH_PATH } from '../../pages/restoration/restorationRoutes';
 import { ClockPill } from './ClockPill';
 import { TOP_BAR_SLOT_ID, TopBarBannerHost } from './TopBarBanners';
+import { PAGE_HEAD_SLOT_ID } from './PageHead';
 import { NotificationBell } from './NotificationBell';
 import { ReportSomethingButton } from './ReportSomethingButton';
 import { AccountMenu } from './AccountMenu';
@@ -81,6 +82,9 @@ export default function MainLayout() {
   const isStaffRoutines = location.pathname.startsWith('/routines');
   const isFloorDesk = !isMobile && (isDashboard || isToday || isStaffRoutines || isHomeTab);
   const isPhoneShell = isMobile && showsPhoneTabBar(location.pathname, location.search);
+  // The new Prep page (#247, Bill 12-02): the whole window for the manifest; the menu pops out from the top bar.
+  const isFocusPage = !isMobile && location.pathname.startsWith('/prep/truck');
+  const drawerTemporary = isMobile || isFocusPage;
 
   const handleDrawerToggle = () => setMobileOpen(!mobileOpen);
 
@@ -158,7 +162,7 @@ export default function MainLayout() {
   return (
     <Box sx={{ display: 'flex', mt: BAND, height: `calc(100dvh - ${BAND})`, maxHeight: `calc(100dvh - ${BAND})`, overflow: 'hidden' }}>
       {/* Sidebar */}
-      {isMobile ? (
+      {drawerTemporary ? (
         <MuiDrawer
           variant="temporary"
           open={mobileOpen}
@@ -213,11 +217,13 @@ export default function MainLayout() {
               variant={isPhoneShell ? 'dense' : undefined}
               sx={isPhoneShell ? { minHeight: 56, px: 1.5 } : undefined}
             >
-              {isMobile && (
+              {drawerTemporary && (
                 <IconButton edge="start" onClick={handleDrawerToggle} sx={{ mr: isPhoneShell ? 1 : 2 }}>
                   <MenuIcon />
                 </IconButton>
               )}
+              {/* A page's own header controls (PageHead) sit here, on the one top line. */}
+              <Box id={PAGE_HEAD_SLOT_ID} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0, flexShrink: 1, '&:empty': { display: 'none' } }} />
               {isPhoneShell ? (
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, flexShrink: 0 }}>
                   <Box
@@ -270,8 +276,8 @@ export default function MainLayout() {
             display: 'flex',
             flexDirection: 'column',
             overflowX: 'hidden',
-            overflowY: isRestorationBench || isRoutines || isRetailQa || isSignage || (isMobile && isTodayRunner) ? 'hidden' : 'auto',
-            p: isFieldMobile || isRoutines || isRetailQa || isSignage || isSchedule || isFloorDesk || isToday || isHomeTab || (isPhoneShell && isDashboard)
+            overflowY: isFocusPage || isRestorationBench || isRoutines || isRetailQa || isSignage || (isMobile && isTodayRunner) ? 'hidden' : 'auto',
+            p: isFocusPage || isFieldMobile || isRoutines || isRetailQa || isSignage || isSchedule || isFloorDesk || isToday || isHomeTab || (isPhoneShell && isDashboard)
               ? 0
               : isRestoration
                 ? { xs: 0.75, md: 1 }

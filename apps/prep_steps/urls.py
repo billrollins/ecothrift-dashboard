@@ -4,6 +4,9 @@ from . import views
 
 urlpatterns = [
     path('orders/', views.orders_view),
+    path('truck-orders/', views.truck_orders_view),
+    path('orders/<int:order_id>/raw/', views.raw_view),
+    path('orders/<int:order_id>/standard/', views.standard_view),
     path('orders/<int:order_id>/', views.run_view),
     path('orders/<int:order_id>/lines/', views.lines_view),
     path('orders/<int:order_id>/lines/<int:line_id>/', views.line_view),

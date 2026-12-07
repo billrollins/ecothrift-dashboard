@@ -34,6 +34,7 @@ urlpatterns = [
     path('schedule/fill-usual/', sched.schedule_fill_usual_view, name='schedule-fill-usual'),
     path('schedule/clear-week/', sched.schedule_clear_week_view, name='schedule-clear-week'),
     path('schedule/my-week/', sched.my_week_view, name='schedule-my-week'),
+    path('schedule/my-calendar/', sched.my_calendar_view, name='schedule-my-calendar'),
     # Wi-Fi time clock pilot (D23): store PC helper (device token), email answers, setup request
     path('', include(router.urls)),
 ]

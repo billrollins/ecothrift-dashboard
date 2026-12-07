@@ -39,6 +39,52 @@ class RuleTests(SimpleTestCase):
         self.assertNotIn('advised', t)
         self.assertEqual(R.clean_title('BATH TOWEL, 6-PACK'), 'Bath Towel 6-PACK')
 
+    def test_titles_fit_one_line(self):
+        # Dash #247 (Bill 2026-12-03): a title is 60 characters at most and ends on a whole thought.
+        t = R.clean_title('Tzumi Solar Lights Motion Sensor Outdoor Flood Lights with Wireless Remote, 3 Modes, 2-Pack')
+        self.assertEqual(t, 'Tzumi Solar Lights Motion Sensor Outdoor Flood Lights')
+        t = R.clean_title('Sanmadrola Reversible Sofa Cover Machine Washable Couch Cover Water Resistant Slipcover Non Slip')
+        self.assertLessEqual(len(t), R.MAX_TITLE)
+        self.assertTrue(t.startswith('Sanmadrola Reversible Sofa Cover'))
+        self.assertFalse(t.endswith((' for', ' with', ' and')))
+        # Target's shelf-display code is not part of the name; a colon ends the name.
+        self.assertEqual(R.clean_title('DISPLAY 240368119 120" Halloween Spider Archway'), '120" Halloween Spider Archway')
+        self.assertEqual(R.clean_title('BIC 3pk Wite-Out Correction Tape Mini White: Back to School Supplies'),
+                         'BIC 3pk Wite-Out Correction Tape Mini White')
+
+    def test_title_words_that_name_the_item_beat_the_seller_category(self):
+        def cat(title, seller='', code=''):
+            x = PrepLine(src_title=title, title=title, src_subcategory=seller, src_category=code)
+            return R.category_by_rule(x, {})[:2]
+
+        self.assertEqual(cat('2-Slice Slim Toaster', 'Large Appliances'), ('Kitchen & dining', 'Small appliances'))
+        self.assertEqual(cat('DREO Space Heater', 'Plumbing & HVAC'), ('Appliances', 'Heaters'))
+        self.assertEqual(cat('100FT Outdoor Solar String Lights', 'Garden & Patio')[0], 'Home décor & lighting')
+        self.assertEqual(cat('Halloween Slippers for Women', 'Footwear'), ('Apparel & accessories', 'Shoes'))
+        # A vague seller category: kitchen words win, else home decor; a mixed pallet code says nothing.
+        vague = 'Home Decor, Kitchen, & Other'
+        self.assertEqual(cat('Over Sink Dish Drying Rack', vague, 'MIXED_AUTOMOTIVE_SUPPLIES')[0], 'Kitchen & dining')
+        self.assertEqual(cat('Porcelain Goose Statue', vague, 'MIXED_AUTOMOTIVE_SUPPLIES')[0], 'Home décor & lighting')
+        self.assertEqual(cat('Eastern Classic Area Rug', vague)[0], 'Home décor & lighting')  # not "easter"
+        self.assertEqual(cat('Thing Nobody Knows', '', 'MIXED_LOTS')[0], R.MIXED)
+        # The seller's item words are read like a title (Target).
+        self.assertEqual(cat('Broad Line 10ct', 'MARKERS', 'SEASONAL')[0], 'Arts & crafts')
+
+    def test_a_brand_is_read_from_a_title_with_no_brand_column(self):
+        with mock.patch.object(R, '_known_brands', return_value={'dixie': 'Dixie'}),                 mock.patch.object(R, '_common_words', return_value=frozenset(
+                    ['house', 'slippers', 'women', 'shoes', 'desk', 'organizer', 'mesh', 'skeleton', 'apple', 'peeler']
+                    + [f'w{i}' for i in range(600)])):
+            def brand(title):
+                return R.brand_in_title(title)[0]
+
+            self.assertEqual(brand('Dixie PerfecTouch 8 oz Paper Coffee Cups By GP PRO'), 'Dixie')
+            self.assertEqual(brand('Ecetana House Slippers for Women'), 'Ecetana')
+            self.assertEqual(brand("BLISSFUL STEP Women's Shoes Kitten Heel"), 'Blissful Step')
+            self.assertEqual(brand('DREO Space Heater for Indoor Use'), 'DREO')
+            self.assertEqual(brand("Light-Up LED Poseable Skeleton, 5', Halloween by Way To Celebrate"), 'Way To Celebrate')
+            self.assertEqual(brand('House Slippers for Women - Brown'), '')  # a color is not a brand
+            self.assertEqual(brand('Apple Peeler Corer Slicer'), '')  # an ordinary first word is not one either
+
     def test_mojibake_and_wayfair_photos(self):
         self.assertEqual(L.fix_text('Latitude RunÂ®'), 'Latitude Run®')
         self.assertEqual(L.fix_text('Lark Manorâ„¢'), 'Lark Manor™')
@@ -56,7 +102,7 @@ class RuleTests(SimpleTestCase):
             self.assertIn(cat, cats)
             for _pattern, sub in rules:
                 self.assertIn(sub, cats[cat], f'{cat} / {sub}')
-        for _pattern, cat, sub in R.KEYWORD_CATS:
+        for _pattern, cat, sub in R.KEYWORD_CATS + R.STRONG_CATS + [('', c, s) for c, s in R.BRAND_CATS.values()]:
             self.assertIn(cat, cats)
             self.assertTrue(not sub or sub in cats[cat], f'{cat} / {sub}')
         for cat, sub in R.SELLER_WORDS.values():

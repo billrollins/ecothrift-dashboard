@@ -166,6 +166,41 @@ export const clearScheduleWeek = (start: string) =>
 export const getMyWeek = () =>
   api.get<{ start: string; end: string; shifts: ScheduledShift[] }>('/hr/schedule/my-week/');
 
+/** Home > Calendar: a store event (closed day, holiday hours, a sale or event) over one or more days. */
+export interface CalendarEvent {
+  id: string;
+  kind: 'closed' | 'hours' | 'sale' | 'event';
+  title: string;
+  start: string;
+  end: string;
+  text: string;
+  note: string;
+}
+/** Home > Calendar: a meeting I am in (about me, run by me, or invited). */
+export interface CalendarMeeting {
+  id: number;
+  date: string;
+  kind: 'standard' | 'perf' | 'pip';
+  title: string;
+  time: string | null;
+  text: string;
+  with: string;
+  location: string;
+  status: string;
+  /** I may open its Meeting window; otherwise it opens My meetings. */
+  can_open: boolean;
+}
+export interface MyCalendar {
+  start: string;
+  end: string;
+  today: string;
+  shifts: ScheduledShift[];
+  events: CalendarEvent[];
+  meetings: CalendarMeeting[];
+}
+export const getMyCalendar = (start?: string) =>
+  api.get<MyCalendar>('/hr/schedule/my-calendar/', { params: start ? { start } : {} });
+
 export const recordCallIn = (data: {
   employee: number;
   shift_date: string;

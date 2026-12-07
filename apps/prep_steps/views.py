@@ -18,6 +18,7 @@ from .services import changes as ch
 from .services import load as L
 from .services import send as SEND
 from .services import steps as S
+from .services import truck as T
 
 STAFF = [IsAuthenticated, IsStaff]
 
@@ -323,3 +324,39 @@ def send_undo_view(request, order_id: int):
     except SEND.SendRefused as exc:
         return _bad(str(exc), 409)
     return Response({**_state(_run(order_id)), 'undo_send': result})
+
+
+# -- Prep page (Dash #242): the order picker and the Raw view --------------------------------------------------------
+
+@api_view(['GET'])
+@permission_classes(STAFF)
+def truck_orders_view(request):
+    """The newest orders with their prep status (No manifest, Ready, Preprocessed, Received, ...)."""
+    inc = request.query_params.get('include')
+    return Response({'orders': T.order_list(request.query_params.get('q') or '', include=int(inc) if (inc or '').isdigit() else None),
+                     'statuses': T.STATUSES, 'recent': T.RECENT})
+
+
+@api_view(['GET'])
+@permission_classes(STAFF)
+def raw_view(request, order_id: int):
+    """The manifest exactly as uploaded (read only)."""
+    order = get_object_or_404(PurchaseOrder, pk=order_id)
+    return Response(T.raw_manifest(order))
+
+
+@api_view(['GET'])
+@permission_classes(STAFF)
+def standard_view(request, order_id: int):
+    """Our columns, from the seller's columns (mapping) and our rules. No AI; nothing is saved.
+    ?map=<json {field: seller header}> tries another mapping."""
+    import json
+
+    order = get_object_or_404(PurchaseOrder, pk=order_id)
+    try:
+        cols = json.loads(request.query_params.get('map') or '{}')
+    except ValueError:
+        return _bad('Bad map.')
+    if not isinstance(cols, dict):
+        return _bad('Bad map.')
+    return Response(T.standard_manifest(order, {str(k): str(v or '') for k, v in cols.items()}))

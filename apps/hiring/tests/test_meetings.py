@@ -387,3 +387,34 @@ class SendInviteTests(MeetingPrivacyTests):
         self.assertTrue(any(a[0] == 'meeting.ics' for m in mail.outbox for a in m.attachments) or result['emails'] == 2)
         self.assertEqual(_client(self.other_manager).post(f'/api/hiring/checkins/{self.meeting.pk}/send/', {},
                                                           format='json').status_code, 404)
+
+
+class MyCalendarTests(MeetingPrivacyTests):
+    """Home > Calendar: my shifts, store events and only the meetings I am in."""
+
+    def _cal(self, user):
+        res = _client(user).get('/api/hr/schedule/my-calendar/')
+        self.assertEqual(res.status_code, 200)
+        return res.data
+
+    def test_meetings_only_for_people_in_them(self):
+        for user, can_open in ((self.worker, False), (self.boss, True), (self.carrie, True)):
+            rows = [m for m in self._cal(user)['meetings'] if m['id'] == self.meeting.pk]
+            self.assertEqual(len(rows), 1, user.email)
+            self.assertEqual(rows[0]['can_open'], can_open, user.email)
+        for user in (self.other_manager, self.bystander):
+            self.assertNotIn(self.meeting.pk, [m['id'] for m in self._cal(user)['meetings']], user.email)
+        mine = [m for m in self._cal(self.worker)['meetings'] if m['id'] == self.meeting.pk][0]
+        self.assertEqual((mine['with'], mine['time'], mine['text']), (self.boss.full_name, '14:30', '2:30pm-3:15pm'))
+
+    def test_shifts_and_store_events(self):
+        from apps.hr.models import ScheduledShift
+        from apps.webstore.models import StoreHoursOverride
+
+        today = timezone.localdate()
+        ScheduledShift.objects.create(employee=self.worker, date=today, start_time='09:00', end_time='17:00')
+        StoreHoursOverride.objects.create(label='Closed for inventory', date_start=today, date_end=today, closed=True)
+        data = self._cal(self.worker)
+        self.assertEqual([s['text'] for s in data['shifts']], ['9am-5pm'])
+        self.assertEqual([(e['title'], e['text']) for e in data['events']], [('Closed for inventory', 'Closed')])
+        self.assertEqual(self._cal(self.bystander)['shifts'], [])

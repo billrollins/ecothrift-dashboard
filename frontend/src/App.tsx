@@ -87,6 +87,7 @@ const ReceivingEntryRedirect = lazy(() => import('./pages/inventory/ReceivingEnt
 const ReceivingOrderPage = lazy(() => import('./pages/inventory/ReceivingOrderPage'));
 const PreprocessingPage = lazy(() => import('./pages/inventory/PreprocessingPage'));
 const PrepStepsPage = lazy(() => import('./pages/prep/PrepStepsPage'));
+const PrepTruckPage = lazy(() => import('./pages/prep/PrepTruckPage'));
 const ProcessingEntryRedirect = lazy(() => import('./pages/inventory/ProcessingEntryRedirect'));
 const ProcessingWorkspacePage = lazy(() => import('./pages/inventory/processing/ProcessingWorkspacePage'));
 const ProcessingCommandCenterPage = lazy(() => import('./pages/inventory/processing/ProcessingCommandCenterPage'));
@@ -385,6 +386,8 @@ function AppRoutes() {
         <Route path="/inventory/preprocessing/:id" element={<PreprocessingPage />} />
         <Route path="/prep/steps" element={<PrepStepsPage />} />
         <Route path="/prep/steps/:orderId" element={<PrepStepsPage />} />
+        <Route path="/prep/truck" element={<PrepTruckPage />} />
+        <Route path="/prep/truck/:orderId" element={<PrepTruckPage />} />
         <Route path="/inventory/processing" element={<ProcessingEntryRedirect />} />
         <Route path="/inventory/processing/:id" element={<ProcessingWorkspacePage />} />
         <Route

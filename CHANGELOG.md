@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.352.0] -->
-<!-- Last reviewed: 2026-12-07 (2.352.0) -->
+<!-- Line 1 release: ## [2.353.0] -->
+<!-- Last reviewed: 2026-12-07 (2.353.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,17 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.353.0] - 2026-12-07
+
+User-facing theme: **Payroll-day hours check, Home calendar, new Prep page**
+
+> **For Bill:** On payroll day TimeClock opens on the period being paid so everyone can check their hours, and the bell reminds them. Home > Calendar shows your shifts, store events and your meetings. The new Prep page shows a truck's manifest as uploaded and in our columns, with better category, brand and title rules.
+
+### Changed
+- TimeClock: Past shifts steps back through pay periods (‹ ›) with the period total; on payroll day (Mon–Tue of a new period) it opens on the period being paid, marked Payroll, and the bell says "Payroll: check your hours" until you look. Dash Update #254.
+- Home > Calendar: two weeks of your shifts, store events (closed days, holiday hours, sales) and the meetings you're in; Store schedule is a plain link. Dash Update #253.
+- Prep Truck: new Prep page (Raw and Standard) at /prep/truck: pick an order and see its manifest exactly as uploaded (Raw) or in our columns with our rules (Standard); a cell a rule changed says why. Read only, nothing saved. Standard rules tuned on the Walmart truck: category right on 87% of lines (was 73%), brand 90% (was 61%), titles 60 characters at most, Target display codes removed. The same rules feed Prep Truck steps. Dash Update #247.
 
 ## [2.352.0] - 2026-12-07
 
