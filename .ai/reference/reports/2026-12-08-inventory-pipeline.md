@@ -46,3 +46,26 @@ Strategy notes by Mainline. Nothing here is built unless a Dash row says so.
 3. Close-out: a truck closes itself at 90 days; real recovery by seller and category, and real freight (#265), feed the board.
 4. One weekly page for Bill: bought against $20,000, cover by Type, trucks waiting, profit per closed truck.
 5. Then speed up stations by the measured bottleneck: light box check-in and stickers, scanner trigger, Add Item. Belt or turntable last.
+
+## Correction, same day: the $4,800 a week needed context (Bill: "that doesn't reflect right")
+
+The $4,800 was only orders dated since 10-01. The fuller picture from Dash (orders entered, by order date; register line totals on completed carts):
+
+| Month 2026 | Orders | Bought (landed) | Retail bought | Sold |
+|---|---|---|---|---|
+| Apr | 4 | $22,616 | $199,111 | $18,941 |
+| May | 4 | $25,505 | $134,524 | $43,115 |
+| Jun | 7 | $20,232 | $115,974 | $37,468 |
+| Jul | 10 | $44,884 | $287,867 | $68,229 |
+| Aug | 5 | $20,271 | $225,459 | $48,629 |
+| Sep | 6 | $44,676 | $220,613 | $51,884 |
+| Oct | 6 | $21,663 | $165,339 | $57,852 |
+| Nov | 4 | $26,404 | $196,056 | $76,571 |
+| **Apr to Nov** | **46** | **$226,251** | **$1,544,943** | **$402,689** |
+
+- Apr to Nov: goods bought were 56% of sales (sales 1.8 times the buying). About $6,500 a week bought against about $11,500 a week sold.
+- Oct and Nov alone: 36% (sales 2.8 times). That is timing: the store was selling July's and September's buys ($45k each).
+- Items processed in the last 90 days by the age of their order: 38% from orders under 60 days old, 33% from 60 to 120 days, 29% older.
+- Landed cost was about 15% of retail across Apr to Nov.
+- No month reached $20,000 a week ($87,000 a month); the highest was about $45,000. Whether $20,000 a week is a target or a ceiling is a question for Bill.
+- Limits: Dash only knows the orders entered in it; anything bought outside it makes the true spend higher. Sales are register line totals. Period buying against period sales is not a per-truck margin; that needs each truck's sales over its landed cost (the close-out step).

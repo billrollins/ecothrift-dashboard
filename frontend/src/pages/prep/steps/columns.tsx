@@ -2,6 +2,7 @@
 import { Box, Chip, Link } from '@mui/material';
 import type { PrepLine, StepKey } from '../../../api/prepSteps.api';
 import type { Column } from './LineTable';
+import { FIXED_PRICE_CLASSES, PRICE_CLASSES } from './stepTools';
 import { money, pct, tone } from './tokens';
 
 const num = (v: number | null | undefined) => (v === null || v === undefined ? null : v);
@@ -245,12 +246,12 @@ export function columnsFor(step: StepKey, opts: { flagText: Record<string, strin
           render: (l) => {
             const s = share(l);
             if (s === null) return '';
-            const off = !['S1', 'PL'].includes(l.price_class) && Math.abs(s - opts.targetShare) > opts.band;
+            const off = !FIXED_PRICE_CLASSES.includes(l.price_class) && Math.abs(s - opts.targetShare) > opts.band;
             return <Box component="span" sx={{ fontWeight: off ? 800 : 400, color: off ? tone.bad : tone.ink }}>{pct(s)}</Box>;
           },
         },
         {
-          key: 'class', label: 'Class', width: 92, value: (l) => l.price_class, edit: { field: 'price_class', kind: 'select', options: ['S1', 'PL', 'XMAS', 'TOY', 'HBA', 'TOOL', 'GEN', 'FURN', 'APP', 'HOLD', 'DEEP', 'UNK'] },
+          key: 'class', label: 'Class', width: 92, value: (l) => l.price_class, edit: { field: 'price_class', kind: 'select', options: PRICE_CLASSES },
           render: (l) => withWho(l.price_class, l, 'price_class'),
         },
         {

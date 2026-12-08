@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.359.0] -->
-<!-- Last reviewed: 2026-12-08 (2.359.0) -->
+<!-- Line 1 release: ## [2.360.0] -->
+<!-- Last reviewed: 2026-12-08 (2.360.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,15 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.360.0] - 2026-12-08
+
+User-facing theme: **Preprocessing: the new Type and Few/Deep classes in the Class list**
+
+> **For Bill:** In Preprocessing, the Class column and the Price step now list the new Type and Few/Deep classes, so you can change a line's class by hand on a truck priced the new way. Apparel Deep lines with a set Price no longer show as off target.
+
+### Changed
+- Preprocessing: Type and Few/Deep in the Class list. The Class column and the Price step's Set menu now offer the Type x Few/Deep classes (EVRY-F ... UNSR-D) ahead of the older ones, so a line priced by the new rule can be re-classed by hand. Apparel Deep's set Prices no longer show as off target. Dash Update #242.
 
 ## [2.359.0] - 2026-12-08
 

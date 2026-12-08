@@ -1,6 +1,16 @@
 // What each step offers: its standard fixes (code), its standard AI jobs, and the values a selection can be set to.
 import type { StepKey } from '../../../api/prepSteps.api';
 
+// Price classes: Type x Few/Deep (rules.py TYPES, Dash #257), then commodities and the older classes kept for
+// trucks priced before the switch.
+const TYPE_CODES = ['EVRY', 'TOYS', 'BIG', 'HOME', 'TECH', 'SEAS', 'XMS', 'APRL', 'UNSR'];
+export const PRICE_CLASSES = [
+  ...TYPE_CODES.flatMap((t) => [`${t}-F`, `${t}-D`]),
+  'S1', 'PL', 'XMAS', 'TOY', 'HBA', 'TOOL', 'GEN', 'FURN', 'APP', 'HOLD', 'DEEP', 'UNK',
+];
+/** Classes whose Price is set, not a share of retail: never "off target". */
+export const FIXED_PRICE_CLASSES = ['S1', 'PL', 'APRL-D'];
+
 export interface Tool {
   name: string;
   label: string;
@@ -80,7 +90,7 @@ export const STEP_INFO: Record<StepKey, { title: string; does: string; rules: To
     ai: [{ name: 'price_ai', label: 'AI: pick price class' }],
     set: [
       { field: 'price', label: 'Price', kind: 'money' },
-      { field: 'price_class', label: 'Class', kind: 'select', options: ['S1', 'PL', 'XMAS', 'TOY', 'HBA', 'TOOL', 'GEN', 'FURN', 'APP', 'HOLD', 'DEEP', 'UNK'] },
+      { field: 'price_class', label: 'Class', kind: 'select', options: PRICE_CLASSES },
     ],
   },
   packs: {

@@ -1,10 +1,10 @@
-v2.359.0 — Department projects
+v2.360.0 — Preprocessing: Type and Few/Deep classes
 
-User-facing theme: **Department projects on the Store tab**
+User-facing theme: **Preprocessing: the new Type and Few/Deep classes in the Class list**
 
-> **For Bill:** Each department card on the Store tab now has a Projects line. Click it to open that department's projects: name, description, person, target date, your priority and a task list. You add, edit and delete directly. When staff add or change a project it comes to you as a request (bell and Owner page) to approve or deny; anyone can tick a task done.
+> **For Bill:** In Preprocessing, the Class column and the Price step now list the new Type and Few/Deep classes, so you can change a line's class by hand on a truck priced the new way. Apparel Deep lines with a set Price no longer show as off target.
 
-### Added
-- Department projects: each Store department card shows a Projects line (open, next target, late, waiting) that opens a Projects window (a tab per department plus Requests). A project has a name, description, department, person (optional), target date, priority and a list of tasks. Bill adds, edits and deletes directly; staff changes become requests he approves or denies (a bell row and the Owner page Needs you); anyone ticks tasks done. New app `apps.projects` (migration 0001, `/api/projects/`). Dash Update #268.
+### Changed
+- Preprocessing: Type and Few/Deep in the Class list. The Class column and the Price step's Set menu now offer the Type x Few/Deep classes (EVRY-F ... UNSR-D) ahead of the older ones, so a line priced by the new rule can be re-classed by hand. Apparel Deep's set Prices no longer show as off target. Dash Update #242.
 
 Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
