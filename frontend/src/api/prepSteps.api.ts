@@ -131,7 +131,7 @@ export interface PrepRun {
   description: string;
   step: StepKey;
   steps: PrepStepState[];
-  target: { share: number; band: number; total: number };
+  target: { share: number; band: number; total: number; classes?: Record<string, number> };
   totals: {
     lines: number;
     units: number;

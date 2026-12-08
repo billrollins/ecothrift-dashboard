@@ -226,6 +226,18 @@ def _action_row(a: PrepAction) -> dict:
     }
 
 
+def class_shares(share: Decimal) -> dict[str, float]:
+    """Each Type x Few/Deep class's own share of retail at this truck target (the page's off-target mark, like
+    flags.line_flags). Set-Price classes (Apparel Deep) have none."""
+    out = {}
+    for t in R.TYPES:
+        for d in R.DEPTH_WORDS:
+            v = R.type_depth_share(f'{t}-{d}', share)
+            if v is not None:
+                out[f'{t}-{d}'] = float(v)
+    return out
+
+
 def summary(run: PrepRun, lines: list[PrepLine] | None = None, stats: dict | None = None) -> dict:
     lines = lines if lines is not None else list(run.lines.all())
     share, band = target_of(run)
@@ -258,7 +270,8 @@ def summary(run: PrepRun, lines: list[PrepLine] | None = None, stats: dict | Non
         'id': run.id, 'order_id': order.pk, 'order_number': order.order_number,
         'vendor': getattr(order.vendor, 'name', ''), 'description': order.description,
         'step': run.step, 'steps': steps, 'target': {'share': float(share), 'band': float(band),
-                                                     'total': float((totals['retail'] or mretail) * share)},
+                                                     'total': float((totals['retail'] or mretail) * share),
+                                                     'classes': class_shares(share)},
         'totals': {
             'lines': len(lines), 'units': sum(x.qty or 1 for x in lines),
             'pieces': sum((x.qty or 1) * max(1, x.pieces or 1) for x in lines),

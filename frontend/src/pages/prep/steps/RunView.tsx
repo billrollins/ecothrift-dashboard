@@ -262,8 +262,8 @@ export default function RunView({ run, lines }: { run: PrepRun; lines: PrepLine[
     return `${modelName(j.model)} · ~${c < 0.01 ? '<$0.01' : cost(c)}`;
   };
   const columns = useMemo(
-    () => columnsFor(step, { flagText, categories, targetShare: run.target.share, band: run.target.band, onOpen: (l) => setOpenLine(l.id) }),
-    [step, flagText, categories, run.target.share, run.target.band],
+    () => columnsFor(step, { flagText, categories, targetShare: run.target.share, classShares: run.target.classes || {}, band: run.target.band, onOpen: (l) => setOpenLine(l.id) }),
+    [step, flagText, categories, run.target.share, run.target.classes, run.target.band],
   );
   const openIds = useMemo(() => new Set(lines.filter((l) => l.open.includes(step)).map((l) => l.id)), [lines, step]);
   const shown = useMemo(() => {

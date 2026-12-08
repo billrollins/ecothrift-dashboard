@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.361.0] -->
-<!-- Last reviewed: 2026-12-08 (2.361.0) -->
+<!-- Line 1 release: ## [2.361.1] -->
+<!-- Last reviewed: 2026-12-08 (2.361.1) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,16 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.361.1] - 2026-12-08
+
+User-facing theme: **Preprocessing: off-target mark follows the class**
+
+> **For Bill:** In Preprocessing's Price step, a line priced by Type and Few/Deep is now bold only when it is off its own class's share (Not sure Deep 30%, Tech Deep 40%), not the truck target (55% unless changed). Before, correctly priced lines showed as off target. No Price changes.
+
+### Fixed
+- **Preprocessing: the off-target mark follows the class.** In the Price step, a line priced by Type and Few/Deep is shown bold as off target only when its % of retail is far from its own class's share (for example Not sure Deep 30%, Tech Deep 40%), the same check the line flags already use. Before, every such line was compared with the truck target (55% unless changed), so correctly priced lines showed as off target. Older classes still compare with the truck target; set-Price classes (S1, PL, Apparel Deep) are never marked. Display only: no Price changes. Dash Update #242.
+- Release housekeeping: the root `package.json` version follows `.version` again (it had stayed at 2.331.0 since 2026-11-20).
 
 ## [2.361.0] - 2026-12-08
 

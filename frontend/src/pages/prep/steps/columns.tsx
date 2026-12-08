@@ -70,7 +70,7 @@ function withWho(text: React.ReactNode, l: PrepLine, f: string) {
   );
 }
 
-export function columnsFor(step: StepKey, opts: { flagText: Record<string, string>; categories: Record<string, string[]>; targetShare: number; band: number; onOpen?: (l: PrepLine) => void }): Column[] {
+export function columnsFor(step: StepKey, opts: { flagText: Record<string, string>; categories: Record<string, string[]>; targetShare: number; classShares?: Record<string, number>; band: number; onOpen?: (l: PrepLine) => void }): Column[] {
   const row: Column = {
     key: 'row', label: '#', width: 56, align: 'right', value: (l) => l.row_number, title: () => '',
     render: (l) => (
@@ -246,7 +246,9 @@ export function columnsFor(step: StepKey, opts: { flagText: Record<string, strin
           render: (l) => {
             const s = share(l);
             if (s === null) return '';
-            const off = !FIXED_PRICE_CLASSES.includes(l.price_class) && Math.abs(s - opts.targetShare) > opts.band;
+            // A Type x Few/Deep line aims at its class's own share (as the backend's flags do); older classes at the truck target.
+            const aim = opts.classShares?.[l.price_class] ?? opts.targetShare;
+            const off = !FIXED_PRICE_CLASSES.includes(l.price_class) && Math.abs(s - aim) > opts.band;
             return <Box component="span" sx={{ fontWeight: off ? 800 : 400, color: off ? tone.bad : tone.ink }}>{pct(s)}</Box>;
           },
         },

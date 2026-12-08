@@ -1,10 +1,11 @@
-v2.361.0 — Load B-Stock orders button
+v2.361.1 — Preprocessing: off-target mark follows the class
 
-User-facing theme: **Load B-Stock orders button**
+User-facing theme: **Preprocessing: off-target mark follows the class**
 
-> **For Bill:** Orders has a new Load B-Stock orders button beside New Order. Send your B-Stock login first, then click it: it shows your won orders that are not in Dash yet, and Create POs adds each one with its costs and manifest. Your two Costco orders are the first test. If B-Stock does not answer the way we expect, it says so and creates nothing.
+> **For Bill:** In Preprocessing's Price step, a line priced by Type and Few/Deep is now bold only when it is off its own class's share (Not sure Deep 30%, Tech Deep 40%), not the truck target (55% unless changed). Before, correctly priced lines showed as off target. No Price changes.
 
-### Added
-- Orders: **Load B-Stock orders** (superuser, beside New Order) reads your won B-Stock orders with the login sent by Send Login (1 call to B-Stock's orders service per click), previews the ones that are not POs yet, and Create POs makes each one ordered with vendor, dates, bid, fees, shipping, total, retail, title, condition and pallets, plus its manifest (1 manifest call each, Download CSV columns). Orders already POs are skipped; a wrong answer from B-Stock creates nothing. A new kind of call on the owner's B-Stock account, approved by him 2026-12-08: only on his click, never scheduled, never retried. The orders path is not yet confirmed against B-Stock; the first click is the test. Dash Update #269.
+### Fixed
+- **Preprocessing: the off-target mark follows the class.** In the Price step, a line priced by Type and Few/Deep is shown bold as off target only when its % of retail is far from its own class's share (for example Not sure Deep 30%, Tech Deep 40%), the same check the line flags already use. Before, every such line was compared with the truck target (55% unless changed), so correctly priced lines showed as off target. Older classes still compare with the truck target; set-Price classes (S1, PL, Apparel Deep) are never marked. Display only: no Price changes. Dash Update #242.
+- Release housekeeping: the root `package.json` version follows `.version` again (it had stayed at 2.331.0 since 2026-11-20).
 
 Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
