@@ -1,10 +1,13 @@
-v2.357.0 — Offers: Not sent yet label
+v2.358.0 — Light box: 100-photo test
 
-User-facing theme: **Offers say "Not sent yet" until they are emailed or texted**
+User-facing theme: **Light box: the 100-photo test on your phone**
 
-> **For Bill:** An offer you make with Copy link only now shows an amber "Not sent yet" until you email or text it. Before, it showed as Sent the moment it was made. Offers already made are unchanged.
+> **For Bill:** Processing > In progress > Light box is live for your test. Point your phone at an item from the Walmart truck on a white background: a barcode in view runs by itself, or tap Process. It shows the manifest line it found; tap Yes or No. The Results tab counts how often it was right, the seconds and the cost per item. It does not check anything in or change any item yet.
 
-### Changed
-- Hiring: an offer made with Copy link only now shows "Not sent yet" (amber) until it is emailed or texted; it no longer shows as Sent that day. Emailing it, Email again, or the offer text (from our number, or "Text sent" by hand) marks it Sent and keeps the first time. The offer card reads "made" then "sent". Offers already made keep their Sent mark. Dash Update #262.
+### Added
+- Light box (Processing > In progress): the 100-photo test. Point the phone at an item from truck WLMRT-ORC-KLRT; a barcode in view or one tap on Process finds its manifest line, you answer Yes or No, and a Results tab shows how often it was right, the seconds per item and the cost per item. A barcode is checked against this truck, then all products, then past manifest lines, then an outside lookup (UPCitemdb, barcode digits only; switch `lightbox_outside_upc_lookup`). Photos are staff photos: private, never public. Nothing writes to items, products or manifest lines. New app `apps.lightbox` (migrations 0001, 0002); two Settings > AI rows (Haiku 5.5 for the match, Sonnet 5.5 medium for a second look). Dash Update #264.
 
-Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+### Fixed
+- Tests only: the hiring check-in due-list test no longer depends on today's date (it began failing 2026-12-08, when the 60-day check-in entered the week-ahead window). No product change.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

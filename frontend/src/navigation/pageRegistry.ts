@@ -99,7 +99,7 @@ const TEMPLATE: Record<string, PageTemplate> = {
   assumptions: 'settings',
   // Processing
   receiving: 'list-detail', processing: 'command-center', processingMyNumbers: 'overview', processingCommandCenter: 'command-center',
-  processingReturns: 'list-detail', processingFloorIssues: 'list-detail', processingPhotoSheets: 'list-detail',
+  processingReturns: 'list-detail', processingFloorIssues: 'list-detail', processingPhotoSheets: 'list-detail', lightBox: 'station',
   // Restoration
   restorationQueue: 'overview', tars: 'station', restorationPartsRequests: 'list-detail', restorationTracking: 'list-detail',
   restorations: 'overview', restorationReturns: 'overview',

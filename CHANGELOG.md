@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.357.0] -->
-<!-- Last reviewed: 2026-12-08 (2.357.0) -->
+<!-- Line 1 release: ## [2.358.0] -->
+<!-- Last reviewed: 2026-12-08 (2.358.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,18 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.358.0] - 2026-12-08
+
+User-facing theme: **Light box: the 100-photo test on your phone**
+
+> **For Bill:** Processing > In progress > Light box is live for your test. Point your phone at an item from the Walmart truck on a white background: a barcode in view runs by itself, or tap Process. It shows the manifest line it found; tap Yes or No. The Results tab counts how often it was right, the seconds and the cost per item. It does not check anything in or change any item yet.
+
+### Added
+- Light box (Processing > In progress): the 100-photo test. Point the phone at an item from truck WLMRT-ORC-KLRT; a barcode in view or one tap on Process finds its manifest line, you answer Yes or No, and a Results tab shows how often it was right, the seconds per item and the cost per item. A barcode is checked against this truck, then all products, then past manifest lines, then an outside lookup (UPCitemdb, barcode digits only; switch `lightbox_outside_upc_lookup`). Photos are staff photos: private, never public. Nothing writes to items, products or manifest lines. New app `apps.lightbox` (migrations 0001, 0002); two Settings > AI rows (Haiku 5.5 for the match, Sonnet 5.5 medium for a second look). Dash Update #264.
+
+### Fixed
+- Tests only: the hiring check-in due-list test no longer depends on today's date (it began failing 2026-12-08, when the 60-day check-in entered the week-ahead window). No product change.
 
 ## [2.357.0] - 2026-12-08
 

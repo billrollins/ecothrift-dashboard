@@ -1460,6 +1460,10 @@ class CheckInTests(OnboardingTests):
         first = CheckIn.objects.get(user=self.new_hire, day=30)
         first.due_date = timezone.localdate() - timedelta(days=1)
         first.save()
+        # The hire's start date is fixed, so the 60 and 90-day check-ins drift into the due window (a week ahead)
+        # as the calendar moves. Keep them well outside it, whatever today is.
+        CheckIn.objects.filter(user=self.new_hire).exclude(pk=first.pk).update(
+            due_date=timezone.localdate() + timedelta(days=60))
         due = self.staff.get('/api/hiring/checkins/').data
         self.assertEqual([(c['id'], c['overdue']) for c in due], [(first.pk, True)])
         row = next(i for i in needs_you()['items'] if i['key'] == 'checkins_due')

@@ -117,6 +117,14 @@ export const NAV_ITEM_CATALOG: Record<string, NavItemDef> = {
     icon: 'printables',
     keywords: 'photo sheet print photos box picture title template what is inside',
   },
+  // The 100-photo test (Dash Updates #264): one item under the camera, the AI picks its manifest line. Every staff login.
+  lightBox: {
+    id: 'lightBox',
+    path: '/processing/light-box',
+    label: 'Light box',
+    icon: 'scan',
+    keywords: 'light box lightbox photo camera barcode upc match manifest line check in station test',
+  },
   // #87: who did what today and how the room is doing. Leads and the owner, like Retail's Command Center.
   processingCommandCenter: {
     id: 'processingCommandCenter',

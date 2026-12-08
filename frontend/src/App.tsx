@@ -31,6 +31,7 @@ const TagErrorsPage = lazy(() => import('./pages/inventory/tagErrors/TagErrorsPa
 const ProcessingReturnsPage = lazy(() => import('./pages/inventory/reentry/ProcessingReturnsPage'));
 const ProcessingFloorIssuesPage = lazy(() => import('./pages/inventory/reentry/ProcessingFloorIssuesPage'));
 const PhotoSheetsPage = lazy(() => import('./pages/inventory/photoSheets/PhotoSheetsPage'));
+const LightBoxPage = lazy(() => import('./pages/processing/lightBox/LightBoxPage'));
 const ApplicantsPage = lazy(() => import('./pages/people/ApplicantsPage'));
 const JobsPage = lazy(() => import('./pages/people/JobsPage'));
 const InterviewsPage = lazy(() => import('./pages/people/InterviewsPage'));
@@ -420,6 +421,14 @@ function AppRoutes() {
           element={
             <Suspense fallback={<LoadingScreen message="Loading…" />}>
               <PhotoSheetsPage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/processing/light-box"
+          element={
+            <Suspense fallback={<LoadingScreen message="Loading…" />}>
+              <LightBoxPage />
             </Suspense>
           }
         />

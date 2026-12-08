@@ -70,6 +70,7 @@ urlpatterns = [
     path('api/signage/', include('apps.signage.urls')),  # store signs and their print PDFs (#106)
     path('api/storefront/', include('apps.storefront.urls')),  # the phone site's store feeds
     path('api/prep-steps/', include('apps.prep_steps.urls')),  # Truck Prep A: Steps (#225)
+    path('api/lightbox/', include('apps.lightbox.urls')),  # Light box: the 100-photo test (#264)
 ]
 
 # Serve the React SPA for all non-API routes in production

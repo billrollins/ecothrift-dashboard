@@ -46,7 +46,7 @@ export const SLOT_C_NAV_GROUPS: NavGroupDef[] = [
     itemIds: ['receiving', 'processing', 'processingMyNumbers', 'photoDrops', 'photoProjects'],
     managerItemIds: ['processingCommandCenter'],
     // Processing Enhancements (Bill 2026-11-10): items back in Processing. Under "In progress" until he signs off.
-    setupItemIds: ['processingReturns', 'processingFloorIssues', 'processingPhotoSheets'],
+    setupItemIds: ['processingReturns', 'processingFloorIssues', 'processingPhotoSheets', 'lightBox'],
     setupLabel: 'In progress',
     guestItemIds: ['restorations', 'inventoryWorkbench'],
   },
