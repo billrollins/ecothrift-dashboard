@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.356.0] -->
-<!-- Last reviewed: 2026-12-07 (2.356.0) -->
+<!-- Line 1 release: ## [2.357.0] -->
+<!-- Last reviewed: 2026-12-08 (2.357.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,15 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.357.0] - 2026-12-08
+
+User-facing theme: **Offers say "Not sent yet" until they are emailed or texted**
+
+> **For Bill:** An offer you make with Copy link only now shows an amber "Not sent yet" until you email or text it. Before, it showed as Sent the moment it was made. Offers already made are unchanged.
+
+### Changed
+- Hiring: an offer made with Copy link only now shows "Not sent yet" (amber) until it is emailed or texted; it no longer shows as Sent that day. Emailing it, Email again, or the offer text (from our number, or "Text sent" by hand) marks it Sent and keeps the first time. The offer card reads "made" then "sent". Offers already made keep their Sent mark. Dash Update #262.
 
 ## [2.356.0] - 2026-12-07
 

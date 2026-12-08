@@ -366,7 +366,7 @@ class InterviewTimeSerializer(serializers.ModelSerializer):
 
 
 class OfferSerializer(serializers.ModelSerializer):
-    status_label = serializers.CharField(source='get_status_display', read_only=True)
+    status_label = serializers.SerializerMethodField()
     supervisor_person = serializers.SerializerMethodField()
     link = serializers.SerializerMethodField()
     has_pdf = serializers.SerializerMethodField()
@@ -380,6 +380,12 @@ class OfferSerializer(serializers.ModelSerializer):
             'decline_reason', 'withdrawn_at', 'signer_name', 'link', 'has_pdf', 'created_at',
         ]
         read_only_fields = fields
+
+    def get_status_label(self, obj):
+        # #262: a copy-link offer is not "Sent" until it is emailed or texted.
+        if obj.status == Offer.STATUS_SENT and obj.sent_at is None:
+            return 'Not sent yet'
+        return obj.get_status_display()
 
     def get_supervisor_person(self, obj):
         return _person(obj.supervisor)

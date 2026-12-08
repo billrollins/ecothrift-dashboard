@@ -553,3 +553,13 @@ Bill (2026-11-04): he won't read this log; assume the rows are right. If he ever
 | 12-07 | (#255) Flush items: ThriftBucks too? | "no thriftbucks. this is instead of that." Shares are off the tag Price | Flush items earn and use no ThriftBucks |
 | 12-07 | (#255) Flush sale: members vs non-members? | A: members 45,20,15,10,5,0,0; B: members 50,25,20,15,10,5,0 and non-members 55,30,25,20,15,10,5 ("that might be better") | Leaning B; confirm asked (waiting) |
 | 12-07 | (#242) Build Final read-only first, with editing after? | "With editing now" | Final tab ships with editing |
+| 12-07 | (#255) Bins sign colour? | "Im not sure about Red for this sign" ... "hot pink maybe with black accent" | Hot pink with black accents |
+| 12-07 | (#255) Area name? | "BINS SALE ... or something BIN is a bit name people like"; picked THE BINS | The area and sale are called THE BINS |
+| 12-07 | (#255) Members vs non-members on the sign | Took the sign built on option B (members 50 down to free, non-members 55 down to 5) and ordered it printed | Option B, accepted through the sign |
+| 12-07 | (#255) Ideal Price per item for a 45% net (after disputes, shrink, ThriftBucks, flushing)? | Asked for AI item facts (cat/subcat, brand value, season, recent sales and supply) plus a final truck pass | Read as 45% of retail; today 26% collected (34% expected); target confirm asked (waiting) |
+| 12-07 | (#255) 45% target: card fees? | "cc fee can be outside that" | Card fees are outside the 45% net |
+| 12-08 | (#248) Turn on the new ThriftBucks build store-wide, or only for the next truck's items first? | Superseded by his new rules: 5% start, slow build, 50% = Pink Bins, ~90 days, bins max(10, 10%) of one product | Type x Depth build table dropped for one curve (5% to 50%, 0.5%/day); Type x Depth stays for the first Price only |
+| 12-08 | (#248) 64% of the floor (23k items) already holds 50%+ ThriftBucks: feed Pink Bins oldest first at bin capacity, with the rest waiting at 50%? | (waiting) | Nothing built |
+| 12-08 | (Mainline) Move 9 items from MISFIT-2026 to WLMRT-ORC-KLRT? | "yes, move them" | Moved; 8 joined their manifest lines, Galood as an Added line |
+| 12-08 | (#261/#262) Let an offer start "as soon as possible"? | "nvm, just do a Monday start" | ASAP start dropped; Offer #22 made for Mon 12-14; #262 cut to the "Not sent yet" label |
+| 12-08 | (#263) What to call the ad-hoc B-Stock session, and replace the first chip with it? | "yes, replace it with Buy Check" | Row #263 is Buy Check: review, want list, whittle down, manifests by URL + drop folder |

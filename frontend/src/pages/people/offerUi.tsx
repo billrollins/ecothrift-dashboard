@@ -357,8 +357,12 @@ export function OfferCard({
     }
   }
 
+  // #262: a copy-link offer stays "Not sent yet" until it is emailed or texted.
+  const notSent = offer.status === 'sent' && !offer.sent_at;
+  const sentLate = offer.sent_at && stamp(offer.sent_at) !== stamp(offer.created_at);
   const timeline = [
-    offer.sent_at && `made ${stamp(offer.sent_at)}`,
+    offer.sent_at && !sentLate ? `sent ${stamp(offer.sent_at)}` : `made ${stamp(offer.created_at)}`,
+    sentLate && `sent ${stamp(offer.sent_at)}`,
     offer.viewed_at && `opened ${stamp(offer.viewed_at)}`,
     offer.signed_at && `signed ${stamp(offer.signed_at)} by ${offer.signer_name}`,
     offer.declined_at && `declined ${stamp(offer.declined_at)}${offer.decline_reason ? `: "${offer.decline_reason}"` : ''}`,
@@ -371,7 +375,7 @@ export function OfferCard({
         <Typography fontWeight={700} sx={{ flex: 1, minWidth: 200 }}>
           {offer.position} · ${offer.pay_rate}/hr · starts {new Date(`${offer.start_date}T12:00`).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}
         </Typography>
-        <Chip size="small" label={offer.status_label} color={STATUS_COLOR[offer.status]} />
+        <Chip size="small" label={offer.status_label} color={notSent ? 'warning' : STATUS_COLOR[offer.status]} />
       </Box>
       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
         {timeline.join(' · ')}

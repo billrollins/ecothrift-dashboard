@@ -268,7 +268,10 @@ class OfferTextTests(_Applied):
         return made.data
 
     def test_the_offer_text_carries_its_link_in_one_message_and_goes_on_the_history(self):
+        from apps.hiring.models import Offer
+
         made = self._make()
+        self.assertEqual((made['offer']['status_label'], made['offer']['sent_at']), ('Not sent yet', None))  # #262
         draft = self.staff.post(f'/api/hiring/applications/{self.app.pk}/text-draft/', {'which': 'offer'}, format='json')
         self.assertEqual(draft.status_code, 200, draft.data)
         self.assertEqual(draft.data['phone'], self.app.phone)
@@ -280,6 +283,7 @@ class OfferTextTests(_Applied):
         self.assertEqual(sent.status_code, 200, sent.data)
         self.assertEqual(Application.objects.get(pk=self.app.pk).stage, stage)  # the offer's stage stays
         self.assertTrue(self.app.events.filter(data__text='hand_offer').exists())
+        self.assertIsNotNone(Offer.objects.get(pk=made['offer']['id']).sent_at)  # texted = sent
 
     def test_no_open_offer_no_text(self):
         refused = self.staff.post(f'/api/hiring/applications/{self.app.pk}/text-draft/', {'which': 'offer'}, format='json')

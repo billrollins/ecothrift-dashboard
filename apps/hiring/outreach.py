@@ -119,7 +119,7 @@ def _open_offer(application):
     from apps.hiring.models import Offer
     from apps.hiring.offers import refresh
 
-    offer = application.offers.filter(status__in=Offer.OPEN).order_by('-sent_at').first()
+    offer = application.offers.filter(status__in=Offer.OPEN).order_by('-created_at').first()
     if offer is not None:
         refresh(offer)
     if offer is None or offer.status not in Offer.OPEN:
@@ -193,7 +193,9 @@ def text_sent(application, which: str, *, by, body: str = '', ours: bool = False
     how, status = ('from our number', 'sent') if ours else ('by hand', 'sent_by_hand')
     if which == 'offer':
         # The offer's own steps (opened, signed) show on its card; the text only goes on the history.
-        _open_offer(application)
+        from apps.hiring.offers import mark_sent
+
+        mark_sent(_open_offer(application))
         ApplicationEvent.objects.create(
             application=application, kind=ApplicationEvent.KIND_TEXT, by=by,
             text=f'Offer text sent {how} to {application.phone}',

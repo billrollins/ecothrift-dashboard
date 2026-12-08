@@ -971,6 +971,22 @@ class OfferTests(Base):
         self.assertEqual(self.app.stage, 'offer')
         self.assertIn(f'/careers/offer?t={self.token(made)}', mail.outbox[0].body)
 
+    def test_copy_link_offer_is_not_sent_until_emailed(self):
+        """#262: Copy link alone saves the offer as "Not sent yet"; emailing it makes it Sent."""
+        from apps.hiring import offers
+        from apps.hiring.models import Offer
+
+        emailed = self.make()['offer']
+        self.assertEqual(emailed['status_label'], 'Sent')
+        self.assertIsNotNone(emailed['sent_at'])
+        made = self.make(send=False)['offer']
+        self.assertEqual((made['status'], made['status_label'], made['sent_at']), ('sent', 'Not sent yet', None))
+        offer = Offer.objects.get(pk=made['id'])
+        self.assertTrue(offers.resend(offer, by=None))
+        self.assertIsNotNone(Offer.objects.get(pk=offer.pk).sent_at)
+        listed = self.staff.get(f'/api/hiring/offers/{offer.pk}/').data
+        self.assertEqual(listed['status_label'], 'Sent')
+
     def test_open_sign_and_get_the_pdf(self):
         import pymupdf
 

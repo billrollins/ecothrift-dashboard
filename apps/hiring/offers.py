@@ -208,16 +208,25 @@ def make(application: Application, raw: dict, *, by, send: bool) -> tuple[Offer,
         start_date=terms['start_date'],
         start_time=terms['start_time'], schedule=terms['schedule'], supervisor=terms['supervisor'],
         respond_by=terms['respond_by'], note=terms['note'], letter_subject=subject, letter_text=text,
-        acknowledgments=list(cfg['acknowledgments']), consent_text=cfg['consent'], sent_at=timezone.now(),
-        created_by=by,
+        acknowledgments=list(cfg['acknowledgments']), consent_text=cfg['consent'], created_by=by,
     )
     link = public_link(offer.token)
     sent = _send(offer, 'offer_sent', application.email, new_link=True) if send else False
+    if sent:
+        mark_sent(offer)
     _event(application, f'Offer made: {offer.position}, ${money(offer.pay_rate)} an hour, starts '
                         f'{date_text(offer.start_date)}' + (' (emailed)' if sent else ' (link copied)'),
            by=by, data={'offer': offer.pk, 'sent': sent})
     _move_stage(application, Application.STAGE_OFFER, by=by)
     return offer, link, sent
+
+
+def mark_sent(offer: Offer) -> Offer:
+    """The offer left by email or text (#262): until then a copy-link offer shows "Not sent yet". Keeps the first time."""
+    if offer.sent_at is None:
+        offer.sent_at = timezone.now()
+        offer.save(update_fields=['sent_at'])
+    return offer
 
 
 def _offer_values(offer: Offer, **extra) -> dict:
@@ -247,7 +256,10 @@ def resend(offer: Offer, *, by) -> bool:
         raise ValidationError({'detail': 'Only an open offer can be sent again.'})
     if not offer.application.email:
         raise ValidationError({'detail': 'This applicant has no email. Use Copy link and text it instead.'})
-    return _send(offer, 'offer_sent', offer.application.email)
+    sent = _send(offer, 'offer_sent', offer.application.email)
+    if sent:
+        mark_sent(offer)
+    return sent
 
 
 def withdraw(offer: Offer, *, by, quiet: bool = False) -> Offer:
@@ -436,7 +448,7 @@ def build_pdf(offer: Offer, signature_png: bytes) -> bytes:
         audit = [
             ('Offer', f'#{offer.pk}: {offer.position}, ${money(offer.pay_rate)} an hour, starts {date_text(offer.start_date)}'),
             ('Sent to', f'{offer.application.email or "(no email)"} by private link on '
-                        f'{timezone.localtime(offer.sent_at).strftime("%B %d, %Y %I:%M %p") if offer.sent_at else ""}'),
+                        f'{timezone.localtime(offer.sent_at or offer.created_at).strftime("%B %d, %Y %I:%M %p")}'),
             ('Opened', timezone.localtime(offer.viewed_at).strftime('%B %d, %Y %I:%M %p') if offer.viewed_at else 'at signing'),
             ('Signed (UTC)', offer.signed_at.astimezone(dt_timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')),
             ('IP address', offer.signer_ip or 'unknown'),
