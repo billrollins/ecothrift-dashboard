@@ -1,0 +1,330 @@
+"""Dash #269: Load B-Stock orders. Won B-Stock orders become POs with their manifests."""
+from __future__ import annotations
+
+import base64
+import csv
+import io
+import json
+from datetime import timedelta
+from decimal import Decimal
+from unittest.mock import patch
+
+from django.contrib.auth.models import Group
+from django.core.files.storage import default_storage
+from django.test import TestCase, override_settings
+from django.utils import timezone
+from rest_framework.test import APITestCase
+
+from apps.accounts.models import User
+from apps.buying.models import Auction, BStockCall, BStockToken
+from apps.buying.services import bstock_orders
+from apps.buying.services.bstock_token_store import save_token
+from apps.buying.services.scraper import BStockAuthError, ManifestFetch
+from apps.core.models import AppSetting
+from apps.inventory.models import PurchaseOrder, Vendor
+
+IN_MEMORY = {
+    'default': {'BACKEND': 'django.core.files.storage.InMemoryStorage'},
+    'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'},
+}
+
+OWA_TITLE = (
+    '3 Pallets of Small Kitchen Appliances, Cookware, Massage/Relaxation & More (OWA-7219704), '
+    'Used - Fair, 151 Units, Ext. Retail $9,827, Owatonna, MN'
+)
+VAN_TITLE = (
+    '2 Pallets of Oral Care, Air Treatment Appliances, Lighting & More (VAN-7229245), '
+    'Used - Good, 195 Units, Ext. Retail $8,901, Van Buren Twp, MI'
+)
+
+
+ACCOUNT = '6392c91004888b2405e91eee'
+COSTCO_STOREFRONT = '671006ab361622722de6a918'
+
+
+def _jwt(minutes: int = 30, **claims) -> str:
+    def seg(obj) -> str:
+        return base64.urlsafe_b64encode(json.dumps(obj).encode()).decode().rstrip('=')
+
+    claims.setdefault('accountId', ACCOUNT)
+    exp = int((timezone.now() + timedelta(minutes=minutes)).timestamp())
+    return f"{seg({'alg': 'RS256', 'typ': 'JWT'})}.{seg({'exp': exp, **claims})}.sig"
+
+
+def _owner() -> User:
+    user = User.objects.create_user('owner@x.test', 'Own', 'Er', password='x', is_superuser=True)
+    user.groups.add(Group.objects.get_or_create(name='Admin')[0])
+    return user
+
+
+def _order(number, title, bid, shipping, total, lot_id, *, label='', retail=None, condition='USED_FAIR',
+           fee=None, created='2026-12-08T21:36:08.651Z', storefront=COSTCO_STOREFRONT, canceled=False):
+    """One order the way B-Stock's order service sends it (money in cents)."""
+    cents = lambda v: int(round(v * 100))  # noqa: E731
+    lines = [{'category': 'LISTING', 'name': 'PRICE', 'amount': cents(bid)}]
+    if fee is not None:
+        lines.append({'category': 'FEE', 'name': 'BUYERS_PREMIUM', 'amount': cents(fee)})
+    lines += [
+        {'category': 'SHIPPING', 'name': 'COST', 'amount': cents(shipping) - 3424},
+        {'category': 'SHIPPING', 'name': 'MARKUP', 'amount': 3424},
+        {'category': 'PAYMENT', 'name': 'ORDER', 'amount': cents(total)},
+    ]
+    return {
+        '_id': f'uuid-{number}',
+        'formattedPrettyId': number,
+        'createdAt': created,
+        'status': 'OPEN',
+        'storeFrontId': storefront,
+        'buyerAccountId': ACCOUNT,
+        'isCanceled': canceled,
+        'totalAmount': cents(total),
+        'payment': {'status': 'PROCESSING', 'updatedAt': '2026-12-08T21:42:04.160Z'},
+        'lineItems': lines,
+        'listing': {
+            'lotId': lot_id,
+            'storefrontId': storefront,
+            'lot': {
+                '_id': lot_id,
+                'title': title,
+                'sellerLotId': [label] if label else [],
+                'retailValue': cents(retail) if retail is not None else None,
+                'displayedCondition': condition,
+            },
+        },
+    }
+
+
+def _api_line(n: int) -> dict:
+    return {
+        '_id': f'row{n}',
+        'quantity': 2,
+        'categories': ['MIXED_SMALL_APPLIANCES'],
+        'customAttributes': {'subCategory': 'Small Kitchen Appliances'},
+        'itemCondition': 'USED_FAIR',
+        'uniqueIds': {'itemNumber': [f'27335{n}']},
+        'attributes': {
+            'description': f'DASH POPCORN MAKER {n}',
+            'brandName': 'Dash',
+            'unitRetail': 2999,
+            'extRetail': 5998,
+            'ids': {'upc': [f'81013739865{n}']},
+        },
+    }
+
+
+class _Resp:
+    def __init__(self, status: int, body=None):
+        self.status_code = status
+        self._body = body
+
+    def json(self):
+        if self._body is None:
+            raise ValueError('no body')
+        return self._body
+
+
+ORDERS = {
+    'orders': [
+        _order('C5TC0-OE0-KPFE', OWA_TITLE, 1000, 523.44, 1553.44, 'lot-owa', label='OWA-7219704', retail=9826.69, fee=30),
+        _order('C5TC0-OEN-0QGE', VAN_TITLE, 500, 521.22, 1036.22, 'lot-van', label='VAN-7229245', retail=8900.65,
+               condition='USED_GOOD', fee=15),
+        _order('C5TC0-OAA-AGGH', 'An older truck', 1055, 919, 2005.65, 'lot-old', fee=31.65),
+        _order('C5TC0-XXX-CANC', 'A cancelled one', 100, 50, 153, 'lot-c', fee=3, canceled=True),
+    ],
+    'total': 4,
+    'limit': 50,
+    'offset': 0,
+}
+
+
+@override_settings(STORAGES=IN_MEMORY)
+class LoadBstockOrdersTests(TestCase):
+    def setUp(self):
+        self.owner = _owner()
+        self.cst = Vendor.objects.update_or_create(code='CST', defaults={'name': 'Costco', 'vendor_type': 'liquidation'})[0]
+        PurchaseOrder.objects.create(
+            vendor=self.cst, order_number='c5tc0-oaa-aggh', status='delivered',
+            ordered_date=timezone.localdate(), total_cost=Decimal('2005.65'),
+        )
+        AppSetting.objects.update_or_create(key='buying_manifest_pull_max_per_run', defaults={'value': 40})
+
+    def _preview(self, body=ORDERS, status=200):
+        with patch('apps.buying.services.bstock_orders.requests.get', return_value=_Resp(status, body)) as get:
+            out = bstock_orders.preview()
+        return out, get
+
+    def test_no_login_says_so_and_calls_nothing(self):
+        with patch('apps.buying.services.bstock_orders.requests.get') as get:
+            with self.assertRaises(bstock_orders.OrdersError) as ctx:
+                bstock_orders.preview()
+        self.assertEqual(ctx.exception.code, 'no_login')
+        get.assert_not_called()
+
+    def test_preview_is_one_direct_call_and_leaves_out_orders_that_are_pos(self):
+        token = _jwt()
+        save_token(token)
+        out, get = self._preview()
+        self.assertEqual(get.call_count, 1)
+        kwargs = get.call_args.kwargs
+        self.assertEqual(kwargs['headers']['Authorization'], f'Bearer {token}')
+        self.assertEqual(kwargs['proxies'], {})
+        self.assertEqual(get.call_args.args[0], 'https://order.bstock.com/v1/orders')
+        self.assertEqual(kwargs['params'], {
+            'limit': 50, 'offset': 0, 'sortBy': 'createdAt', 'sortOrder': 'desc', 'buyerAccountId': ACCOUNT,
+        })
+        self.assertEqual([o['order_number'] for o in out['orders']], ['C5TC0-OE0-KPFE', 'C5TC0-OEN-0QGE'])
+        self.assertEqual(out['already_pos'], 1)
+        owa = out['orders'][0]
+        self.assertEqual(owa['vendor_code'], 'CST')
+        self.assertEqual((owa['bid'], owa['fees'], owa['shipping'], owa['total']), ('1000.00', '30.00', '523.44', '1553.44'))
+        self.assertEqual(owa['lot_label'], 'OWA-7219704')
+        self.assertEqual((owa['pallets'], owa['condition'], owa['retail']), (3, 'fair', '9826.69'))
+        self.assertEqual((owa['lot_id'], owa['ordered_date'], owa['paid_date']), ('lot-owa', '2026-12-08', '2026-12-08'))
+        self.assertEqual(out['orders'][1]['condition'], 'good')
+        self.assertEqual(out['orders'][1]['fees'], '15.00')
+        self.assertEqual(BStockCall.objects.filter(kind='orders').count(), 1)
+
+    def test_old_orders_are_history_not_new_wins(self):
+        save_token(_jwt())
+        old = (timezone.now() - timedelta(days=90)).isoformat()
+        body = {'orders': [_order('TRGET-OLD-0001', 'Old Target truck', 100, 10, 115, 'lot-x', created=old)]}
+        out, _ = self._preview(body)
+        self.assertEqual(out['orders'], [])
+
+    def test_kill_switch_stops_the_call(self):
+        save_token(_jwt())
+        AppSetting.objects.update_or_create(key='buying_bstock_calls_off', defaults={'value': True})
+        with patch('apps.buying.services.bstock_orders.requests.get') as get:
+            with self.assertRaises(bstock_orders.OrdersError) as ctx:
+                bstock_orders.preview()
+        self.assertEqual(ctx.exception.code, 'paused')
+        get.assert_not_called()
+
+    def test_a_wrong_address_is_one_call_and_says_nothing_was_made(self):
+        save_token(_jwt())
+        for status, body in ((404, {'message': 'Not Found'}), (200, {'something': 'else'}), (200, None)):
+            with self.subTest(status=status):
+                with self.assertRaises(bstock_orders.OrdersError) as ctx:
+                    _, get = self._preview(body=body, status=status)
+                self.assertIn('did not return your orders', str(ctx.exception))
+                self.assertIn('Nothing was created', str(ctx.exception))
+        self.assertEqual(BStockCall.objects.filter(kind='orders').count(), 3)
+        self.assertEqual(PurchaseOrder.objects.count(), 1)
+        self.assertTrue(BStockToken.objects.exists())
+
+    def test_refused_login_is_forgotten(self):
+        save_token(_jwt())
+        with self.assertRaises(bstock_orders.OrdersError) as ctx:
+            self._preview(status=401)
+        self.assertEqual(ctx.exception.code, 'no_login')
+        self.assertFalse(BStockToken.objects.exists())
+
+    def test_create_makes_the_po_with_its_manifest_and_needs_no_auction(self):
+        token = _jwt()
+        save_token(token)
+        out, _ = self._preview()
+        owa = out['orders'][0]
+        fetch = ManifestFetch(items=[_api_line(1), _api_line(2)], total=2, api_calls=1, complete=True)
+        with patch('apps.buying.services.bstock_orders.scraper.fetch_manifest_items', return_value=fetch) as pull:
+            result = bstock_orders.create_po(owa, user=self.owner)
+        pull.assert_called_once()
+        self.assertEqual(pull.call_args.args[0], 'lot-owa')
+        self.assertEqual(pull.call_args.kwargs['bearer'], token)
+        self.assertFalse(result['skipped'])
+        self.assertEqual(result['manifest_note'], '')
+        po = PurchaseOrder.objects.get(pk=result['po_id'])
+        self.assertEqual(po.vendor, self.cst)
+        self.assertEqual(po.status, 'ordered')
+        self.assertEqual((po.purchase_cost, po.fees, po.shipping_cost, po.total_cost),
+                         (Decimal('1000.00'), Decimal('30.00'), Decimal('523.44'), Decimal('1553.44')))
+        self.assertEqual(str(po.ordered_date), owa['ordered_date'])
+        self.assertEqual(str(po.paid_date), owa['paid_date'])
+        self.assertEqual(po.description, OWA_TITLE)
+        self.assertEqual((po.condition, po.pallet_count), ('fair', 3))
+        # The manifest's own retail and units go on the PO.
+        self.assertEqual((po.retail_value, po.item_count), (Decimal('119.96'), 4))
+        self.assertEqual(po.manifest_row_count, 2)
+        self.assertEqual(po.manifest_headers[:5], ['Lot ID', 'Item Description', 'Qty', 'Unit Retail', 'Ext. Retail'])
+        with default_storage.open(po.manifest.key) as fh:
+            rows = list(csv.DictReader(io.StringIO(fh.read().decode('utf-8'))))
+        self.assertEqual(rows[0]['Lot ID'], 'OWA-7219704')
+        self.assertEqual(rows[0]['Item Description'], 'DASH POPCORN MAKER 1')
+        self.assertEqual((rows[0]['Qty'], rows[0]['Unit Retail'], rows[0]['Ext. Retail']), ('2', '29.99', '59.98'))
+        self.assertEqual((rows[0]['Item #'], rows[0]['UPC'], rows[0]['Brand']), ('273351', '810137398651', 'Dash'))
+        self.assertEqual(rows[0]['Seller Category'], 'Small Kitchen Appliances')
+        self.assertFalse(Auction.objects.exists())
+
+    def test_second_create_is_skipped_and_calls_nothing(self):
+        save_token(_jwt())
+        out, _ = self._preview()
+        owa = out['orders'][0]
+        fetch = ManifestFetch(items=[_api_line(1)], total=1, api_calls=1, complete=True)
+        with patch('apps.buying.services.bstock_orders.scraper.fetch_manifest_items', return_value=fetch) as pull:
+            first = bstock_orders.create_po(owa, user=self.owner)
+            again = bstock_orders.create_po(owa, user=self.owner)
+        self.assertEqual(pull.call_count, 1)
+        self.assertTrue(again['skipped'])
+        self.assertEqual(again['po_id'], first['po_id'])
+        self.assertEqual(PurchaseOrder.objects.filter(order_number='C5TC0-OE0-KPFE').count(), 1)
+        # And the next load no longer lists it.
+        out2, _ = self._preview()
+        self.assertEqual([o['order_number'] for o in out2['orders']], ['C5TC0-OEN-0QGE'])
+
+    def test_a_failed_manifest_keeps_the_po_and_says_why(self):
+        token = _jwt()
+        save_token(token)
+        out, _ = self._preview()
+        van = out['orders'][1]
+        with patch('apps.buying.services.bstock_orders.scraper.fetch_manifest_items', side_effect=BStockAuthError('401')):
+            result = bstock_orders.create_po(van, user=self.owner)
+        self.assertIn('refused the login', result['manifest_note'])
+        po = PurchaseOrder.objects.get(pk=result['po_id'])
+        self.assertIsNone(po.manifest_id)
+        self.assertEqual(po.total_cost, Decimal('1036.22'))
+        self.assertFalse(BStockToken.objects.exists())
+
+    def test_target_card_fee_lands_in_fees(self):
+        save_token(_jwt())
+        Vendor.objects.update_or_create(code='TRGET', defaults={'name': 'Target', 'vendor_type': 'liquidation'})
+        body = {'orders': [_order('TRGET-ODH-78G9', 'Target lot', 2150, 709.92, 3056.44, 'lot-t', fee=107.50,
+                                  condition='NEW', storefront='681ba6075fcfe8a77834e039')]}
+        out, _ = self._preview(body)
+        t = out['orders'][0]
+        self.assertEqual((t['vendor_code'], t['fees'], t['condition']), ('TRGET', '196.52', 'new'))
+
+    def test_a_login_without_an_account_calls_nothing(self):
+        save_token(_jwt(accountId=''))
+        with patch('apps.buying.services.bstock_orders.requests.get') as get:
+            with self.assertRaises(bstock_orders.OrdersError) as ctx:
+                bstock_orders.preview()
+        self.assertEqual(ctx.exception.code, 'no_login')
+        get.assert_not_called()
+
+    def test_unknown_seller_falls_back_to_the_marketplace_name(self):
+        save_token(_jwt())
+        from apps.buying.models import Marketplace
+        Marketplace.objects.update_or_create(slug='wayfair', defaults={'name': 'Wayfair', 'external_id': 'wf-1'})
+        Vendor.objects.update_or_create(code='WFR', defaults={'name': 'Wayfair', 'vendor_type': 'liquidation'})
+        body = {'orders': [_order('ZZZZZ-OAB-0001', 'Wayfair lot', 100, 10, 115, 'lot-w', fee=5, storefront='wf-1')]}
+        out, _ = self._preview(body)
+        self.assertEqual(out['orders'][0]['vendor_code'], 'WFR')
+
+
+@override_settings(STORAGES=IN_MEMORY)
+class LoadBstockOrdersApiTests(APITestCase):
+    def test_superuser_only(self):
+        staff = User.objects.create_user('staff@x.test', 'S', 'T', password='x')
+        staff.groups.add(Group.objects.get_or_create(name='Manager')[0])
+        self.client.force_authenticate(staff)
+        self.assertEqual(self.client.get('/api/buying/bstock-orders/').status_code, 403)
+
+    def test_no_login_is_409_with_its_code(self):
+        self.client.force_authenticate(_owner())
+        r = self.client.get('/api/buying/bstock-orders/')
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(r.data['code'], 'no_login')
+
+    def test_post_needs_an_order(self):
+        self.client.force_authenticate(_owner())
+        r = self.client.post('/api/buying/bstock-orders/', {}, format='json')
+        self.assertEqual(r.status_code, 400)

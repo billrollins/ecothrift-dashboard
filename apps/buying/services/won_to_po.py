@@ -59,7 +59,12 @@ class WonToPoError(Exception):
 
 def vendor_for(auction: Auction) -> Vendor:
     """The seller's vendor (the busiest one with that name), created when there is none."""
-    name = (auction.marketplace.name if auction.marketplace_id else '').strip() or 'B-Stock'
+    return vendor_named(auction.marketplace.name if auction.marketplace_id else '')
+
+
+def vendor_named(name: str) -> Vendor:
+    """The busiest vendor with this name, created (liquidation) when there is none."""
+    name = (name or '').strip() or 'B-Stock'
     found = (
         Vendor.objects.filter(name__iexact=name)
         .annotate(n=Count('orders'))

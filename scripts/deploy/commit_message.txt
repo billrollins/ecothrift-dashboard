@@ -1,10 +1,10 @@
-v2.360.0 — Preprocessing: Type and Few/Deep classes
+v2.361.0 — Load B-Stock orders button
 
-User-facing theme: **Preprocessing: the new Type and Few/Deep classes in the Class list**
+User-facing theme: **Load B-Stock orders button**
 
-> **For Bill:** In Preprocessing, the Class column and the Price step now list the new Type and Few/Deep classes, so you can change a line's class by hand on a truck priced the new way. Apparel Deep lines with a set Price no longer show as off target.
+> **For Bill:** Orders has a new Load B-Stock orders button beside New Order. Send your B-Stock login first, then click it: it shows your won orders that are not in Dash yet, and Create POs adds each one with its costs and manifest. Your two Costco orders are the first test. If B-Stock does not answer the way we expect, it says so and creates nothing.
 
-### Changed
-- Preprocessing: Type and Few/Deep in the Class list. The Class column and the Price step's Set menu now offer the Type x Few/Deep classes (EVRY-F ... UNSR-D) ahead of the older ones, so a line priced by the new rule can be re-classed by hand. Apparel Deep's set Prices no longer show as off target. Dash Update #242.
+### Added
+- Orders: **Load B-Stock orders** (superuser, beside New Order) reads your won B-Stock orders with the login sent by Send Login (1 call to B-Stock's orders service per click), previews the ones that are not POs yet, and Create POs makes each one ordered with vendor, dates, bid, fees, shipping, total, retail, title, condition and pallets, plus its manifest (1 manifest call each, Download CSV columns). Orders already POs are skipped; a wrong answer from B-Stock creates nothing. A new kind of call on the owner's B-Stock account, approved by him 2026-12-08: only on his click, never scheduled, never retried. The orders path is not yet confirmed against B-Stock; the first click is the test. Dash Update #269.
 
 Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>

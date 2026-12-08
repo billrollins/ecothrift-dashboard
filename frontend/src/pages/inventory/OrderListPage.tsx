@@ -26,6 +26,8 @@ import {
 import { format, parseISO } from 'date-fns';
 import { useSnackbar } from 'notistack';
 import CreatePurchaseOrderDialog from '../../components/inventory/CreatePurchaseOrderDialog';
+import LoadBstockOrdersDialog from '../../components/inventory/LoadBstockOrdersDialog';
+import { useAuthUser } from '../../contexts/AuthContext';
 import { UnfiledClaimsStrip } from '../../components/inventory/UnfiledClaimsStrip';
 import { ObjectModalProvider, useObjectModal, type ObjectRef } from '../../components/objects/ObjectModal';
 import { LoadingScreen } from '../../components/feedback/LoadingScreen';
@@ -191,6 +193,8 @@ function OrderListBody() {
   const [searchDraft, setSearchDraft] = useState(state.search);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
+  const [bstockOpen, setBstockOpen] = useState(false);
+  const isSuperuser = !!useAuthUser()?.is_superuser;
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
 
   // Keep URL in sync with filter/pagination state (shareable views).
@@ -375,21 +379,39 @@ function OrderListBody() {
           </Box>
           {/* The count-down sits in the heading row, so it never pushes the page down when it loads. */}
           <UnfiledClaimsStrip />
-          <Button
-            variant="contained"
-            size="medium"
-            startIcon={<Add />}
-            onClick={() => setNewOpen(true)}
-            sx={{
-              bgcolor: '#1e293b',
-              borderRadius: 2,
-              textTransform: 'none',
-              fontWeight: 600,
-              '&:hover': { bgcolor: '#334155' },
-            }}
-          >
-            New Order
-          </Button>
+          <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+            {isSuperuser ? (
+              <Button
+                variant="outlined"
+                size="medium"
+                onClick={() => setBstockOpen(true)}
+                sx={{
+                  borderColor: '#cbd5e1',
+                  color: '#1e293b',
+                  borderRadius: 2,
+                  textTransform: 'none',
+                  fontWeight: 600,
+                }}
+              >
+                Load B-Stock orders
+              </Button>
+            ) : null}
+            <Button
+              variant="contained"
+              size="medium"
+              startIcon={<Add />}
+              onClick={() => setNewOpen(true)}
+              sx={{
+                bgcolor: '#1e293b',
+                borderRadius: 2,
+                textTransform: 'none',
+                fontWeight: 600,
+                '&:hover': { bgcolor: '#334155' },
+              }}
+            >
+              New Order
+            </Button>
+          </Box>
         </Box>
 
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center', mb: 1.5 }}>
@@ -765,6 +787,7 @@ function OrderListBody() {
         </Paper>
       </Box>
 
+      {isSuperuser ? <LoadBstockOrdersDialog open={bstockOpen} onClose={() => setBstockOpen(false)} /> : null}
       <CreatePurchaseOrderDialog
         open={newOpen}
         onClose={() => setNewOpen(false)}

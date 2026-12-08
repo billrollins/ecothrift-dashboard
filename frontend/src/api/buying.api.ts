@@ -21,6 +21,9 @@ import type {
   BuyingSweepResponse,
   BuyingBstockTokenStatus,
   BstockLoginStatus,
+  BstockOrder,
+  BstockOrderCreated,
+  BstockOrdersPreview,
   ManifestRequestState,
   ManifestPullState,
   BuyingValuationInputsPatch,
@@ -463,6 +466,18 @@ export async function postManifestPull(): Promise<ManifestPullState> {
 /** Superuser: stop the live pull. */
 export async function stopManifestPull(): Promise<ManifestPullState> {
   const { data } = await api.delete<ManifestPullState>('/buying/manifest-pulls/');
+  return data;
+}
+
+/** Superuser: the B-Stock orders that are not POs yet (1 call on B-Stock with the handed-over login). */
+export async function fetchBstockOrders(): Promise<BstockOrdersPreview> {
+  const { data } = await api.get<BstockOrdersPreview>('/buying/bstock-orders/');
+  return data;
+}
+
+/** Superuser: one previewed B-Stock order becomes a PO with its manifest. */
+export async function createBstockOrderPo(order: BstockOrder): Promise<BstockOrderCreated> {
+  const { data } = await api.post<BstockOrderCreated>('/buying/bstock-orders/', { order });
   return data;
 }
 

@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.360.0] -->
-<!-- Last reviewed: 2026-12-08 (2.360.0) -->
+<!-- Line 1 release: ## [2.361.0] -->
+<!-- Last reviewed: 2026-12-08 (2.361.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,15 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.361.0] - 2026-12-08
+
+User-facing theme: **Load B-Stock orders button**
+
+> **For Bill:** Orders has a new Load B-Stock orders button beside New Order. Send your B-Stock login first, then click it: it shows your won orders that are not in Dash yet, and Create POs adds each one with its costs and manifest. Your two Costco orders are the first test. If B-Stock does not answer the way we expect, it says so and creates nothing.
+
+### Added
+- Orders: **Load B-Stock orders** (superuser, beside New Order) reads your won B-Stock orders with the login sent by Send Login (1 call to B-Stock's orders service per click), previews the ones that are not POs yet, and Create POs makes each one ordered with vendor, dates, bid, fees, shipping, total, retail, title, condition and pallets, plus its manifest (1 manifest call each, Download CSV columns). Orders already POs are skipped; a wrong answer from B-Stock creates nothing. A new kind of call on the owner's B-Stock account, approved by him 2026-12-08: only on his click, never scheduled, never retried. The orders path is not yet confirmed against B-Stock; the first click is the test. Dash Update #269.
 
 ## [2.360.0] - 2026-12-08
 

@@ -5,6 +5,7 @@ from apps.buying import views
 from apps.buying.api_views import (
     AuctionViewSet,
     BstockLoginView,
+    BstockOrdersView,
     BstockCallsView,
     BstockTokenStatusView,
     BuyingNagsView,
@@ -31,6 +32,7 @@ urlpatterns = [
     path('bstock_token_status/', BstockTokenStatusView.as_view(), name='buying-bstock-token-status'),
     path('bstock-login/', BstockLoginView.as_view(), name='buying-bstock-login'),
     path('manifest-pulls/', ManifestPullView.as_view(), name='buying-manifest-pulls'),
+    path('bstock-orders/', BstockOrdersView.as_view(), name='buying-bstock-orders'),
     path('sweep/', SweepView.as_view(), name='buying-sweep'),
     path('wishlist/', WishlistView.as_view(), name='buying-wishlist'),
     path('nags/', BuyingNagsView.as_view(), name='buying-nags'),

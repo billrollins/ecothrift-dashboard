@@ -602,6 +602,40 @@ export interface BstockLoginStatus {
   saved_at: string | null;
 }
 
+/** One B-Stock order that is not a PO yet (Load B-Stock orders, Dash #269). Money as strings. */
+export interface BstockOrder {
+  order_number: string;
+  lot_id: string;
+  lot_label: string;
+  seller: string;
+  storefront_id: string;
+  title: string;
+  ordered_date: string | null;
+  paid_date: string | null;
+  bid: string;
+  fees: string;
+  shipping: string;
+  total: string;
+  retail: string | null;
+  pallets: number | null;
+  condition: string;
+  vendor_code: string;
+  vendor_name: string;
+}
+
+export interface BstockOrdersPreview {
+  orders: BstockOrder[];
+  already_pos: number;
+  more: number;
+}
+
+export interface BstockOrderCreated {
+  order_number: string;
+  po_id: number | null;
+  skipped: boolean;
+  manifest_note: string;
+}
+
 export type ManifestPullStatus = 'queued' | 'running' | 'done' | 'failed' | 'stopped';
 
 export interface ManifestPullJob {

@@ -1134,6 +1134,38 @@ class WishlistView(APIView):
         return Response(payload)
 
 
+class BstockOrdersView(APIView):
+    """
+    Superuser: Load B-Stock orders (Dash #269) with the login handed over by Send Login.
+
+    GET: the B-Stock orders that are not POs yet (1 B-Stock call; 409 ``no_login`` without a
+    live login). POST {order}: that previewed order becomes a PO (status ordered) with its
+    manifest (1 B-Stock call); an order that is already a PO comes back ``skipped``.
+    """
+
+    permission_classes = [IsAuthenticated, IsSuperAdmin]
+
+    def get(self, request):
+        from apps.buying.services.bstock_orders import OrdersError, preview
+
+        try:
+            return Response(preview())
+        except OrdersError as e:
+            return Response({'detail': str(e), 'code': e.code}, status=e.status)
+
+    def post(self, request):
+        from apps.buying.services.bstock_orders import OrdersError, create_po
+
+        data = request.data if isinstance(request.data, dict) else {}
+        order = data.get('order')
+        if not isinstance(order, dict):
+            return Response({'detail': 'Send the order to load.', 'code': 'bad_order'}, status=400)
+        try:
+            return Response(create_po(order, user=request.user))
+        except OrdersError as e:
+            return Response({'detail': str(e), 'code': e.code}, status=e.status)
+
+
 class ReportCardsView(APIView):
     """GET: every won truck's report card (predicted vs actual) and the valuation check."""
 
