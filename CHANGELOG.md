@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.358.0] -->
-<!-- Last reviewed: 2026-12-08 (2.358.0) -->
+<!-- Line 1 release: ## [2.359.0] -->
+<!-- Last reviewed: 2026-12-08 (2.359.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,15 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.359.0] - 2026-12-08
+
+User-facing theme: **Department projects on the Store tab**
+
+> **For Bill:** Each department card on the Store tab now has a Projects line. Click it to open that department's projects: name, description, person, target date, your priority and a task list. You add, edit and delete directly. When staff add or change a project it comes to you as a request (bell and Owner page) to approve or deny; anyone can tick a task done.
+
+### Added
+- Department projects: each Store department card shows a Projects line (open, next target, late, waiting) that opens a Projects window (a tab per department plus Requests). A project has a name, description, department, person (optional), target date, priority and a list of tasks. Bill adds, edits and deletes directly; staff changes become requests he approves or denies (a bell row and the Owner page Needs you); anyone ticks tasks done. New app `apps.projects` (migration 0001, `/api/projects/`). Dash Update #268.
 
 ## [2.358.0] - 2026-12-08
 

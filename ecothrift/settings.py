@@ -130,6 +130,7 @@ INSTALLED_APPS = [
     'apps.storefront',  # the phone site's read-only store feeds (snapshot in memory, gzip, ETag)
     'apps.prep_steps',  # Truck Prep A: Steps (#225; live since v2.340.0, Send is still a dry run)
     'apps.lightbox',  # Light box check-in station, step one: the 100-photo test (#264)
+    'apps.projects',  # department projects on the Store tab (#268)
     'apps.esign',  # shared e-sign app, vendored from {master}/packages/esign (D22); host seam: apps/core/esign_host.py
 ]
 

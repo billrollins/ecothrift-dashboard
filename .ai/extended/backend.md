@@ -1,4 +1,4 @@
-<!-- Last updated: 2026-11-20 (#195 AI tiers, Refresh, actions by workspace) -->
+<!-- Last updated: 2026-12-08 (#268 department projects) -->
 
 # Eco-Thrift Dashboard — Backend Context
 
@@ -217,6 +217,16 @@ Heroku Scheduler (minimum) and local parity: **`.ai/extended/development.md`** �
 | **ConsignmentAgreement** | consignee (FK User), agreement_number, commission_rate, status (active/paused/closed), start_date, end_date |
 | **ConsignmentItem** | agreement, item (1:1 FK inventory.Item), asking_price, listed_price, status (pending_intake→sold), received_at, listed_at, sold_at, store_commission, consignee_earnings |
 | **ConsignmentPayout** | consignee, payout_number, period_start/end, items_sold, total_sales, total_commission, payout_amount, status (pending/paid), payment_method |
+
+### projects (`/api/projects/`, #268, 2026-12-08)
+
+Department projects for the Store tab cards. Departments are the four card keys (buying, processing, restoration, retail), not `hr.Department` (HR has no Buying). The owner (superuser) adds, edits and deletes directly; anyone else's add, edit or delete becomes a `ProjectRequest` the owner approves (it applies) or denies; anyone on the team ticks a task done (Bill: "staff tick tasks directly"). No time tracking. Waiting requests show on the owner's bell and Owner page "Needs you".
+
+| Model | Key Fields |
+|-------|------------|
+| **Project** | name, description, department, person (FK User, optional), target_date, priority (high/normal/low, the owner sets it), done_at, created_by |
+| **ProjectTask** | project, text, position, done_at, done_by |
+| **ProjectRequest** | action (add/edit/delete), project (SET_NULL), department, title, proposed (JSON project + tasks), before (JSON, set on approve or for a delete), note, status (pending/approved/denied/withdrawn), requested_by, decided_by, decided_at, reply |
 
 ---
 

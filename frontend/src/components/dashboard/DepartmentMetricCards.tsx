@@ -1,10 +1,13 @@
 import { Box, Stack } from '@mui/material';
 import type { ReactNode } from 'react';
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { format, parseISO } from 'date-fns';
 import ShoppingBag from '@mui/icons-material/ShoppingBag';
 import PrecisionManufacturing from '@mui/icons-material/PrecisionManufacturing';
 import Handyman from '@mui/icons-material/Handyman';
 import Storefront from '@mui/icons-material/Storefront';
+import { PROJECT_DEPARTMENTS, useProjects, type ProjectDepartmentSummary } from '../../api/projects.api';
 import { canAccess } from '../../auth/access';
 import { useAuth } from '../../hooks/useAuth';
 import { isoWeekKey } from '../../pages/admin/routines/gradeWeek';
@@ -41,9 +44,35 @@ import {
 } from './DepartmentGoalDialog';
 import { formatDashboardCurrency, parseDashboardAmount } from './dashboardFormatters';
 import { DepartmentRetailDayDialog, type RetailSummaryMode } from './DepartmentRetailDayDialog';
-import { dashboardPalette } from './dashboardCardStyles';
+import { dashboardPalette, failLetterColors } from './dashboardCardStyles';
 import { dayPeriod, weekPeriod } from './departmentPeriods';
 import { useDashboardLayout } from './useDashboardLayout';
+import { ProjectsDialog, type ProjectsTab } from './projects/ProjectsDialog';
+
+const PROJECTS_TABS: string[] = [...PROJECT_DEPARTMENTS.map((d) => d.key), 'requests'];
+
+/** "3 open · next Dec 15 · 1 late · 1 waiting" (#268). */
+function projectsLine(s: ProjectDepartmentSummary | undefined) {
+  if (!s) return '';
+  if (!s.open && !s.waiting) return 'None open';
+  return (
+    <>
+      {`${s.open} open`}
+      {s.next_target ? ` · next ${format(parseISO(s.next_target), 'MMM d')}` : ''}
+      {s.late ? <Box component="span" sx={{ color: failLetterColors.text, fontWeight: 900 }}>{` · ${s.late} late`}</Box> : null}
+      {s.waiting ? ` · ${s.waiting} waiting` : ''}
+    </>
+  );
+}
+
+function projectsAria(label: string, s: ProjectDepartmentSummary | undefined) {
+  if (!s) return `${label} projects`;
+  const parts = [`${s.open} open`];
+  if (s.next_target) parts.push(`next target ${format(parseISO(s.next_target), 'MMMM d')}`);
+  if (s.late) parts.push(`${s.late} late`);
+  if (s.waiting) parts.push(`${s.waiting} waiting for approval`);
+  return `${label} projects: ${parts.join(', ')}`;
+}
 
 interface DepartmentMetricCardsProps {
   metrics: DepartmentMetrics;
@@ -78,6 +107,19 @@ export function DepartmentMetricCards({ metrics }: DepartmentMetricCardsProps) {
   const [openKey, setOpenKey] = useState<DepartmentGoalKey | null>(null);
   const [details, setDetails] = useState<DepartmentDetailsRequest | null>(null);
   const [summary, setSummary] = useState<{ mode: RetailSummaryMode; date?: string; week?: string } | null>(null);
+  // Department projects (#268): `?projects=<department|requests>` opens the window, so the bell and Owner page link here.
+  const projects = useProjects();
+  const [params, setParams] = useSearchParams();
+  const rawProjectsTab = params.get('projects');
+  const projectsTab = rawProjectsTab && PROJECTS_TABS.includes(rawProjectsTab) ? (rawProjectsTab as ProjectsTab) : null;
+  const openProjects = (tab: ProjectsTab | null) => {
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (tab) next.set('projects', tab);
+      else next.delete('projects');
+      return next;
+    }, { replace: projectsTab !== null });
+  };
 
   const todayIso = useMemo(() => {
     let latest = '';
@@ -187,6 +229,7 @@ export function DepartmentMetricCards({ metrics }: DepartmentMetricCardsProps) {
 
   const renderCard = (card: CardConfig) => {
     const isRetail = card.key === 'retail';
+    const projectSummary = projects.data?.departments.find((d) => d.key === card.key);
     return (
       <DepartmentCard
         key={card.key}
@@ -223,6 +266,9 @@ export function DepartmentMetricCards({ metrics }: DepartmentMetricCardsProps) {
         onWeekClick={
           isRetail ? (week) => openRetailWeek(week) : (week) => openDetails(card, weekPeriod(week, todayIso))
         }
+        projectsLine={projectsLine(projectSummary)}
+        projectsLabel={projectsAria(card.label, projectSummary)}
+        onProjectsClick={() => openProjects(card.key as ProjectsTab)}
       />
     );
   };
@@ -259,6 +305,8 @@ export function DepartmentMetricCards({ metrics }: DepartmentMetricCardsProps) {
       )}
 
       <DepartmentDetailsDrawer request={details} onClose={() => setDetails(null)} />
+
+      <ProjectsDialog tab={projectsTab} onTab={(tab) => openProjects(tab)} onClose={() => openProjects(null)} fullScreen={isMobile} />
 
       <DepartmentRetailDayDialog
         open={summary !== null}

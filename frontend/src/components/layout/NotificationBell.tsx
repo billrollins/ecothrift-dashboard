@@ -8,6 +8,8 @@ import NotificationsNoneRounded from '@mui/icons-material/NotificationsNoneRound
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { fetchApprovalRequests } from '../../api/approvalRequests.api';
+import { useWaitingProjectRequests } from '../../api/projects.api';
+import AssignmentOutlined from '@mui/icons-material/AssignmentOutlined';
 import { useAuth } from '../../hooks/useAuth';
 import { useBuyingNags } from '../../hooks/useBuyingNags';
 import { useHoursNag } from '../../hooks/useHoursNag';
@@ -49,6 +51,7 @@ export function useWaitingApprovals(enabled: boolean): number {
  *   Messages          unread staff messages          -> Messages
  *   Routines due      what the old "!" counted       -> Dashboard, My day tab
  *   Approvals waiting superusers only                -> Requests
+ *   Project requests  superusers only (#268)         -> Dashboard, Store tab, Projects window on Requests
  *   Payroll           Mon-Tue of a new period, until checked (#254) -> TimeClock
  * Polling is whatever those three already did. Manager nudges, the buyer's bid-now cards and the
  * hours nag keep their cards at the top of the panel, and a new nudge opens the panel by itself.
@@ -67,6 +70,7 @@ export function NotificationBell() {
   const hours = useHoursNag();
   const buying = useBuyingNags();
   const approvals = useWaitingApprovals(Boolean(user?.is_superuser));
+  const projectRequests = useWaitingProjectRequests(Boolean(user?.is_superuser));
   // Owner: requests waiting for acceptance. Everyone else: their own requests that changed.
   const dashFixes = useDashFixCount(Boolean(user));
   // The office cash needs a swap with the safe (Retail 5, 2026-11-02): owner and managers only.
@@ -90,8 +94,9 @@ export function NotificationBell() {
 
   const nag = nagSummary(work, messages.map((row) => row.run_id), hours.level, buying);
   const routines = nag.tone === 'none' ? 0 : nag.count;
-  const total = unread + routines + approvals + dashFixes + safeAlert + texts + payrollCount;
-  const hot = unread > 0 || texts > 0 || approvals > 0 || dashFixes > 0 || safeAlert > 0 || nag.tone === 'red';
+  const total = unread + routines + approvals + projectRequests + dashFixes + safeAlert + texts + payrollCount;
+  const hot = unread > 0 || texts > 0 || approvals > 0 || projectRequests > 0 || dashFixes > 0 || safeAlert > 0
+    || nag.tone === 'red';
   const badgeColor = hot ? RED : AMBER;
   const close = () => setAnchor(null);
 
@@ -204,6 +209,16 @@ export function NotificationBell() {
               color={RED}
               onClick={() => go('/owner/approvals')}
               testId="bell-row-approvals"
+            />
+          ) : null}
+          {user?.is_superuser ? (
+            <BellRow
+              icon={<AssignmentOutlined />}
+              label={t('projectRequests', lang)}
+              count={projectRequests}
+              color={RED}
+              onClick={() => go(`${dashboardTabHref('store')}&projects=requests`)}
+              testId="bell-row-project-requests"
             />
           ) : null}
           {payroll.due ? (

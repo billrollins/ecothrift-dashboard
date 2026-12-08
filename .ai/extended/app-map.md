@@ -1,4 +1,4 @@
-<!-- Last updated: 2026-11-30 (one Schedule page for everyone, #239) -->
+<!-- Last updated: 2026-12-08 (department projects on the Store cards, #268) -->
 # Eco-Thrift Dashboard — App Map for Navigation Consultation
 
 **Purpose:** Hand this document to a consulting AI (or UX reviewer) to evaluate whether the staff navbar, workspaces, and page grouping can be organized more clearly.
@@ -141,7 +141,7 @@ Grouped the way the **current navbar** presents them. Paths are staff SPA routes
 
 | Page | Path | What it does |
 |------|------|----------------|
-| **Dashboard** | `/dashboard` | Store pulse: sales run-rate / weekly book, department cards (Buying, Processing, Restoration, Retail), who’s working. Manager-facing home. |
+| **Dashboard** | `/dashboard` | Store pulse: sales run-rate / weekly book, department cards (Buying, Processing, Restoration, Retail), who’s working. Manager-facing home. Each department card has a **Projects** line (open, next target, late, waiting); it and the department name open the Projects window (`?projects=<department>` or `?projects=requests`; #268). |
 
 **HR** (`/hr`, #56) is first on the account menu: one page with tabs (Requests, Me, Schedule, People, Hiring, Onboarding, Time & payroll) around the existing HR pages, each tab and section shown only when that person can open its page. **Requests** (#59, `/hr`) is every HR request in one place: days off and new times, time changes and questions to HR; each person sees their own, and whoever answers a kind sees everyone's waiting ones.
 

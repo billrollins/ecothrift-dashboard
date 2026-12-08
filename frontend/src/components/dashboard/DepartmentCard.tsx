@@ -45,6 +45,10 @@ export interface DepartmentCardProps {
   isCellClickable?: (day: DepartmentDailyMetric) => boolean;
   cellAriaLabel?: (day: DepartmentDailyMetric, value: string) => string;
   onWeekClick?: (week: DepartmentDailyWeek) => void;
+  /** The one-line projects update (#268); the department name and this line open the department's projects. */
+  projectsLine?: ReactNode;
+  projectsLabel?: string;
+  onProjectsClick?: () => void;
 }
 
 /** Shrink long values so the band keeps one height on every card. */
@@ -111,6 +115,7 @@ function CardHeader({
   icon,
   goalMet,
   flipButton,
+  onLabelClick,
 }: {
   label: string;
   caption: string;
@@ -118,6 +123,7 @@ function CardHeader({
   icon: ReactNode;
   goalMet: boolean;
   flipButton: ReactNode;
+  onLabelClick?: () => void;
 }) {
   const ink = goalMet ? dashboardPalette.goldDark : accent;
   return (
@@ -153,7 +159,22 @@ function CardHeader({
             color: ink,
           }}
         >
-          {label}
+          {onLabelClick ? (
+            <Box
+              component="button"
+              type="button"
+              onClick={onLabelClick}
+              aria-label={`${label} projects`}
+              sx={{
+                p: 0, border: 'none', background: 'none', font: 'inherit', color: 'inherit', letterSpacing: 'inherit',
+                textTransform: 'inherit', cursor: 'pointer',
+                '&:hover': { textDecoration: 'underline' },
+                '&:focus-visible': { outline: '2px solid', outlineColor: dashboardPalette.blue, outlineOffset: 2 },
+              }}
+            >
+              {label}
+            </Box>
+          ) : label}
         </Typography>
         <Typography noWrap title={caption} sx={{ fontSize: { xs: '0.75rem', md: '0.72rem' }, fontWeight: 700, color: 'text.secondary', lineHeight: 1.25 }}>
           {caption}
@@ -211,6 +232,49 @@ function GoalBar({ progress, goalMet, accent }: { progress: number; goalMet: boo
   );
 }
 
+/** One fixed-height line above the week: this department's projects (#268). It never grows the card. */
+function ProjectsLine({ accent, label, onClick, children }: { accent: string; label?: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <Box
+      component="button"
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      data-testid="department-projects-line"
+      sx={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 0.75,
+        width: '100%',
+        height: { xs: 32, md: 26 },
+        mb: 0.75,
+        px: 1,
+        border: '1px solid',
+        borderColor: `${accent}33`,
+        borderRadius: 1.5,
+        bgcolor: `${accent}0D`,
+        cursor: 'pointer',
+        font: 'inherit',
+        color: 'text.secondary',
+        textAlign: 'left',
+        overflow: 'hidden',
+        '&:hover': { bgcolor: `${accent}1A` },
+        '&:focus-visible': { outline: '2px solid', outlineColor: dashboardPalette.blue, outlineOffset: 2 },
+      }}
+    >
+      <Typography
+        component="span"
+        sx={{ fontSize: { xs: '0.66rem', md: '0.6rem' }, fontWeight: 900, letterSpacing: 0.8, textTransform: 'uppercase', color: accent, flexShrink: 0 }}
+      >
+        Projects
+      </Typography>
+      <Typography component="span" noWrap sx={{ flex: 1, minWidth: 0, fontSize: { xs: '0.78rem', md: '0.72rem' }, fontWeight: 700, lineHeight: 1 }}>
+        {children}
+      </Typography>
+    </Box>
+  );
+}
+
 export function DepartmentCard(props: DepartmentCardProps) {
   const { isMobile } = useDashboardLayout();
   const {
@@ -237,6 +301,9 @@ export function DepartmentCard(props: DepartmentCardProps) {
     isCellClickable,
     cellAriaLabel,
     onWeekClick,
+    projectsLine,
+    projectsLabel,
+    onProjectsClick,
   } = props;
 
   const actualInk = placeholder
@@ -256,6 +323,7 @@ export function DepartmentCard(props: DepartmentCardProps) {
         icon={icon}
         goalMet={goalMet}
         flipButton={flipButton}
+        onLabelClick={onProjectsClick}
       />
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 1.5, flexShrink: 0 }}>
         <Box
@@ -350,6 +418,7 @@ export function DepartmentCard(props: DepartmentCardProps) {
       </Typography>
       {progress != null ? <GoalBar progress={progress} goalMet={goalMet} accent={accent} /> : null}
       <Box sx={{ mt: 'auto', flexShrink: 0 }}>
+        {onProjectsClick ? <ProjectsLine accent={accent} label={projectsLabel} onClick={onProjectsClick}>{projectsLine}</ProjectsLine> : null}
         <DepartmentWeekStrip
           week={currentWeek}
           getValue={getValue}

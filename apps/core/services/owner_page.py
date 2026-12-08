@@ -376,8 +376,18 @@ def needs_you(now: datetime | None = None) -> dict[str, Any]:
                              tone='default'))
         return out
 
+    def projects():
+        from apps.projects.models import ProjectRequest
+
+        # Department projects (#268): staff adds, edits and deletes wait on the owner.
+        waiting = list(ProjectRequest.objects.filter(status=ProjectRequest.PENDING).values_list('title', flat=True))
+        return [
+            _item('project_requests', 'Project requests to answer', len(waiting),
+                  '/dashboard?tab=store&projects=requests', detail='; '.join(waiting[:5])),
+        ]
+
     for build in (requests, time_changes, returns, offers, checkins, data_checks, site_errors, thrift_plus, supplies,
-                  truck_claims):
+                  truck_claims, projects):
         add(build)
     return {'items': items, 'errors': errors}
 

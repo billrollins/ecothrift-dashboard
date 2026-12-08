@@ -209,6 +209,7 @@ export const STRINGS: Record<string, { en: string; es: string }> = {
   messagesUnread: { en: 'unread', es: 'sin leer' },
   routinesDue: { en: 'Routines due', es: 'Rutinas pendientes' },
   approvalsWaiting: { en: 'Approvals waiting', es: 'Aprobaciones pendientes' },
+  projectRequests: { en: 'Project requests', es: 'Solicitudes de proyectos' },
   dashFixes: { en: 'Dash Updates', es: 'Cambios de Dash' },
   texts: { en: 'Texts', es: 'Mensajes de texto' },
   textsUnread: { en: 'new', es: 'nuevos' },
