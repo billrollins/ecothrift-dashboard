@@ -211,8 +211,10 @@ def run_try(try_id: int) -> None:
         read_out, record = ai.read(images, codes=scanned, on_file=told)
         calls.append(record)
         told += outside_answers()
-        if not read_out['is_item']:
-            raise ai.LightBoxAIError('No item in the photo. Take it again.')
+        # Bill's first item (12-08) was read as "no item" twice: a read never ends the question while it says anything.
+        if not read_out['is_item'] and not (read_out['title'] or read_out['vector_text'] or read_out['codes']
+                                            or code_lines or code_products):
+            raise ai.LightBoxAIError('Could not read the item. Take another photo or choose the line.')
         read_codes = [c for c in code_svc.clean_list(read_out['codes'])
                       if all(not code_svc.same_code(c, have) for have in scanned)]
         if read_codes:
@@ -346,10 +348,12 @@ def verdict(item: LightBoxItem, *, yes: bool, answer_kind: str = '', answer_id: 
     """Save Yes (the pick is right) or No (with the right answer: a line, a product, or not on the manifest)."""
     from apps.inventory.models import ProcessingRow, Product
 
-    if item.verdict:
+    # V2: the answer can change until Print checks a unit in (a person who said Yes can still choose another line).
+    if item.verdict == LightBoxItem.VERDICT_DROPPED or item.inventory_item_id:
         raise LightBoxError('This item is already answered.')
-    if not item.pick_kind:
+    if not item.pick_kind and yes:
         raise LightBoxError('There is no pick to answer yet.')
+    # V2: the person may choose the line before any pick (the AI still thinking, or a failed read): counted wrong.
     lines = cand.order_lines(item.purchase_order_id)
     if yes:
         item.answer_kind, item.answer_row_id, item.answer_product_id = item.pick_kind, item.pick_row_id, item.pick_product_id
@@ -392,10 +396,11 @@ def verdict(item: LightBoxItem, *, yes: bool, answer_kind: str = '', answer_id: 
 
 
 def drop(item: LightBoxItem) -> LightBoxItem:
-    """Start over: the item is left out of the results."""
-    if not item.verdict:
-        item.verdict, item.finished_at = LightBoxItem.VERDICT_DROPPED, timezone.now()
-        item.save(update_fields=['verdict', 'finished_at', 'updated_at'])
+    """Start over: the item is left out of the results. V2: an answer not printed yet can be started over too; a
+    unit already checked in cannot (it has its tag)."""
+    if item.verdict != LightBoxItem.VERDICT_DROPPED and not item.inventory_item_id:
+        item.verdict, item.outcome, item.finished_at = LightBoxItem.VERDICT_DROPPED, '', timezone.now()
+        item.save(update_fields=['verdict', 'outcome', 'finished_at', 'updated_at'])
     return item
 
 
@@ -407,15 +412,58 @@ def shown(c: dict) -> dict[str, Any]:
                                   'price', 'left', 'quantity', 'open', 'why')}
 
 
+def _answer_shown(item: LightBoxItem) -> dict[str, Any] | None:
+    """The answer (the pick said Yes to, or the line chosen) as the page draws it, with the line's price."""
+    if item.answer_kind == LightBoxItem.KIND_LINE:
+        line = next((ln for ln in cand.order_lines(item.purchase_order_id) if ln['id'] == item.answer_row_id), None)
+        return shown(cand.line_candidate(line, '')) if line else {'kind': 'line', 'id': item.answer_row_id,
+                                                                   'title': item.answer_title}
+    if item.answer_kind == LightBoxItem.KIND_PRODUCT:
+        found = cand.product_candidates([(item.answer_product_id, '', None)])
+        return shown(found[0]) if found else {'kind': 'product', 'id': item.answer_product_id, 'title': item.answer_title}
+    if item.answer_kind == LightBoxItem.KIND_NONE:
+        return {'kind': LightBoxItem.KIND_NONE, 'title': ''}
+    return None
+
+
+def _steps(attempt: LightBoxTry | None) -> dict[str, Any] | None:
+    """What the last question did, for the page's step list: where each code was found, what the AI read, how many
+    candidates it weighed, and whether it took a second look."""
+    if attempt is None:
+        return None
+    read = attempt.read or {}
+    return {
+        'kind': attempt.kind, 'status': attempt.status,
+        'lookups': [{k: x.get(k) for k in ('code', 'where', 'title')} for x in attempt.lookups or []][:6],
+        'read': {'title': read.get('title', ''), 'brand': read.get('brand', ''),
+                 'packaging': read.get('packaging', '')} if read.get('title') else None,
+        'codes_read': list(attempt.codes_read or []),
+        'candidates': len(attempt.candidates or []),
+        'second_look': attempt.escalated,
+        'seconds': round(attempt.ai_ms / 1000, 1) if attempt.ai_ms else None,
+    }
+
+
 def item_payload(item: LightBoxItem) -> dict[str, Any]:
-    """The item as the page draws it: collecting, thinking, a pick to answer, failed, or done."""
+    """The item as the page draws it: collecting, thinking, a pick to answer, failed, answered (ready to print),
+    printing, printed, print_failed, or done (started over)."""
+    from . import printing
+
     waiting = running_try(item)
     seen = item.tries.exclude(kind=LightBoxTry.KIND_BLIND)
     last = seen.order_by('-seq', '-id').first()
     done = seen.filter(status=LightBoxTry.STATUS_DONE).order_by('-seq', '-id').first()
     failed = last is not None and last.status == LightBoxTry.STATUS_FAILED
-    if item.verdict:
+    job = item.print_jobs.select_related('station').order_by('-id').first()
+    if job is not None and job.status in (job.STATUS_QUEUED, job.STATUS_SENT):
+        printing.expire()
+        job.refresh_from_db()
+    if item.verdict == LightBoxItem.VERDICT_DROPPED:
         state = 'done'
+    elif item.verdict and job is not None:
+        state = {job.STATUS_PRINTED: 'printed', job.STATUS_FAILED: 'print_failed'}.get(job.status, 'printing')
+    elif item.verdict:
+        state = 'answered'
     elif waiting is not None:
         state = 'thinking'
     elif item.pick_kind:
@@ -443,4 +491,20 @@ def item_payload(item: LightBoxItem) -> dict[str, Any]:
         'error': last.error if failed and state in ('failed', 'pick') else '',
         'verdict': item.verdict,
         'outcome': item.outcome,
+        'answer': _answer_shown(item) if item.verdict and item.verdict != LightBoxItem.VERDICT_DROPPED else None,
+        'unit': _unit(item),
+        'job': printing.job_payload(job),
+        'steps': _steps(last),
     }
+
+
+def _unit(item: LightBoxItem) -> dict[str, Any] | None:
+    """The unit Print checked in: its SKU and the price on its tag."""
+    if not item.inventory_item_id:
+        return None
+    from apps.inventory.models import Item
+
+    unit = Item.objects.filter(pk=item.inventory_item_id).values('id', 'sku', 'price').first()
+    if unit is None:
+        return None
+    return {'id': unit['id'], 'sku': unit['sku'], 'price': f"{unit['price']:.2f}" if unit['price'] is not None else None}

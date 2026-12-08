@@ -40,6 +40,7 @@ import { AccountMenu } from './AccountMenu';
 import { useDashboardTab } from '../../navigation/dashboardTabs';
 import { hasRunner } from '../../pages/routines/todayRunner';
 import { PrintServerButton } from '../printing/PrintServerButton';
+import { PhonePrintStationRunner } from '../printing/PhonePrintStationRunner';
 import { KitPageContext } from '../page/kitSignal';
 import { pageTitleFor } from '../../navigation/pageRegistry';
 import { SCHEDULE_PATH } from '../../pages/people/schedulePath';
@@ -317,6 +318,8 @@ export default function MainLayout() {
             </AppErrorBoundary>
           </Box>
         </Box>
+        {/* Print for phones: prints what phones send when this computer has it on (Settings > Printing). */}
+        <PhonePrintStationRunner />
         {isPhoneShell ? <PhoneTabBar /> : null}
       </Box>
     </Box>

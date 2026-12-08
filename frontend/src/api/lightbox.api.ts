@@ -1,8 +1,20 @@
 import api from './client';
 
-/** Light box: the 100-photo test (`apps/lightbox`, Dash Update #264). Photos are staff photos: signed links only. */
+/**
+ * Light box (`apps/lightbox`, Dash Update #264): the 100-photo test, and V2's Print (one unit checked in on the
+ * answer's line, its tag printed by a desk computer the phone picks). Photos: signed links only.
+ */
 
-export type LightBoxState = 'collecting' | 'thinking' | 'pick' | 'failed' | 'done';
+export type LightBoxState =
+  | 'collecting'
+  | 'thinking'
+  | 'pick'
+  | 'failed'
+  | 'answered'
+  | 'printing'
+  | 'printed'
+  | 'print_failed'
+  | 'done';
 export type LightBoxKind = 'line' | 'product' | 'none';
 
 /** A manifest line of the truck, or a product on file. */
@@ -30,6 +42,34 @@ export interface LightBoxPick extends LightBoxCandidate {
   reason: string;
 }
 
+/** What the last question did: where each code was found, what the AI read, how many it compared. */
+export interface LightBoxSteps {
+  kind: 'code' | 'ai' | 'blind';
+  status: 'running' | 'done' | 'failed';
+  lookups: { code?: string | null; where?: string | null; title?: string | null }[];
+  read: { title: string; brand: string; packaging: string } | null;
+  codes_read: string[];
+  candidates: number;
+  second_look: boolean;
+  seconds: number | null;
+}
+
+/** The unit Print checked in: its SKU and the price on its tag. */
+export interface LightBoxUnit {
+  id: number;
+  sku: string;
+  price: string | null;
+}
+
+export interface LightBoxJob {
+  id: number;
+  status: 'queued' | 'sent' | 'printed' | 'failed';
+  error: string;
+  /** The desk computer's name. */
+  station: string;
+  at: string;
+}
+
 export interface LightBoxItem {
   id: number;
   state: LightBoxState;
@@ -43,6 +83,35 @@ export interface LightBoxItem {
   error: string;
   verdict: string;
   outcome: string;
+  /** The line said Yes to, or the one chosen; null until answered. */
+  answer: LightBoxCandidate | null;
+  unit: LightBoxUnit | null;
+  job: LightBoxJob | null;
+  steps: LightBoxSteps | null;
+}
+
+/** A desk computer that prints for phones right now. */
+export interface PrintStationInfo {
+  id: number;
+  name: string;
+  printer: string;
+}
+
+/** The 409 answer when the retail on the tag needs a look before it prints. */
+export interface RetailCheckAsk {
+  code: 'retail_check';
+  detail: string;
+  retail: string | null;
+  price: string | null;
+  reasons: string[];
+  typical: string | null;
+}
+
+/** One job a desk takes: the tags as its own print path takes them. */
+export interface DeskPrintJob {
+  id: number;
+  item_ids: number[];
+  labels: Array<{ id?: number; sku: string; title?: string; price: string; tag_retail?: string | null; brand?: string; product_number?: string | null }>;
 }
 
 export interface LightBoxOrder {
@@ -146,3 +215,17 @@ export const searchLightBoxLines = (q: string, order?: number) =>
 
 export const fetchLightBoxResults = (order?: number) =>
   api.get<{ summary: LightBoxSummary; recent: LightBoxRecent[] }>('/lightbox/results/', { params: params(order) }).then((r) => r.data);
+
+/** Print: one unit checked in on the answer's line (once), its tag sent to the desk. 409 = a retail check first. */
+export const printLightBoxItem = (id: number, body: { station: number; key: string; retail_check?: 'confirm' | 'none' }) =>
+  api.post<LightBoxItem>(`/lightbox/items/${id}/print/`, body).then((r) => r.data);
+
+export const fetchPrintStations = () =>
+  api.get<{ stations: PrintStationInfo[] }>('/lightbox/print/stations/').then((r) => r.data.stations);
+
+/** A desk with Print for phones on: it is online, and it takes the jobs waiting for it. */
+export const printHeartbeat = (body: { key: string; name: string; printer: string; ready: boolean }) =>
+  api.post<{ jobs: DeskPrintJob[] }>('/lightbox/print/heartbeat/', body).then((r) => r.data.jobs);
+
+export const finishPrintJob = (id: number, body: { key: string; ok: boolean; error?: string }) =>
+  api.post(`/lightbox/print/jobs/${id}/done/`, body).then((r) => r.data);

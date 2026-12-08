@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.361.1] -->
-<!-- Last reviewed: 2026-12-08 (2.361.1) -->
+<!-- Line 1 release: ## [2.362.0] -->
+<!-- Last reviewed: 2026-12-08 (2.362.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,22 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.362.0] - 2026-12-08
+
+User-facing theme: **Light box V2: scan, photo and Print from the phone**
+
+> **For Bill:** The light box page on your phone now has Hold to scan, Take photo, and shows each step. Print checks one unit in at the line's Price (a real Item on the truck) and prints its price tag on a desk computer that has Print for phones on (Settings > Printing) with Dash left open there. From home you can try everything but Print: it needs a store desk online.
+
+### Added
+- **Light box V2, phase 1** (Processing > Light box, phone in hand): **Hold to scan** reads codes only while held, **Take photo** asks the AI, and every step shows on the page (where each code was found, what the AI read, how many candidates it weighed, a second look). **Print** checks one unit in on the answer's line with the same check-in as the Item Processor (the line's Price and condition; a flagged retail asks first) and sends its price tag to the printer the phone picked. **Not it** opens the other candidates, a search of the truck's lines and Not on the manifest; the answer can change until Print. Start over leaves an item out until a unit is checked in.
+- **Print for phones** (Settings > Printing, kept on each computer, off until turned on): a desk computer with Dash open prints the tags phones send, through its own print server and label printer, the way it prints any price tag (no new print server version). Dash holds each tag until that desk takes it. A tag no desk takes in 2 minutes, or one a desk takes and never answers for in 90 seconds, fails and the phone offers Print again. One tap is one unit and one tag: the phone sends a key with each tap, so a double tap or a retry after a lost connection gets the same tag, and a second Print while a tag is on its way does not make another.
+
+### Fixed
+- Light box: a photo the AI read as "no item" no longer ends the question when the read still gave a title, a code or a line (it hit the first test item twice on 2026-12-08). The read prompt is `lb-2`: a box, a package or part of an item is an item.
+
+### Changed
+- Migration `lightbox.0003_print_for_phones`: `PrintStation`, `PrintJob`, and `LightBoxItem.inventory_item` (the unit Print checked in). Print makes real Items on the truck; each one carries a history note ("Checked in by the light box ...") and can be listed from its light box item. Checked end to end on a real line of the Walmart truck in the dev database and with a stand-in camera and desk; not yet on a real phone camera or a real label printer. Dash Update #264 (row #271).
 
 ## [2.361.1] - 2026-12-08
 

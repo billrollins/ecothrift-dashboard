@@ -1,4 +1,4 @@
-"""Light box API (`/api/lightbox/`): the 100-photo test (Dash Update #264). Staff only.
+"""Light box API (`/api/lightbox/`): the 100-photo test and V2's Print (Dash Update #264). Staff only.
 
 The page takes the photo and posts it here; the AI question runs in a background thread and the page asks
 ``items/<id>/`` until the pick is there (a request never waits on the AI: the router cuts a request at 30 seconds).
@@ -17,7 +17,7 @@ from apps.accounts.permissions import IsTeamMember
 from apps.inventory.models import PurchaseOrder
 
 from .models import LightBoxItem
-from .services import candidates, codes as code_svc, match, photos, results
+from .services import candidates, codes as code_svc, match, photos, printing, results
 
 PARSERS = [MultiPartParser, FormParser, JSONParser]
 STAFF = [IsAuthenticated, IsTeamMember]
@@ -114,6 +114,7 @@ def items(request):
 @api_view(['GET'])
 @permission_classes(STAFF)
 def item_detail(request, pk):
+    printing.expire()                 # a tag no desk took shows as failed, not as printing forever
     return Response(match.item_payload(get_object_or_404(LightBoxItem, pk=pk)))
 
 
@@ -175,3 +176,57 @@ def result_numbers(request):
     if order is None:
         return _err('That order is not on file.', 'no_order', 404)
     return Response({'summary': results.summary(order.pk), 'recent': results.recent(order.pk)})
+
+
+@api_view(['POST'])
+@permission_classes(STAFF)
+@parser_classes([JSONParser])
+def item_print(request, pk):
+    """Print: {station, retail_check?}. Checks one unit in on the answer's line (taking the pick as Yes when it has no
+    answer yet) and sends its tag to the station. A retail that needs a look first answers 409 with the check."""
+    from apps.inventory.services.tag_retail import RetailCheckNeeded
+
+    try:
+        with transaction.atomic():
+            item = get_object_or_404(LightBoxItem.objects.select_for_update(), pk=pk)
+            printing.print_item(item, request.user, station_id=request.data.get('station'),
+                                retail_check=str(request.data.get('retail_check') or ''),
+                                request_key=str(request.data.get('key') or ''))
+    except RetailCheckNeeded as exc:
+        return Response({'detail': str(exc), **exc.payload}, status=409)
+    except (printing.PrintError, match.LightBoxError) as exc:
+        return _err(str(exc))
+    return Response(match.item_payload(LightBoxItem.objects.get(pk=pk)))
+
+
+@api_view(['GET'])
+@permission_classes(STAFF)
+def print_stations(request):
+    """The printers a phone can pick right now."""
+    return Response({'stations': printing.stations()})
+
+
+@api_view(['POST'])
+@permission_classes(STAFF)
+@parser_classes([JSONParser])
+def print_heartbeat(request):
+    """A desk with Print for phones on: {key, name, printer, ready}. Answers the jobs it should print now."""
+    try:
+        jobs = printing.heartbeat(request.user, key=request.data.get('key'), name=request.data.get('name'),
+                                  printer=request.data.get('printer') or '', ready=request.data.get('ready') is not False)
+    except printing.PrintError as exc:
+        return _err(str(exc))
+    return Response({'jobs': jobs})
+
+
+@api_view(['POST'])
+@permission_classes(STAFF)
+@parser_classes([JSONParser])
+def print_job_done(request, pk):
+    """The desk's answer for one job: {key, ok, error}."""
+    try:
+        job = printing.finish(request.user, pk, key=request.data.get('key'), ok=request.data.get('ok') is True,
+                              error=str(request.data.get('error') or ''))
+    except printing.PrintError as exc:
+        return _err(str(exc))
+    return Response(printing.job_payload(job))

@@ -1,4 +1,4 @@
-<!-- Last updated: 2026-12-08 (light-box.md added to Extended docs) -->
+<!-- Last updated: 2026-12-08 (light-box.md row: V2 Print for phones) -->
 # ecothrift-dashboard — AI Context
 
 ## Project summary
@@ -117,7 +117,7 @@ Load on demand. Do not read them all at session start. When you add, rename or r
 | [`heroku-memory.md`](extended/heroku-memory.md) | Heroku memory checks after a deploy that touches pagination, Gunicorn or caching |
 | [`hiring.md`](extended/hiring.md) | Careers page, applications, People → Applicants / Jobs / Interviews / Emails, the careers file, hiring mail and rules, read-before-send, offers, practice runs, onboarding, check-ins, test data |
 | [`inventory-pipeline.md`](extended/inventory-pipeline.md) | PO processing, M3, preprocessing, Item Processor |
-| [`light-box.md`](extended/light-box.md) | Light box check-in station (Processing → Light box): the 100-photo test, photo and barcode matching to manifest lines, its AI rows and results |
+| [`light-box.md`](extended/light-box.md) | Light box check-in station (Processing → Light box): the 100-photo test, photo and barcode matching to manifest lines, its AI rows and results; V2: Print from the phone (one unit checked in, its price tag printed by a desk computer with Print for phones on) |
 | [`thrift-plus-decisions.md`](extended/thrift-plus-decisions.md) | **Read first for any Thrift+ rule: the Thrift+ rulebook.** Every rule with its status (decided, conflict, open, CPA or attorney), customer words, source and build state. It is the only Thrift+ source: the rulebook, launch kit and warranty pages were retired 2026-10-09 (copies in `reference/retired-pages/`); owner answers are folded straight in here. Never build on a conflict or open item, and never ask the owner a one-off rule question: add it to the rulebook
 | [`thrift-plus-surfaces.md`](extended/thrift-plus-surfaces.md) | Every place a customer joins, signs in or is finalized, and the staff screens that help (member app, website, Staff app, POS, Dash). **A change to any of them ships only when every row is updated** (ship protocol, project steps). |
 | [`thrift-plus-limited-warranty.md`](extended/thrift-plus-limited-warranty.md) | Member returns, Poster C, AS IS signs, receipt warranty lines, the terms (the Limited Warranty text to use) |

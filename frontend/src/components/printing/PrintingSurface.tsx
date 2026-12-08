@@ -1,8 +1,9 @@
 /**
  * The one Printing screen (Bill, Dash Updates #9, 2026-11-03): the same pieces wherever it opens, as the sidebar's
  * Print server window and on Settings → Printing, top to bottom: this computer's print server (status, update); its
- * receipt printer, label printer and label size in one row, each with its test prints under it; the tags it prints,
- * with big live samples. Every choice here is this computer's.
+ * receipt printer, label printer and label size in one row, each with its test prints under it; Print for phones
+ * (this computer prints the tags phones send it, light box V2); the tags it prints, with big live samples. Every
+ * choice here is this computer's.
  */
 import { useState } from 'react';
 import {
@@ -42,6 +43,7 @@ import {
 import { usePrintPrefs } from '../../printing/usePrintPrefs';
 import { IconDownload as Download, IconPrint as Print, IconRefresh as Refresh } from '../../icons/ecoIcons';
 import { LabelPrinterSelect, withSetting } from './LabelPrinterSelect';
+import { PhonePrintCard } from './PhonePrintCard';
 import { SAMPLE_RESTORATION, TagsCard } from './TagsCard';
 import { usePrintServerState } from './usePrintServerState';
 
@@ -196,6 +198,11 @@ export function PrintingSurface() {
       <Card elevation={0} sx={cardSx}>
         <CardContent sx={{ '&:last-child': { pb: 2 } }}>
           <ComputerPart online={state !== 'offline'} size={size} prefs={prefs} savePrefs={save} />
+        </CardContent>
+      </Card>
+      <Card elevation={0} sx={cardSx}>
+        <CardContent sx={{ '&:last-child': { pb: 2 } }}>
+          <PhonePrintCard />
         </CardContent>
       </Card>
       <Card elevation={0} sx={cardSx}>

@@ -12,9 +12,9 @@ from rest_framework.test import APIClient
 from apps.accounts.models import User
 from apps.core.models import AiAction
 from apps.core.services.llm_router import LLMAPIError, LLMResult
-from apps.inventory.models import ProcessingRow, PurchaseOrder, Vendor
-from apps.lightbox.models import LightBoxItem, LightBoxTry
-from apps.lightbox.services import ai, candidates, codes, match, photos, results
+from apps.inventory.models import Item, ManifestRow, ProcessingRow, PurchaseOrder, Vendor
+from apps.lightbox.models import LightBoxItem, LightBoxTry, PrintJob, PrintStation
+from apps.lightbox.services import ai, candidates, codes, match, photos, printing, results
 
 IN_MEMORY = {
     'default': {'BACKEND': 'django.core.files.storage.InMemoryStorage'},
@@ -241,7 +241,7 @@ class LightBoxFlowTests(TestCase):
         summary = results.summary(self.order.pk)
         self.assertEqual((summary['items'], summary['by_code']['items'], summary['by_code']['first_try_pct']), (1, 1, 100.0))
         self.assertEqual(summary['photo_alone'], {'items': 1, 'right': 1, 'right_pct': 100.0})
-        self.assertEqual(self._verdict(item.pk, yes=True).status_code, 400)     # answered once
+        self.assertEqual(self._verdict(item.pk, yes=True).status_code, 200)     # V2: it can change until Print
 
     def test_a_photo_added_after_a_code_pick_is_not_a_second_question(self):
         patcher, _fake = _providers(READ_LAMP, SURE)
@@ -353,10 +353,17 @@ class LightBoxFlowTests(TestCase):
         self.assertEqual((r.data['state'], r.data['pick']['id'], r.data['error']), ('pick', self.waders.pk, ''))
 
     def test_no_item_in_the_photo(self):
-        patcher, _fake = _providers({**READ_LAMP, 'is_item': False})
+        # Bill's first item (12-08): "no item" with a read still goes on to the pick ...
+        patcher, _fake = _providers({**READ_LAMP, 'is_item': False}, SURE)
         with patcher:
             r = self._post('/api/lightbox/items/', photo=_jpeg())
-        self.assertEqual((r.data['state'], r.data['error']), ('failed', 'No item in the photo. Take it again.'))
+        self.assertEqual((r.data['state'], r.data['pick']['id']), ('pick', self.lamp.pk))
+        # ... and only an empty read stops, with the line still to choose.
+        patcher, _fake = _providers({'is_item': False, 'title': '', 'brand': '', 'vector_text': '', 'confidence': 'low'})
+        with patcher:
+            r = self._post('/api/lightbox/items/', photo=_jpeg())
+        self.assertEqual((r.data['state'], r.data['error']),
+                         ('failed', 'Could not read the item. Take another photo or choose the line.'))
 
     def test_a_code_alone_that_is_not_on_the_truck_needs_a_photo(self):
         r = self._post('/api/lightbox/items/', codes=['049000028911'])
@@ -394,6 +401,197 @@ class LightBoxFlowTests(TestCase):
         self.assertEqual(customer.get('/api/lightbox/state/').status_code, 403)
         self.assertEqual(customer.post('/api/lightbox/items/', {'codes': json.dumps([LAMP_UPC])}, format='multipart').status_code, 403)
         self.assertEqual(customer.get('/api/lightbox/results/').status_code, 403)
+
+
+
+@override_settings(STORAGES=IN_MEMORY)
+class PrintForPhonesTests(TestCase):
+    """V2 (Bill 12-08): Print checks one unit in on the answer's line and a desk computer prints its tag."""
+
+    KEY = 'desk-key-0001'
+    _post = LightBoxFlowTests._post
+
+    def setUp(self):
+        LightBoxFlowTests.setUp(self)
+        for row in (self.lamp, self.waders):
+            row.manifest_row = ManifestRow.objects.create(purchase_order=self.order, row_number=row.row_number,
+                                                          title=row.title, brand=row.brand,
+                                                          unit_retail=Decimal('30.00'))
+            row.save(update_fields=['manifest_row'])
+        self.desk = APIClient()
+        self.desk.force_authenticate(_user('desk@example.com'))
+
+    def _beat(self, **extra):
+        r = self.desk.post('/api/lightbox/print/heartbeat/', {'key': self.KEY, 'name': 'Processing desk',
+                                                               'printer': 'ZD421', **extra}, format='json')
+        self.assertEqual(r.status_code, 200, r.data)
+        return r.data['jobs']
+
+    def _print(self, item_id, **extra):
+        return self.client.post(f'/api/lightbox/items/{item_id}/print/', {'station': self._station_id(), **extra},
+                                format='json')
+
+    def _station_id(self):
+        return PrintStation.objects.filter(key=self.KEY).values_list('pk', flat=True).first()
+
+    def test_a_phone_prints_through_the_desk(self):
+        lamp = self._post('/api/lightbox/items/', codes=[LAMP_UPC])            # the code picks the lamp's line
+        self.assertEqual(self.client.get('/api/lightbox/print/stations/').data, {'stations': []})
+        self.assertEqual(self._beat(), [])
+        self.assertEqual(self.client.get('/api/lightbox/print/stations/').data['stations'],
+                         [{'id': self._station_id(), 'name': 'Processing desk', 'printer': 'ZD421'}])
+
+        r = self._print(lamp.data['id'])
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual((r.data['state'], r.data['verdict'], r.data['job']['status'], r.data['job']['station']),
+                         ('printing', 'yes', 'queued', 'Processing desk'))
+        unit = Item.objects.get()
+        self.assertEqual((unit.manifest_row_id, unit.price, unit.status), (self.lamp.manifest_row_id, Decimal('18.00'), 'on_shelf'))
+        self.assertEqual(r.data['unit'], {'id': unit.pk, 'sku': unit.sku, 'price': '18.00'})
+        self.assertEqual(r.data['answer']['id'], self.lamp.pk)
+
+        jobs = self._beat()
+        self.assertEqual([(j['item_ids'], j['labels'][0]['sku'], j['labels'][0]['price']) for j in jobs],
+                         [([unit.pk], unit.sku, '18.00')])
+        self.assertEqual(self._beat(), [])                                     # a job goes to one asker only
+        self.assertEqual(self.client.get(f"/api/lightbox/items/{lamp.data['id']}/").data['state'], 'printing')
+        done = self.desk.post(f"/api/lightbox/print/jobs/{jobs[0]['id']}/done/", {'key': self.KEY, 'ok': True}, format='json')
+        self.assertEqual(done.data['status'], 'printed')
+        self.assertEqual(self.client.get(f"/api/lightbox/items/{lamp.data['id']}/").data['state'], 'printed')
+        unit.refresh_from_db()
+        self.assertIsNotNone(unit.label_printed_at)
+
+        again = self._print(lamp.data['id'])                                    # Print again: the same unit
+        self.assertEqual((again.data['state'], again.data['unit']['id']), ('printing', unit.pk))
+        self.assertEqual((Item.objects.count(), PrintJob.objects.count()), (1, 2))
+        self.assertEqual(self._verdict(lamp.data['id'], yes=False, kind='line', id=self.waders.pk).status_code, 400)
+
+    def test_not_it_prints_the_chosen_line(self):
+        self._beat()
+        lamp = self._post('/api/lightbox/items/', codes=[LAMP_UPC])
+        self.assertEqual(self._verdict(lamp.data['id'], yes=True).status_code, 200)
+        r = self._verdict(lamp.data['id'], yes=False, kind='line', id=self.waders.pk)   # changed before Print
+        self.assertEqual((r.data['state'], r.data['answer']['id'], r.data['outcome']), ('answered', self.waders.pk, 'wrong'))
+        r = self._print(lamp.data['id'])
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(Item.objects.get().manifest_row_id, self.waders.manifest_row_id)
+        # Start over: an answer not printed yet is left out; a printed one keeps its unit.
+        self.client.post(f"/api/lightbox/items/{lamp.data['id']}/drop/")
+        self.assertEqual(LightBoxItem.objects.get(pk=lamp.data['id']).verdict, 'no')
+        other = self._post('/api/lightbox/items/', codes=['850056482967'])
+        self._verdict(other.data['id'], yes=True)
+        dropped = self.client.post(f"/api/lightbox/items/{other.data['id']}/drop/").data
+        self.assertEqual((dropped['state'], dropped['verdict']), ('done', 'dropped'))
+        self.assertEqual(results.summary(self.order.pk)['dropped'], 1)
+
+    def test_the_line_can_be_chosen_before_any_pick(self):
+        self._beat()
+        patcher, _fake = _providers({'is_item': False, 'title': '', 'brand': '', 'vector_text': '', 'confidence': 'low'})
+        with patcher:
+            r = self._post('/api/lightbox/items/', photo=_jpeg())
+        self.assertEqual(r.data['state'], 'failed')
+        self.assertEqual(self._verdict(r.data['id'], yes=True).status_code, 400)            # nothing to say Yes to
+        chosen = self._verdict(r.data['id'], yes=False, kind='line', id=self.lamp.pk)
+        self.assertEqual((chosen.data['state'], chosen.data['outcome'], chosen.data['answer']['id']),
+                         ('answered', 'wrong', self.lamp.pk))
+        self.assertEqual(self._print(r.data['id']).data['state'], 'printing')
+
+    def test_print_refused(self):
+        lamp = self._post('/api/lightbox/items/', codes=[LAMP_UPC])
+        r = self.client.post(f"/api/lightbox/items/{lamp.data['id']}/print/", {'station': 999}, format='json')
+        self.assertEqual((r.status_code, r.data['detail']),
+                         (400, 'That printer is offline. Open Dash on its computer, or pick another printer.'))
+        self._beat(ready=False)                                                # the desk's print server is down
+        self.assertEqual(self.client.get('/api/lightbox/print/stations/').data['stations'], [])
+        self.assertEqual(self._print(lamp.data['id']).status_code, 400)
+        self._beat()
+        self._verdict(lamp.data['id'], yes=False, kind='none')
+        r = self._print(lamp.data['id'])
+        self.assertEqual((r.status_code, r.data['detail']),
+                         (400, 'Print needs a line of this truck. Check this one in with Add item.'))
+        self.assertEqual(self._post('/api/lightbox/items/', codes=['850056482967']).data['pick']['id'], self.waders.pk)
+        playpen = LightBoxItem.objects.create(purchase_order=self.order, started_at=self.order.created_at,
+                                              pick_kind='line', pick_row=self.playpen)
+        r = self._print(playpen.pk)                                             # a line with no manifest line
+        self.assertEqual((r.status_code, r.data['detail']),
+                         (400, 'Finalize preprocessing with a linked manifest row before check-in.'))
+        self.assertEqual(Item.objects.count(), 0)
+        self.assertEqual(LightBoxItem.objects.get(pk=playpen.pk).verdict, '')   # nothing kept from a refused Print
+        bad = self.desk.post('/api/lightbox/print/heartbeat/', {'key': 'x', 'name': 'Desk'}, format='json')
+        self.assertEqual(bad.status_code, 400)
+
+    def test_a_flagged_retail_asks_first(self):
+        from apps.inventory.services import tag_retail
+
+        self._beat()
+        lamp = self._post('/api/lightbox/items/', codes=[LAMP_UPC])
+
+        def check(found, answer, **_kw):
+            if answer != 'confirm':
+                raise tag_retail.RetailCheckNeeded({'code': 'retail_check', 'retail': '30.00', 'price': '18.00'})
+            return tag_retail.CHECK_CONFIRMED
+
+        with mock.patch.object(tag_retail, 'resolve', side_effect=check):
+            r = self._print(lamp.data['id'])
+            self.assertEqual((r.status_code, r.data['code'], r.data['retail']), (409, 'retail_check', '30.00'))
+            self.assertEqual((Item.objects.count(), LightBoxItem.objects.get().verdict), (0, ''))
+            r = self._print(lamp.data['id'], retail_check='confirm')
+        self.assertEqual((r.status_code, r.data['state']), (200, 'printing'))
+
+    def test_jobs_that_never_print_fail(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        self._beat()
+        lamp = self._post('/api/lightbox/items/', codes=[LAMP_UPC])
+        self._print(lamp.data['id'])
+        PrintJob.objects.update(created_at=timezone.now() - timedelta(minutes=3))
+        r = self.client.get(f"/api/lightbox/items/{lamp.data['id']}/")
+        self.assertEqual((r.data['state'], r.data['job']['error']),
+                         ('print_failed', 'No desk took it. Is Dash open on that computer?'))
+        self.assertEqual(self._beat(), [])                                     # an expired tag never prints later
+        job = PrintJob.objects.get()
+        wrong = self.desk.post(f'/api/lightbox/print/jobs/{job.pk}/done/', {'key': 'other-key-0001', 'ok': True}, format='json')
+        self.assertEqual(wrong.status_code, 400)
+        late = self.desk.post(f'/api/lightbox/print/jobs/{job.pk}/done/', {'key': self.KEY, 'ok': True}, format='json')
+        self.assertEqual(late.data['status'], 'printed')                       # a late "printed" still wins
+
+    def test_one_tap_is_one_unit_and_carries_the_light_box_mark(self):
+        from apps.inventory.models import ItemHistory
+
+        self._beat()
+        lamp = self._post('/api/lightbox/items/', codes=[LAMP_UPC])
+        first = self._print(lamp.data['id'], key='tap-0000-0001')
+        self.assertEqual(first.status_code, 200, first.data)
+        retry = self._print(lamp.data['id'], key='tap-0000-0001')             # lost connection: the same tap again
+        double = self._print(lamp.data['id'], key='tap-0000-0002')            # a second tap while it is on the way
+        self.assertEqual({first.data['job']['id'], retry.data['job']['id'], double.data['job']['id']},
+                         {first.data['job']['id']})
+        self.assertEqual((Item.objects.count(), PrintJob.objects.count()), (1, 1))
+        other = self._post('/api/lightbox/items/', codes=['850056482967'])
+        self.assertEqual(self._print(other.data['id'], key='tap-0000-0001').status_code, 400)
+
+        unit = Item.objects.get()
+        self.assertEqual(list(Item.objects.filter(lightbox_items__isnull=False)), [unit])   # the mark to list by
+        self.assertIsNotNone(unit.checked_in_by_id)
+        note = ItemHistory.objects.get(item=unit, event_type='note').note
+        self.assertEqual(note, f"Checked in by the light box (item {lamp.data['id']}, 1 try, by code).")
+
+        job = self._beat()[0]
+        self.desk.post(f"/api/lightbox/print/jobs/{job['id']}/done/", {'key': self.KEY, 'ok': True}, format='json')
+        self.assertEqual(self._beat(), [])                                     # the desk takes each job once
+        self.assertEqual(self._print(lamp.data['id'], key='tap-0000-0001').data['job']['id'], job['id'])
+        again = self._print(lamp.data['id'], key='tap-0000-0003')             # Print again: a new tag, same unit
+        self.assertEqual((Item.objects.count(), PrintJob.objects.count(), again.data['unit']['id']), (1, 2, unit.pk))
+        job = self._beat()[0]                                                  # that tag fails at the printer
+        self.desk.post(f"/api/lightbox/print/jobs/{job['id']}/done/", {'key': self.KEY, 'ok': False}, format='json')
+        after_fail = self._print(lamp.data['id'], key='tap-0000-0004')         # Print again after a failure
+        self.assertEqual((after_fail.data['state'], after_fail.data['unit']['id']), ('printing', unit.pk))
+        self.assertEqual((Item.objects.count(), PrintJob.objects.count()), (1, 3))
+
+    def _verdict(self, item_id, **answer):
+        return self.client.post(f'/api/lightbox/items/{item_id}/verdict/', answer, format='json')
 
 
 class OutsideLookupTests(TestCase):

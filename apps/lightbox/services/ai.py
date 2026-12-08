@@ -19,7 +19,7 @@ import time
 from decimal import Decimal
 from typing import Any
 
-PROMPT_VERSION = 'lb-1'
+PROMPT_VERSION = 'lb-2'   # lb-2 (2026-12-08): is_item false only for no product at all (a box is an item)
 PURPOSE = 'LIGHTBOX_MATCH'
 PURPOSE_CHECK = 'LIGHTBOX_CHECK'
 AI_FEATURE = 'lightbox'
@@ -60,7 +60,8 @@ def read_system() -> str:
 those codes are called on file. Read the item and call the tool `read_item`.
 
 # What to report
-- is_item: false when the photos show no product (an empty table, a hand, a blur).
+- is_item: false only when the photos show no product at all (an empty table, only a hand, a total blur). A
+  box, a package, a bag or part of an item is an item: read what you can.
 - title: the product the way a catalog writes it: brand, the line or model name, what it is, then the key product
   specs (size, count, capacity). Title Case, at most 120 characters. No colour, no condition words.
 - brand: the consumer brand printed on the item, correctly cased; "Generic" when none shows. Never invent one. A

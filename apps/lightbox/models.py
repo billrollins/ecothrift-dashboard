@@ -12,8 +12,15 @@ Two tables hold everything the test measures:
   the AI's answer, the models, tokens and cost. A ``blind`` try is the photo-only question asked in the background
   when a barcode already picked the line, so the photo-only match rate is measured on every item.
 
-Nothing here checks an item in, prints a sticker or changes a product. ``updates`` is recorded only.
-The photos are staff photos: private storage, shown only on this page, never reused (owner rule 2026-11-19).
+V2 (Bill 2026-12-08, "run with this"): **Print** checks one unit in on the answer's line and sends its price tag to
+a printer a phone picks by name. The printer stays on a desk computer's print server; that computer, with Dash open
+and Print for phones on, takes the jobs:
+
+- ``PrintStation``: a desk computer that prints for phones (its name, its label printer, when it last asked).
+- ``PrintJob``: the labels a phone sent to one station, held until the station takes them, then printed or failed.
+
+``updates`` is still recorded only; no product changes. Photos stay in private storage (online-sales use was allowed
+12-08; nothing public is built).
 """
 from django.conf import settings
 from django.db import models
@@ -66,6 +73,11 @@ class LightBoxItem(models.Model):
     outcome = models.CharField(max_length=12, blank=True, default='')
     in_candidates = models.BooleanField(null=True, blank=True)   # was the right answer among the last candidates
     blind_right = models.BooleanField(null=True, blank=True)     # did the photo-only try pick the right answer
+    # V2: the unit Print checked in on the answer's line (its SKU is on the tag).
+    # V2: the unit Print checked in. The mark to list light box items by: Item.objects.filter(lightbox_items__isnull=False)
+    # (who and when are the Item's checked_in_by and checked_in_at; the tries are this row's).
+    inventory_item = models.ForeignKey('inventory.Item', on_delete=models.SET_NULL, null=True, blank=True,
+                                       related_name='lightbox_items')
 
     started_at = models.DateTimeField()
     shown_at = models.DateTimeField(null=True, blank=True)       # when the first pick reached the screen
@@ -129,3 +141,51 @@ class LightBoxTry(models.Model):
 
     def __str__(self):
         return f'light box try {self.pk} (item {self.item_id}, {self.kind})'
+
+
+class PrintStation(models.Model):
+    """A desk computer that prints for phones. Its key lives in that computer's browser; it asks for jobs every few
+    seconds while Dash is open there with Print for phones on."""
+
+    key = models.CharField(max_length=40, unique=True)
+    name = models.CharField(max_length=60)
+    printer = models.CharField(max_length=200, blank=True, default='')   # the label printer its print server uses
+    ready = models.BooleanField(default=False)                            # its print server answered
+    last_seen = models.DateTimeField(null=True, blank=True)
+    opened_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                  related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name', 'id']
+
+    def __str__(self):
+        return f'print station {self.name}'
+
+
+class PrintJob(models.Model):
+    STATUS_QUEUED = 'queued'      # waiting for the station to ask
+    STATUS_SENT = 'sent'          # the station took it and is printing
+    STATUS_PRINTED = 'printed'
+    STATUS_FAILED = 'failed'
+
+    station = models.ForeignKey(PrintStation, on_delete=models.CASCADE, related_name='jobs')
+    lightbox_item = models.ForeignKey(LightBoxItem, on_delete=models.SET_NULL, null=True, blank=True,
+                                      related_name='print_jobs')
+    # One per tap on the phone: a double tap or a retry after a lost connection sends the same key and gets this job.
+    request_key = models.CharField(max_length=40, unique=True, null=True, blank=True)
+    item_ids = models.JSONField(default=list, blank=True)      # inventory items whose tags these are
+    labels = models.JSONField(default=list, blank=True)        # the tag data, as the desk's print path takes it
+    status = models.CharField(max_length=8, default=STATUS_QUEUED, db_index=True)
+    error = models.CharField(max_length=300, blank=True, default='')
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-id']
+
+    def __str__(self):
+        return f'print job {self.pk} ({self.status})'
