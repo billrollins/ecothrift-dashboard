@@ -61,8 +61,13 @@ Vendor → PurchaseOrder → CSV upload (S3) → Standardize (expression formula
   label box on a phone shows a label only once recorded (`arrivedOnly`), never the slot's seeded manifest id.
   Receivings started before keep their pallets (WLMRT-ORC-KLRT: 21 of 21).
   The scan takes only QR and Code 128 (`isPalletLabelFormat`): the camera hook also reads UPC/EAN, and a pallet's
-  boxes are covered in them. An emptied Expected box writes nothing. Known gap: Remove leaves the truck pallet's
-  arrival stamp (and code) on that slot; a following No label pallet then shows the removed label.
+  boxes are covered in them. An emptied Expected box writes nothing. Remove also calls `pallets/take-back {number}`
+  (`truck_pallets.take_back_arrival`): the slot is no longer arrived, a manifest id stays on it and is offered again,
+  a label we did not know is cleared; refused once Processing started the pallet or it has units.
+- **Pallet tags (#282, print server 1.11.0):** the computer's top bar has **Pallet tags**: 3 x 2 tags, one per pallet,
+  order number + the manifest pallet id (QR = that id) or PALLET n / "n of N" (QR `#n`). The phone's Next pallet scan
+  reads both (they are QR codes, which the scan takes); `#n` counts as No label. Details:
+  [`print-server.md`](print-server.md) § Pallet tags.
 
 ### Truck pallets (E1, 2026-10-21)
 

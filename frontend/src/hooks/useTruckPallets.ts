@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   getTruckPallets,
   recordTruckPallet,
+  takeBackTruckPallet,
   truckPalletStep,
   type TruckPalletLedgerDTO,
   type TruckPalletStep,
@@ -28,6 +29,14 @@ export function useRecordTruckPallet(orderId: number | null | undefined) {
   return useMutation({
     mutationFn: async (body: { number: number; code?: string }) =>
       (await recordTruckPallet(orderId as number, body)).data,
+    onSuccess: setLedger,
+  });
+}
+
+export function useTakeBackTruckPallet(orderId: number | null | undefined) {
+  const setLedger = useSetLedger(orderId);
+  return useMutation({
+    mutationFn: async (number: number) => (await takeBackTruckPallet(orderId as number, number)).data,
     onSuccess: setLedger,
   });
 }

@@ -18,6 +18,11 @@ export function manifestHasPallets(pallets: readonly LedgerPallet[] | undefined)
   return (pallets ?? []).some((p) => p.from_manifest && p.code);
 }
 
+/** Our own numbered pallet tag ("#3", Dash Update #282): the pallet has no manifest label. */
+export function isNumberedPalletTag(raw: string): boolean {
+  return /^#\d{1,2}$/.test(raw.trim());
+}
+
 /**
  * The code to record for a scanned or typed label: a manifest pallet's code when the text is its code, its short
  * label, or the only code ending in it (as the server's `find_pallet`); else the text itself (a label we did not know).

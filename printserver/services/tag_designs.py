@@ -656,3 +656,54 @@ def draw_perks_tag(data: dict, w_in: float, h_in: float, dpi: int) -> Image.Imag
     """The Thrift+ Perks price tag at the size Dash sends (``as_is`` picks the strip)."""
     w, h = max(1, round(w_in * dpi)), max(1, round(h_in * dpi))
     return _paint_ops(layout_perks_tag(data, w, h, dpi), w, h)
+
+
+# ---------------------------------------------------------------------------
+# Pallet tag (1.11.0, Dash Update #282; owner 2026-12-09: "Order number: pallet # or simply pallet 1...2...etc", made
+# for his 3 x 2 labels). A black band with the order number, then the QR the phone's Next pallet scans and the pallet
+# big: the manifest's pallet id when there is one, else PALLET 3. Under it the seller and "3 of 6".
+# ---------------------------------------------------------------------------
+
+
+def draw_pallet_tag(data: dict, w_in: float, h_in: float, dpi: int) -> Image.Image:
+    w, h = max(1, round(w_in * dpi)), max(1, round(h_in * dpi))
+    img = Image.new("L", (w, h), 255)
+    d = ImageDraw.Draw(img)
+    m = max(4, round(h * 0.04))
+    rule = max(2, round(h * 0.01))
+    order = str(data.get("order_number") or "").strip()
+    pallet = str(data.get("pallet") or "").strip() or "PALLET"
+    code = str(data.get("qr") or "").strip()
+    small = " · ".join(s for s in (str(data.get("vendor") or "").strip(), str(data.get("count") or "").strip()) if s)
+
+    band = round(h * 0.22)
+    d.rectangle([0, 0, w, band], fill=0)
+    if order:
+        _text_mid(d, w / 2, band / 2, order, _fit(d, order, w - 4 * m, band * 0.72, 6, "black"), "black", 255,
+                  center=True)
+
+    x = m
+    if code:
+        # Whole dots a module, so a thermal print scans from arm's length.
+        mods = qr_modules(code, "M") + 2
+        box = min(h - band - 2 * m, round(w * 0.42))
+        cell = max(1, box // mods)
+        size = cell * mods
+        oy = band + (h - band - size) // 2
+        for r, row in enumerate(qr_matrix(code, "M")):
+            for c, on in enumerate(row):
+                if on:
+                    px0, py0 = m + (c + 1) * cell, oy + (r + 1) * cell
+                    d.rectangle([px0, py0, px0 + cell - 1, py0 + cell - 1], fill=0)
+        x = m + size + m
+    max_w = w - x - m
+    body_top, body_bottom = band + m, h - m
+    room = body_bottom - body_top
+    small_h = room * 0.2 if small else 0
+    big = _fit(d, pallet, max_w, (room - small_h) * 0.8, 8, "black")
+    _text_mid(d, x if code else w / 2, body_top + (room - small_h) / 2, pallet, big, "black", 0, center=not code)
+    if small:
+        size_small = _fit(d, small, max_w, small_h * 0.8, 6, "bold")
+        _text_mid(d, x if code else w / 2, body_bottom - small_h / 2, small, size_small, "bold", 0, center=not code)
+    d.rectangle([0, 0, w - 1, h - 1], outline=0, width=rule)
+    return img.point(lambda v: 0 if v < _SNAP else 255)

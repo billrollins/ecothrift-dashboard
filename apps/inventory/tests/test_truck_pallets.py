@@ -123,6 +123,57 @@ class ArrivalTests(TruckPalletBase):
         self.assertFalse(p2.from_manifest)
 
 
+class TakeBackTests(TruckPalletBase):
+    """Dash Update #281: Remove on the phone takes the last pallet's arrival back, so its label is offered again."""
+
+    def _post(self, order, path, body):
+        return self.client.post(f'/api/inventory/orders/{order.id}/pallets/{path}/', body, format='json')
+
+    def test_take_back_clears_arrival_and_offers_the_manifest_id_again(self):
+        order, _ = self._order()
+        self._post(order, 'record', {'number': 1, 'code': 'LIQ:3PL:PALLET:A:PAL-2'})
+        r = self._post(order, 'take-back', {'number': 1})
+        self.assertEqual(r.status_code, 200, r.data)
+        p1 = TruckPallet.objects.get(purchase_order=order, number=1)
+        self.assertIsNone(p1.arrived_at)
+        self.assertEqual(short_label(p1.code), 'PAL-2')
+        self.assertTrue(p1.from_manifest)
+        self.assertEqual(r.data['pallets_arrived'], 0)
+        # Both manifest ids are on offer again: on manifest, with a code, not arrived.
+        offered = [p['label'] for p in r.data['pallets'] if p['from_manifest'] and p['code'] and not p['arrived_at']]
+        self.assertEqual(sorted(offered), ['PAL-1', 'PAL-2'])
+
+    def test_take_back_clears_a_label_we_did_not_know(self):
+        order, _ = self._order()
+        self._post(order, 'record', {'number': 1, 'code': 'NEW-77'})
+        r = self._post(order, 'take-back', {'number': 1})
+        self.assertEqual(r.status_code, 200, r.data)
+        p1 = TruckPallet.objects.get(purchase_order=order, number=1)
+        self.assertIsNone(p1.arrived_at)
+        self.assertEqual(p1.code, '')
+        self.assertFalse(TruckPallet.objects.filter(purchase_order=order, code='NEW-77').exists())
+        offered = [p['label'] for p in r.data['pallets'] if p['from_manifest'] and p['code'] and not p['arrived_at']]
+        self.assertEqual(sorted(offered), ['PAL-1', 'PAL-2'])
+
+    def test_take_back_without_manifest_ids_and_when_not_arrived(self):
+        order, _ = self._order(pallet_ids=('', ''), pallet_count=2)
+        self._post(order, 'record', {'number': 1})
+        self.assertEqual(self._post(order, 'take-back', {'number': 1}).status_code, 200)
+        self.assertIsNone(TruckPallet.objects.get(purchase_order=order, number=1).arrived_at)
+        # Nothing arrived: a no-op, not an error.
+        self.assertEqual(self._post(order, 'take-back', {'number': 2}).status_code, 200)
+        self.assertEqual(self._post(order, 'take-back', {}).status_code, 400)
+
+    def test_take_back_refused_once_the_pallet_has_units(self):
+        order, rows = self._order()
+        self._post(order, 'record', {'number': 1, 'code': 'PAL-1'})
+        self._post(order, 'start', {'code': 'PAL-1'})
+        self._check_in(order, rows[0], 1)
+        r = self._post(order, 'take-back', {'number': 1})
+        self.assertEqual(r.status_code, 400)
+        self.assertIsNotNone(TruckPallet.objects.get(purchase_order=order, number=1).arrived_at)
+
+
 class ProcessingTests(TruckPalletBase):
     def test_check_in_carries_started_pallet_and_running_missing(self):
         order, rows = self._order()

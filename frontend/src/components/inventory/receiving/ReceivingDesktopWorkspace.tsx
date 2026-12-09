@@ -18,6 +18,7 @@ import { useSnackbar } from 'notistack';
 
 import { OrderPickerOptionRow } from '../OrderPickerOptionRow';
 import { ReceivingPalletLabelField } from './ReceivingPalletLabelField';
+import { ReceivingPalletTagsButton } from './ReceivingPalletTagsButton';
 import { ImageViewerDialog } from '../../common/ImageViewerDialog';
 import { downloadReceivingPhoto, replaceReceivingPhoto } from '../../../api/inventory.api';
 import type {
@@ -1205,6 +1206,13 @@ export default function ReceivingDesktopWorkspace({
               ) : null}
             </Box>
           ) : null}
+          <ReceivingPalletTagsButton
+            orderId={orderId}
+            orderNumber={orderNumberMono}
+            vendor={vendorDisplay}
+            expected={m.expected_pallet_count ?? 0}
+            received={m.received_pallet_count}
+          />
           <Button
             type="button"
             onClick={onRequestComplete}

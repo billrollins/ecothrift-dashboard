@@ -30,7 +30,7 @@ import ReceivingMobileWizard, {
   type NextPalletChoice,
   type ReceivingHeaderNote,
 } from '../../components/inventory/receiving/ReceivingMobileWizard';
-import { useRecordTruckPallet } from '../../hooks/useTruckPallets';
+import { useRecordTruckPallet, useTakeBackTruckPallet } from '../../hooks/useTruckPallets';
 import { useReceivingTouchLayout } from '../../components/inventory/receiving/useReceivingTouchLayout';
 import { PageHead } from '../../components/layout/PageHead';
 import type {
@@ -65,6 +65,7 @@ export default function ReceivingOrderPage() {
   const receivingQ = useReceivingDetail(oid);
   const patchMut = usePatchReceivingMutation(oid);
   const recordPallet = useRecordTruckPallet(oid);
+  const takeBackPallet = useTakeBackTruckPallet(oid);
 
   const [palletCountInput, setPalletCountInput] = useState(0);
   const [issuesDraft, setIssuesDraft] = useState('');
@@ -190,10 +191,20 @@ export default function ReceivingOrderPage() {
   );
 
   const onRemoveLastPallet = useCallback(() => {
-    const n = Math.max(0, (m?.received_pallet_count ?? palletCountInput ?? 0) - 1);
+    const last = m?.received_pallet_count ?? palletCountInput ?? 0;
+    const n = Math.max(0, last - 1);
     setPalletCountInput(n);
     sendPatch({ received_pallet_count: n, pallets: buildPalletsFromCount(n, m) ?? [] });
-  }, [buildPalletsFromCount, m, palletCountInput, sendPatch]);
+    // The truck pallet list takes its arrival back too, so its label is offered again (#281).
+    if (last > 0) {
+      takeBackPallet.mutate(last, {
+        onError: (err) => {
+          const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+          if (detail) enqueueSnackbar(detail, { variant: 'warning' });
+        },
+      });
+    }
+  }, [buildPalletsFromCount, enqueueSnackbar, m, palletCountInput, sendPatch, takeBackPallet]);
 
   const onDamaged = useCallback(
     (palletNumber: number, damaged: boolean) => {

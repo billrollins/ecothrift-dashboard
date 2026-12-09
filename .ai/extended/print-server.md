@@ -1,4 +1,4 @@
-<!-- Last updated: 2026-11-20 (1.10.0 prepared: the member receipt block, #193; earlier 2026-11-11: the return receipt, #90; earlier: one Printing screen, every choice per computer; tags 1.9.12) -->
+<!-- Last updated: 2026-12-09 (1.11.0 prepared: the pallet tag, #282; earlier 2026-11-20: 1.10.0 the member receipt block, #193; 2026-11-11: the return receipt, #90; one Printing screen, every choice per computer; tags 1.9.12) -->
 
 # Print Server — Extended Context
 
@@ -30,7 +30,7 @@ Printer assignment is **on the print server**, shared by all browsers on the PC.
 - Authenticated: `/api/core/system/print-server-version/`, `print-server-releases/`
 - Public (no auth): `/api/core/system/print-server-version-public/` — `@permission_classes([AllowAny])` so `/manage` can check without a JWT. Default `UPDATE_CHECK_URL` in [`printserver/config.py`](../../printserver/config.py); `/manage/check-update` proxies this (no browser CORS).
 
-Upload path pattern: `print-server/ecothrift-printserver-setup-v{VERSION}.exe`. **Ship:** [`.ai/protocols/ship-print-server.md`](../protocols/ship-print-server.md) — skip-if-done build, S3, local + Heroku `PrintServerRelease`, and this-PC install. Script: [`printserver/distribute.py`](../../printserver/distribute.py) `--install-local`. Register: `manage.py publish_printserver` (idempotent). Silent install: `python printserver/installer/setup.py --install`. **Current release:** **1.9.11** (2026-11-02: receipts show Mon - Sat hours, Sun closed). **1.10.0 prepared, not distributed (2026-11-20, #193):** the member block says today's ThriftBucks and their expiry, the balance, and www.ecothrift.us with a QR; the B12 fine print is gone. **1.9.12 prepared, not distributed:** `/print/tags` also draws the new price tag (`price`) and the Thrift+ Perks tag (`perks`). Before that 1.9.10 (2026-10-29: `/print/tags` draws restoration tags and the test label on the print server; tags are drawn here, never sent as pictures).
+Upload path pattern: `print-server/ecothrift-printserver-setup-v{VERSION}.exe`. **Ship:** [`.ai/protocols/ship-print-server.md`](../protocols/ship-print-server.md) — skip-if-done build, S3, local + Heroku `PrintServerRelease`, and this-PC install. Script: [`printserver/distribute.py`](../../printserver/distribute.py) `--install-local`. Register: `manage.py publish_printserver` (idempotent). Silent install: `python printserver/installer/setup.py --install`. **Current release (prod download, 2026-12-09):** **1.10.1**. **1.11.0 prepared, not distributed (2026-12-09, #282):** `/print/tags` kind `pallet`, the pallet tag (see Pallet tags below). Older history: **1.9.11** (2026-11-02: receipts show Mon - Sat hours, Sun closed). **1.10.0 prepared, not distributed (2026-11-20, #193):** the member block says today's ThriftBucks and their expiry, the balance, and www.ecothrift.us with a QR; the B12 fine print is gone. **1.9.12 prepared, not distributed:** `/print/tags` also draws the new price tag (`price`) and the Thrift+ Perks tag (`perks`). Before that 1.9.10 (2026-10-29: `/print/tags` draws restoration tags and the test label on the print server; tags are drawn here, never sent as pictures).
 
 ## V2 vs V3 (migration)
 
@@ -115,6 +115,21 @@ Owner: "our standard tag size as of now is 1.5 x 1 ... we often need to change t
   online, deliveries, the Thrift+ / Staff / Social scanners and the item lookups). Classic tags keep the plain SKU.
 - **Test prints:** Test label (a frame on the edge, a 1/4 in ruler, the size text), Price tag and Restoration tag (samples
   in this computer's style), **Reprint last** (`localStorage.last_label_printed`), Member / Non-member receipt.
+
+## Pallet tags (Dash Update #282, print server 1.11.0)
+
+Owner 2026-12-09: "Our tags to be on pallets too ... printed on 3x2 ... Order number: pallet # or simply pallet 1...2".
+
+- **Where:** Receiving on a computer, top bar **Pallet tags** (`components/inventory/receiving/ReceivingPalletTagsButton.tsx`):
+  a fixed-shape window with Pallets (count, default the order's expected / received / ledger count), Printer (this
+  computer's pick, `localStorage.pallet_tag_printer`; blank = its label printer) and one row per tag to tick.
+- **What Dash sends:** `frontend/src/printing/palletTags.ts` `palletTagList` gives one tag per pallet 1..N:
+  `{order_number, pallet, qr, vendor, count}`. A ledger pallet with a manifest code prints its short label (QR = the
+  label); others print PALLET n, "n of N", QR `#n`. Always 3 x 2 at 203 dpi, whatever the computer's price tag size.
+- **Drawing:** `tag_designs.draw_pallet_tag`. An older print server answers `Unknown tag kind: pallet`; Dash says to
+  update to 1.11.0.
+- **The phone:** Next pallet's scan reads either QR: a label matches the manifest pallet (`codeForScan`); `#n`
+  (`isNumberedPalletTag`) means no label, so it adds the next pallet without a code.
 
 ## Custom labels (Label Studio, v1.4.1)
 

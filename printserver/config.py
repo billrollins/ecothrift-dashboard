@@ -1,7 +1,7 @@
-VERSION = "1.10.1"
+VERSION = "1.11.0"
 RELEASE_NOTES = (
-    'Receipts: a non-member is told to claim the ThriftBucks they missed by joining today, and the QR carries the sale '
-    'so joining adds them; ALL SALES FINAL heads their items; a member QR opens the Thrift+ page.'
+    'Pallet tags: Receiving prints 3 x 2 pallet tags (order number, the pallet, a QR the phone scans). '
+    'Install on the computer that has the 3 x 2 label printer.'
 )
 
 # Default URL for the public version-check endpoint on the dashboard backend.
@@ -9,6 +9,15 @@ RELEASE_NOTES = (
 UPDATE_CHECK_URL = "https://dash.ecothrift.us/api/core/system/print-server-version-public/"
 
 CHANGELOG = """\
+## [1.11.0] — 2026-12-09 (install on the computer with the 3 x 2 label printer)
+
+Owner 2026-12-09 (Dash Update #282): "I like Our tags to be on pallets too. This will be printed on 3x2 ... Order
+number: pallet # or simply pallet 1...2...etc".
+
+- `/print/tags` draws a new kind, `pallet`: a black band with the order number, a QR, the pallet big (the manifest's
+  pallet id, or PALLET 3) and the seller with "3 of 6" under it. Made for 3 x 2; whole at the smaller sizes.
+- The QR is what the phone's Next pallet reads: the manifest pallet id, or `#3` for a numbered pallet.
+
 ## [1.10.1] — 2026-11-20 (install on every register once the Dash release with #204 is live)
 
 Owner 2026-11-20: what a non-member missed is the main thing, and they can still get it by joining the same day

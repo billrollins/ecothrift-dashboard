@@ -4,7 +4,7 @@ import QrCodeScanner from '@mui/icons-material/QrCodeScanner';
 
 import type { TruckPalletDTO } from '../../../api/truckPallets.api';
 import { useQrCamera } from '../../../pages/thriftplus/scanner/useQrCamera';
-import { codeForScan, isPalletLabelFormat, nextPalletChoices } from './nextPallet';
+import { codeForScan, isNumberedPalletTag, isPalletLabelFormat, nextPalletChoices } from './nextPallet';
 import { rcvBorder, rcvText } from './receivingTheme';
 
 interface Props {
@@ -50,6 +50,8 @@ export function ReceivingNextPalletSheet({ open, palletNumber, ledgerPallets, on
     onDecode: (raw, format) => {
       // The camera hook also reads product barcodes (UPC, EAN); a pallet is covered in them. Labels are QR or Code 128.
       if (!isPalletLabelFormat(format)) return;
+      // Our own numbered pallet tag (#3, a QR; Dash Update #282) means the pallet has no manifest label.
+      if (isNumberedPalletTag(raw)) return choose('');
       const code = codeForScan(ledgerPallets, raw);
       if (code) choose(code);
     },

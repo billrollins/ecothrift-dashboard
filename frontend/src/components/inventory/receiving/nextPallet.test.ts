@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { codeForScan, isPalletLabelFormat, manifestHasPallets, nextPalletChoices } from './nextPallet';
+import {
+  codeForScan,
+  isNumberedPalletTag,
+  isPalletLabelFormat,
+  manifestHasPallets,
+  nextPalletChoices,
+} from './nextPallet';
 
 const P = (number: number, code: string, extra: { arrived?: boolean; manifest?: boolean } = {}) => ({
   number,
@@ -55,5 +61,14 @@ describe('isPalletLabelFormat', () => {
     expect(isPalletLabelFormat('code_128')).toBe(true);
     expect(isPalletLabelFormat(undefined)).toBe(true);
     for (const f of ['upc_a', 'upc_e', 'ean_13', 'ean_8']) expect(isPalletLabelFormat(f)).toBe(false);
+  });
+});
+
+describe('isNumberedPalletTag', () => {
+  it('our numbered pallet tag (#3) is told apart from a label', () => {
+    expect(isNumberedPalletTag('#3')).toBe(true);
+    expect(isNumberedPalletTag(' #21 ')).toBe(true);
+    expect(isNumberedPalletTag('PAL-82405')).toBe(false);
+    expect(isNumberedPalletTag('#')).toBe(false);
   });
 });

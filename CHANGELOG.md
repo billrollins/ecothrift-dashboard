@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.365.0] -->
-<!-- Last reviewed: 2026-12-09 (2.365.0) -->
+<!-- Line 1 release: ## [2.366.0] -->
+<!-- Last reviewed: 2026-12-09 (2.366.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,24 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.366.0] - 2026-12-09
+
+User-facing theme: **Receiving: pallet tags**
+
+> **For Bill:** On a computer, open an order in Receiving and press Pallet tags in the top bar: set how many, pick the printer once, then Print. Each 3 x 2 tag has the order number, the pallet (the manifest's id, or PALLET 3 with "3 of 6") and a QR the phone's Next pallet scans. It prints nothing until that computer's print server is 1.11.0, and that release waits for your order ("ship print server"). Also fixed: Remove on the phone now takes the pallet back fully, so its label is offered again. Not yet tried: a real 3 x 2 print and a phone scan of a printed tag.
+
+### Added
+- Receiving on a computer: **Pallet tags** in the top bar (Dash Update #282) prints one 3 x 2 tag per pallet through the print server (`/print/tags` kind `pallet`, print server 1.11.0). The window keeps one shape: Pallets (starts at the larger of the order's expected count, the received count and the truck's pallet list; never fewer than that list), Printer (this computer's pick, remembered; blank = its label printer) and a row per tag to untick. A pallet the manifest names prints its short id, with that id in the QR; the others print PALLET n, "n of N", QR `#n`.
+- Until a computer has print server 1.11.0, Print there answers "Update the print server to 1.11.0 or later" and prints nothing. The 1.11.0 code is in this commit (`printserver/`, kind `pallet`) but is not released: the download is still 1.10.1 until the owner orders the print server ship.
+- Phone Next pallet: scanning our numbered tag (`#3`) adds the pallet with no label, like **No label**; scanning a tag that carries a manifest id picks that pallet.
+- Known gap: on a truck with more pallets than its manifest names, an extra pallet's tag keeps its printed number (PALLET 7) while Receiving numbers pallets in unload order, so Processing can read that tag as a different pallet.
+
+### Fixed
+- Receiving on phones: **Remove** on the last pallet now also takes back its arrival on the truck's pallet list, so a manifest pallet it was given is offered again in Next pallet, and the next pallet added with No label no longer shows the removed label. A label we did not know is cleared. Refused (the pallet stays arrived, with a message) once Processing started it or it has items checked in. API: `POST /inventory/orders/{id}/pallets/take-back/ {number}`. Dash Update #281.
+
+### Tests
+- Checked: the tag's QR read back with the phone's fallback decoder at four label sizes and three distances (48 of 48); the window on a local order (6 manifest ids, then 8 pallets, one unticked); Print against print server 1.10.1 printed nothing; Remove then Next pallet on a phone-size screen offered all six ids again. Not yet verified: a real 3 x 2 print, a phone scan of a printed tag, any real phone.
 
 ## [2.365.0] - 2026-12-09
 

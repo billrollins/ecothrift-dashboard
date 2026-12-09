@@ -222,7 +222,11 @@ class LocalPrintService {
    * tags are drawn there, never sent as a picture). Throws on older print servers.
    */
   async printTags(request: {
-    tags: Array<{ kind: 'restoration' | 'test' | 'price' | 'perks'; data?: Record<string, unknown>; doc_name?: string }>;
+    tags: Array<{
+      kind: 'restoration' | 'test' | 'price' | 'perks' | 'pallet';
+      data?: Record<string, unknown>;
+      doc_name?: string;
+    }>;
     w_in: number;
     h_in: number;
     dpi: number;

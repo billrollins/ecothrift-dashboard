@@ -2700,6 +2700,21 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
             return Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(pallet_ledger(order, user=request.user))
 
+    @action(detail=True, methods=['post'], url_path='pallets/take-back')
+    def truck_pallet_take_back(self, request, pk=None):
+        """Receiving took back its last pallet: slot ``number`` is no longer arrived (refused once it has units)."""
+        from apps.inventory.services.truck_pallets import pallet_ledger, take_back_arrival
+
+        order = self.get_object()
+        raw = request.data.get('number')
+        if raw is None or not str(raw).strip().isdigit():
+            return Response({'detail': 'number is required.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            take_back_arrival(order, int(str(raw).strip()))
+        except ValueError as e:
+            return Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(pallet_ledger(order, user=request.user))
+
     @action(detail=True, methods=['post'], url_path=r'pallets/(?P<step>start|finish|reopen)')
     def truck_pallet_step(self, request, pk=None, step=None):
         """Processing: start (or pick up), finish or reopen a pallet. Body ``pallet_id`` or ``code`` (scan/typed)."""

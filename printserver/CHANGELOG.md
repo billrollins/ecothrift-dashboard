@@ -5,6 +5,15 @@ Ship: `.ai/protocols/ship-print-server.md`. Script: `python printserver/distribu
 
 ---
 
+## [1.11.0] — 2026-12-09 (install on the computer with the 3 x 2 label printer)
+
+Owner 2026-12-09 (Dash Update #282): "I like Our tags to be on pallets too. This will be printed on 3x2 ... Order
+number: pallet # or simply pallet 1...2...etc".
+
+- `/print/tags` draws a new kind, `pallet`: a black band with the order number, a QR, the pallet big (the manifest's
+  pallet id, or PALLET 3) and the seller with "3 of 6" under it. Made for 3 x 2; whole at the smaller sizes.
+- The QR is what the phone's Next pallet reads: the manifest pallet id, or `#3` for a numbered pallet.
+
 ## [1.10.1] — 2026-11-20 (install on every register once the Dash release with #204 is live)
 
 Owner 2026-11-20: what a non-member missed is the main thing, and they can still get it by joining the same day

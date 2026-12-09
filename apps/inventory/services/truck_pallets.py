@@ -184,6 +184,30 @@ def record_arrival(user, order: PurchaseOrder, number: int, code: str | None = N
     return pallet
 
 
+def take_back_arrival(order: PurchaseOrder, number: int) -> TruckPallet | None:
+    """Receiving took back its last pallet (a mistaken Next pallet, Dash Update #281): slot ``number`` is no longer
+    arrived. A manifest id stays on the slot, so it is offered again; a label we did not know is cleared, and the
+    manifest id it replaced goes back on the list (``ensure_truck_pallets`` refills it).
+
+    Refused once the pallet has units checked in or Processing started it.
+    """
+    with transaction.atomic():
+        pallet = TruckPallet.objects.select_for_update().filter(purchase_order=order, number=number).first()
+        if pallet is None or pallet.arrived_at is None:
+            return pallet
+        if pallet.started_at is not None or _pallet_has_units(pallet):
+            raise ValueError(f'Pallet #{number} has items checked in; it stays arrived.')
+        pallet.arrived_at = None
+        pallet.arrived_by = None
+        fields = ['arrived_at', 'arrived_by', 'updated_at']
+        if pallet.code and not pallet.from_manifest:
+            pallet.code = ''
+            fields.append('code')
+        pallet.save(update_fields=fields)
+    ensure_truck_pallets(order)
+    return pallet
+
+
 def start_pallet(user, order: PurchaseOrder, pallet: TruckPallet) -> TruckPallet:
     """Processing starts (or picks back up) this pallet; the user's check-ins go to it from now on."""
     now = timezone.now()

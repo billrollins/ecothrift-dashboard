@@ -100,6 +100,38 @@ class PriceTagDesignTests(unittest.TestCase):
         self.assertEqual(td.perks_price("$12.50"), "$12.50")
 
 
+PALLET = {"order_number": "TRGET-ODH-78G9", "pallet": "PTBN94337", "qr": "PTBN94337", "vendor": "Target", "count": ""}
+
+
+class PalletTagTests(unittest.TestCase):
+    """1.11.0 (Dash Update #282): the pallet tag, made for 3 x 2 and still whole at the other sizes."""
+
+    def test_renders_black_and_white_at_every_size(self):
+        variants = {
+            "manifest": PALLET,
+            "numbered": {**PALLET, "pallet": "PALLET 3", "qr": "#3", "count": "3 of 6"},
+            "long": {**PALLET, "order_number": "WAYFR-OC0-F475-EXTRA-LONG", "pallet": "LIQ:3PL:PALLET:LNRM:PAL-82404"},
+            "bare": {"pallet": "PALLET 1"},
+        }
+        for label, data in variants.items():
+            for w_in, h_in in SIZES:
+                with self.subTest(variant=label, size=f"{w_in}x{h_in}"):
+                    img = td.draw_pallet_tag(data, w_in, h_in, 203)
+                    self.assertEqual(img.size, (round(w_in * 203), round(h_in * 203)))
+                    self.assertEqual(set(img.tobytes()) - {0, 255}, set())
+
+    def test_qr_has_whole_dots_and_reads_back(self):
+        img = td.draw_pallet_tag(PALLET, 3.0, 2.0, 203)
+        mods = td.qr_modules("PTBN94337", "M") + 2
+        box = min(406 - round(406 * 0.22) - 2 * max(4, round(406 * 0.04)), round(609 * 0.42))
+        self.assertGreaterEqual(box // mods, 6)  # at least 6 dots a module on a 3 x 2 label
+        try:
+            import zxingcpp  # noqa: F401
+        except ImportError:
+            return
+        self.assertIn("PTBN94337", [r.text for r in zxingcpp.read_barcodes(img)])
+
+
 @unittest.skipUnless(importlib.util.find_spec("pydantic") and importlib.util.find_spec("fastapi"),
                      "needs the print server's pydantic and fastapi")
 class TagsRouteTests(unittest.TestCase):
@@ -113,6 +145,7 @@ class TagsRouteTests(unittest.TestCase):
                 {"kind": "perks", "data": {**DATA, "as_is": True}, "doc_name": "b"},
                 {"kind": "restoration", "data": {"sku": "ITM1", "title": "Lamp", "needs": ["clean"]}},
                 {"kind": "test"},
+                {"kind": "pallet", "data": PALLET},
             ],
             w_in=2.25, h_in=1.25, dpi=203,
         )
@@ -120,7 +153,7 @@ class TagsRouteTests(unittest.TestCase):
                 mock.patch.object(labels, "send_image") as send:
             res = asyncio.run(labels.print_tags(req))
         self.assertTrue(res.success, res.error)
-        self.assertEqual(send.call_count, 4)
+        self.assertEqual(send.call_count, 5)
         for call in send.call_args_list:
             self.assertEqual(call.args[1].size, (457, 254))
             self.assertEqual(call.args[2], 203)

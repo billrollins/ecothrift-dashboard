@@ -64,6 +64,11 @@ export function recordTruckPallet(
   return api.post<TruckPalletLedgerDTO>(`/inventory/orders/${orderId}/pallets/record/`, body);
 }
 
+/** Receiving took back its last pallet: slot `number` is no longer arrived (refused once it has units). */
+export function takeBackTruckPallet(orderId: number, number: number): Promise<{ data: TruckPalletLedgerDTO }> {
+  return api.post<TruckPalletLedgerDTO>(`/inventory/orders/${orderId}/pallets/take-back/`, { number });
+}
+
 export function truckPalletStep(
   orderId: number,
   step: TruckPalletStep,
