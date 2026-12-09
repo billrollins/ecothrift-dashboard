@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 import { Alert, Box, Button, Chip, Typography, LinearProgress } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import useMediaQuery from '@mui/material/useMediaQuery';
 import { format } from 'date-fns';
 
 import {
@@ -27,7 +26,9 @@ import { LoadingScreen } from '../../components/feedback/LoadingScreen';
 import ReceivingDesktopWorkspace from '../../components/inventory/receiving/ReceivingDesktopWorkspace';
 import { ReceivingCompleteDialog } from '../../components/inventory/receiving/ReceivingCompleteDialog';
 import { rcvSurface } from '../../components/inventory/receiving/receivingTheme';
-import ReceivingMobileWizard from '../../components/inventory/receiving/ReceivingMobileWizard';
+import ReceivingMobileWizard, { type ReceivingHeaderNote } from '../../components/inventory/receiving/ReceivingMobileWizard';
+import { useReceivingTouchLayout } from '../../components/inventory/receiving/useReceivingTouchLayout';
+import { PageHead } from '../../components/layout/PageHead';
 import type {
   PalletSideId,
   ReceivingDetailDTO,
@@ -53,7 +54,8 @@ export default function ReceivingOrderPage() {
   const { enqueueSnackbar } = useSnackbar();
   const queryClient = useQueryClient();
   const oid = Number.isFinite(Number(id)) ? Number(id) : null;
-  const mobile = useMediaQuery('(max-width:767px)');
+  // Phones and tablets (any width, "desktop site" too) get the steps; a computer gets the workspace (#281).
+  const mobile = useReceivingTouchLayout();
 
   const po = usePurchaseOrderSurface(oid);
   const receivingQ = useReceivingDetail(oid);
@@ -382,6 +384,88 @@ export default function ReceivingOrderPage() {
     );
   }
 
+  const completeDialog = (
+    <ReceivingCompleteDialog
+      open={completeOpen}
+      receiving={m}
+      loading={completeMut.isPending}
+      onClose={() => setCompleteOpen(false)}
+      onConfirm={(overrides) => completeMut.mutate(overrides)}
+    />
+  );
+
+  if (mobile) {
+    // Phone and tablet (#281): the way back to the order list sits in the top bar, always in the same spot; the
+    // order's one header row carries its state, and one fixed line under it says what needs a look.
+    const offline = typeof navigator !== 'undefined' && !navigator.onLine;
+    const doneAt = po.data?.receiving_done_at ?? m.completed_at;
+    const headerNote: ReceivingHeaderNote | null = offline
+      ? { text: 'Offline · photos upload when you are back online', tone: 'warning' }
+      : pendingUploadsUi > 0
+        ? { text: `${pendingUploadsUi} photo${pendingUploadsUi === 1 ? '' : 's'} waiting to upload`, tone: 'muted' }
+        : po.data?.intake_dispute_status === 'active'
+          ? { text: 'Intake dispute open', tone: 'error' }
+          : doneAt
+            ? { text: `Received ${format(new Date(doneAt), 'MMM d, yyyy h:mm a')}`, tone: 'muted' }
+            : null;
+    return (
+      <Box
+        sx={{ m: -3, flex: 1, display: 'flex', flexDirection: 'column', position: 'relative', bgcolor: rcvSurface.page }}
+        data-testid="receiving-order-phone"
+      >
+        <PageHead>
+          <Button
+            component={RouterLink}
+            to="/inventory/receiving"
+            startIcon={<ArrowBack />}
+            data-testid="receiving-back-to-list"
+            sx={{ minHeight: 40, px: 1, fontSize: 15, fontWeight: 800, textTransform: 'none', whiteSpace: 'nowrap' }}
+          >
+            Receiving
+          </Button>
+        </PageHead>
+        {patchMut.isPending || completeMut.isPending ? (
+          <Box
+            sx={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              zIndex: 2,
+              pointerEvents: 'none',
+              '& .MuiLinearProgress-root': { height: 3 },
+            }}
+            aria-hidden
+          >
+            <LinearProgress color="primary" />
+          </Box>
+        ) : null}
+        <ReceivingMobileWizard
+          receiving={m}
+          orderLabel={orderLabel}
+          headerNote={headerNote}
+          step={wizardStep}
+          onStepChange={setWizardStep}
+          palletCountInput={palletCountInput}
+          issuesDraft={issuesDraft}
+          uploadingKey={uploadingKey}
+          onReceivedDateChange={(iso) => sendPatch({ received_date: iso })}
+          onPalletCountChange={onPalletCountChange}
+          onQuickFill={onQuickFill}
+          onConditionChange={(v) => sendPatch({ condition: v })}
+          onIssuesDraftChange={setIssuesDraft}
+          onIssuesBlur={() => sendPatch({ issues: issuesDraft })}
+          onBolTruckPick={onBolTruckPick}
+          onPalletPick={onPalletPick}
+          onDamaged={onDamaged}
+          onRequestComplete={() => void openCompleteDialog()}
+          disabled={patchMut.isPending || completeMut.isPending}
+        />
+        {completeDialog}
+      </Box>
+    );
+  }
+
   return (
     <Box sx={{ position: 'relative', bgcolor: rcvSurface.page }}>
       {po.data ? (
@@ -414,63 +498,8 @@ export default function ReceivingOrderPage() {
           />
         </Box>
       ) : null}
-      {mobile && (
-        <>
-          <Button startIcon={<ArrowBack />} size="small" sx={{ mb: 1 }} onClick={() => navigate('/inventory/orders')}>
-            List
-          </Button>
-          {pendingUploadsUi > 0 && (
-            <Typography variant="caption" color="text.secondary" display="block">
-              {pendingUploadsUi} photo(s) pending upload
-            </Typography>
-          )}
-        </>
-      )}
-      {mobile && !navigator.onLine && (
-        <Typography variant="caption" color="warning.main" display="block">
-          Offline - edits queue locally; photos sync when you are back online.
-        </Typography>
-      )}
-      {(patchMut.isPending || completeMut.isPending) && mobile ? (
-        <Box
-          sx={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            right: 0,
-            zIndex: 2,
-            pointerEvents: 'none',
-            '& .MuiLinearProgress-root': { height: 3 },
-          }}
-          aria-hidden
-        >
-          <LinearProgress color="primary" />
-        </Box>
-      ) : null}
 
-      {mobile ? (
-        <ReceivingMobileWizard
-          receiving={m}
-          orderLabel={orderLabel}
-          step={wizardStep}
-          onStepChange={setWizardStep}
-          palletCountInput={palletCountInput}
-          issuesDraft={issuesDraft}
-          uploadingKey={uploadingKey}
-          onReceivedDateChange={(iso) => sendPatch({ received_date: iso })}
-          onPalletCountChange={onPalletCountChange}
-          onQuickFill={onQuickFill}
-          onConditionChange={(v) => sendPatch({ condition: v })}
-          onIssuesDraftChange={setIssuesDraft}
-          onIssuesBlur={() => sendPatch({ issues: issuesDraft })}
-          onBolTruckPick={onBolTruckPick}
-          onPalletPick={onPalletPick}
-          onDamaged={onDamaged}
-          onRequestComplete={() => void openCompleteDialog()}
-          disabled={patchMut.isPending || completeMut.isPending}
-        />
-      ) : (
-        poSurface != null && oid != null ? (
+      {poSurface != null && oid != null ? (
           <ReceivingDesktopWorkspace
             receiving={m}
             orderId={oid}
@@ -525,16 +554,9 @@ export default function ReceivingOrderPage() {
             }
             disabled={patchMut.isPending || completeMut.isPending || intakeDisputeMut.isPending}
         />
-        ) : null
-      )}
+      ) : null}
 
-      <ReceivingCompleteDialog
-        open={completeOpen}
-        receiving={m}
-        loading={completeMut.isPending}
-        onClose={() => setCompleteOpen(false)}
-        onConfirm={(overrides) => completeMut.mutate(overrides)}
-      />
+      {completeDialog}
     </Box>
   );
 }

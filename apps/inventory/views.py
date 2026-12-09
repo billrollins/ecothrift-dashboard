@@ -3172,16 +3172,20 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
         if rows:
             recs = Receiving.objects.filter(
                 purchase_order_id__in=[row.id for row in rows],
-            ).only('purchase_order_id', 'completed_at')
+            ).only('purchase_order_id', 'completed_at', 'received_pallet_count', 'updated_at')
+            # The phone list (Dash Update #281) shows pallets received and sorts trucks in progress by last activity.
             flags = {
                 rec.purchase_order_id: {
                     'draft': rec.completed_at is None,
                     'complete': rec.completed_at is not None,
+                    'pallets': rec.received_pallet_count,
+                    'updated_at': rec.updated_at,
                 }
                 for rec in recs
             }
+        no_receiving = {'draft': False, 'complete': False, 'pallets': None, 'updated_at': None}
         for row in rows:
-            row._receiving_flags = flags.get(row.id, {'draft': False, 'complete': False})
+            row._receiving_flags = flags.get(row.id, no_receiving)
 
         ser = OrderForReceivingListSerializer(
             rows,

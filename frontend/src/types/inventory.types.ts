@@ -1005,6 +1005,10 @@ export interface OrderForReceivingRow extends PurchaseOrderListRow {
   receiving_done_at?: string | null;
   has_receiving_draft: boolean;
   has_receiving_complete: boolean;
+  /** Pallets on the receiving record; null when receiving was never opened. */
+  received_pallet_count?: number | null;
+  /** When the receiving record last changed; null when receiving was never opened. */
+  receiving_updated_at?: string | null;
 }
 
 export interface S3FileBrief {

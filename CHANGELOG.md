@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.363.0] -->
-<!-- Last reviewed: 2026-12-09 (2.363.0) -->
+<!-- Line 1 release: ## [2.364.0] -->
+<!-- Last reviewed: 2026-12-09 (2.364.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,19 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.364.0] - 2026-12-09
+
+User-facing theme: **Receiving: pick the order on any phone**
+
+> **For Bill:** On a phone or tablet, Receiving now opens a list of orders to choose from: the truck being received on top, then the ones due nearest today, then Received. Each row shows seller, order number, status, pallets and the date that matters. Inside an order, the Receiving button at the top goes back to the list. Desktop site mode is no longer needed, and computers are unchanged. Not yet tried on a real phone: staff phones are the real test.
+
+### Changed
+- **Receiving on phones and tablets opens an order list** (Dash Update #281). Before, it jumped into one order and the only way out was the Orders page, so staff on small phones could not choose the order. To receive: orders being received (worked on in the last two weeks), latest first; then paid, shipped and just-delivered trucks, the one due nearest today first. Received: newest first. Each row: seller, order #, status chip, pallets ("2 of 6 pallets") and a date ("Expected tomorrow", "Received Nov 25").
+- The phone layout is chosen by touch, not by screen width, so landscape phones, tablets and "Desktop site" mode keep it, and a computer with a mouse keeps the desktop workspace at any window size. Tablets now get the phone layout.
+- Inside an order on a phone: a **Receiving** back button in the top bar, and a one-row header (order, a note line for offline / photos waiting / dispute, In progress or Received).
+- `for-receiving` rows now carry the pallets received and the last change on the receiving record.
+- Not yet tried on a real phone (iPhone Safari and Chrome, Android Chrome, real Desktop site mode): checked in the browser at 320, 375 and 980 px with touch and at 812 px with a mouse. Trucks delivered more than two weeks ago that nobody started, and receivings untouched for two weeks, are left off the phone list; a computer still lists them.
 
 ## [2.363.0] - 2026-12-09
 

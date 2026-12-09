@@ -26,9 +26,17 @@ import { PALLET_SIDES } from '../../../services/receiving/receivingClient';
 import { ReceivingPalletLabelField } from './ReceivingPalletLabelField';
 import { rcvSurface } from './receivingTheme';
 
+/** The one line under the order's header: offline, photos waiting, a dispute, or when it was received. */
+export interface ReceivingHeaderNote {
+  text: string;
+  tone: 'muted' | 'warning' | 'error';
+}
+
 interface Props {
   receiving: ReceivingDetailDTO;
   orderLabel: string;
+  /** Its line keeps its height when empty, so a note coming or going never moves the page. */
+  headerNote?: ReceivingHeaderNote | null;
   step: number;
   palletCountInput: number;
   issuesDraft: string;
@@ -65,6 +73,7 @@ export default function ReceivingMobileWizard(props: Props) {
   const {
     receiving: m,
     orderLabel,
+    headerNote,
     step,
     palletCountInput,
     issuesDraft,
@@ -107,17 +116,35 @@ export default function ReceivingMobileWizard(props: Props) {
     rec.start();
   }
 
+  const noteColor =
+    headerNote?.tone === 'warning' ? 'warning.main' : headerNote?.tone === 'error' ? 'error.main' : 'text.secondary';
+
   return (
-    <Box sx={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', bgcolor: rcvSurface.page }}>
-      <Paper square elevation={0} sx={{ px: 2, py: 1.5, borderBottom: 1, borderColor: 'divider' }}>
-        <Typography variant="subtitle1" fontWeight={600}>
-          {orderLabel}
-        </Typography>
-        {m.completed_at ? (
-          <Chip sx={{ mt: 0.5 }} size="small" label="Receiving complete" color="success" />
-        ) : (
-          <Chip sx={{ mt: 0.5 }} size="small" label="Draft" color="warning" />
-        )}
+    <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', bgcolor: rcvSurface.page }}>
+      <Paper
+        square
+        elevation={0}
+        sx={{ px: 2, py: 1, borderBottom: 1, borderColor: 'divider', display: 'flex', alignItems: 'center', gap: 1 }}
+      >
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography noWrap sx={{ fontSize: 16, fontWeight: 700, lineHeight: 1.4 }} data-testid="receiving-order-label">
+            {orderLabel}
+          </Typography>
+          <Typography
+            noWrap
+            sx={{ fontSize: 12, lineHeight: '18px', minHeight: 18, color: noteColor }}
+            data-testid="receiving-header-note"
+          >
+            {headerNote?.text ?? ' '}
+          </Typography>
+        </Box>
+        {/* The same words as the order list's chips. */}
+        <Chip
+          size="small"
+          label={m.completed_at ? 'Received' : 'In progress'}
+          color={m.completed_at ? 'success' : 'warning'}
+          sx={{ flexShrink: 0, fontWeight: 700 }}
+        />
       </Paper>
       <MobileStepper
         variant="dots"

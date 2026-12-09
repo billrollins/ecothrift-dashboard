@@ -1,13 +1,14 @@
-v2.363.0 — Load B-Stock orders: each new order fills itself
+v2.364.0 — Receiving: pick the order on any phone
 
-User-facing theme: **Load B-Stock orders: each new order fills itself**
+User-facing theme: **Receiving: pick the order on any phone**
 
-> **For Bill:** Load B-Stock orders now asks B-Stock for each new order's own details, one call per new order and only on your click, so the PO gets its title, retail, condition, pallets and manifest by itself. Not seen live yet: your next B-Stock win is the first real use. If that call fails, the row still shows with its money and you finish by hand, as today.
+> **For Bill:** On a phone or tablet, Receiving now opens a list of orders to choose from: the truck being received on top, then the ones due nearest today, then Received. Each row shows seller, order number, status, pallets and the date that matters. Inside an order, the Receiving button at the top goes back to the list. Desktop site mode is no longer needed, and computers are unchanged. Not yet tried on a real phone: staff phones are the real test.
 
 ### Changed
-- Orders: **Load B-Stock orders** reads each new order's own details from B-Stock (one call per new order, on your click), so the PO gets the listing title, retail, condition, pallets and its manifest. B-Stock's orders list carries money and dates only, which is why PO 464 and 465 came out bare and were finished by hand. Each details call gets 10 seconds and all of one load share 15; the first failure ends them for that load with no retry, a refused login is forgotten, and only a plain order id gets a call. The rows still show with their money when it fails. Not yet seen on a live load: the address follows B-Stock's list call and the first new order confirms it. Dash Update #269.
-
-### Fixed
-- Tests: the three test classes that use real transactions (move an Added line, two at once; web holds, race and stress) now put the rows our data migrations seeded back when they finish (`apps/core/testing.py`). Before, they left a kept test database empty, and later gate runs that landed on it failed for no reason of their own (seen 2026-12-09 on the v2.362.1 gate: two of six worker databases).
+- **Receiving on phones and tablets opens an order list** (Dash Update #281). Before, it jumped into one order and the only way out was the Orders page, so staff on small phones could not choose the order. To receive: orders being received (worked on in the last two weeks), latest first; then paid, shipped and just-delivered trucks, the one due nearest today first. Received: newest first. Each row: seller, order #, status chip, pallets ("2 of 6 pallets") and a date ("Expected tomorrow", "Received Nov 25").
+- The phone layout is chosen by touch, not by screen width, so landscape phones, tablets and "Desktop site" mode keep it, and a computer with a mouse keeps the desktop workspace at any window size. Tablets now get the phone layout.
+- Inside an order on a phone: a **Receiving** back button in the top bar, and a one-row header (order, a note line for offline / photos waiting / dispute, In progress or Received).
+- `for-receiving` rows now carry the pallets received and the last change on the receiving record.
+- Not yet tried on a real phone (iPhone Safari and Chrome, Android Chrome, real Desktop site mode): checked in the browser at 320, 375 and 980 px with touch and at 812 px with a mouse. Trucks delivered more than two weeks ago that nobody started, and receivings untouched for two weeks, are left off the phone list; a computer still lists them.
 
 Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>

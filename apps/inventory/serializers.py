@@ -1327,10 +1327,12 @@ class DisputePatchSerializer(serializers.Serializer):
 
 
 class OrderForReceivingListSerializer(PurchaseOrderListSerializer):
-    """Orders eligible for receiving + draft/complete flags."""
+    """Orders eligible for receiving + draft/complete flags, pallets received and the last receiving activity."""
 
     has_receiving_draft = serializers.SerializerMethodField()
     has_receiving_complete = serializers.SerializerMethodField()
+    received_pallet_count = serializers.SerializerMethodField()
+    receiving_updated_at = serializers.SerializerMethodField()
 
     class Meta(PurchaseOrderListSerializer.Meta):
         fields = PurchaseOrderListSerializer.Meta.fields + [
@@ -1338,7 +1340,34 @@ class OrderForReceivingListSerializer(PurchaseOrderListSerializer):
             'receiving_done_at',
             'has_receiving_draft',
             'has_receiving_complete',
+            'received_pallet_count',
+            'receiving_updated_at',
         ]
+
+    @staticmethod
+    def _receiving_record(obj):
+        try:
+            return obj.receiving_record
+        except Receiving.DoesNotExist:
+            return None
+
+    def get_received_pallet_count(self, obj):
+        """Pallets on the receiving record; null when receiving was never opened."""
+        r = getattr(obj, '_receiving_flags', None)
+        if r is not None:
+            return r.get('pallets')
+        rec = self._receiving_record(obj)
+        return rec.received_pallet_count if rec is not None else None
+
+    def get_receiving_updated_at(self, obj):
+        """When the receiving record last changed; null when receiving was never opened."""
+        r = getattr(obj, '_receiving_flags', None)
+        if r is not None:
+            value = r.get('updated_at')
+        else:
+            rec = self._receiving_record(obj)
+            value = rec.updated_at if rec is not None else None
+        return serializers.DateTimeField().to_representation(value) if value else None
 
     def get_has_receiving_draft(self, obj):
         if getattr(obj, '_recv_draft_exists', None) is not None:

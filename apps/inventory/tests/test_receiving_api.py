@@ -2,7 +2,7 @@
 
 import io
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
@@ -207,6 +207,24 @@ class ReceivingApiTests(TestCase):
         self.assertEqual(sample['shipped_date'], (today - timedelta(days=2)).isoformat())
         self.assertIn('paid_date', sample)
         self.assertIn('receiving_status', sample)
+
+    def test_for_receiving_rows_carry_pallets_received_and_last_activity(self):
+        """The phone list (#281): pallets on the receiving record and when it last changed; null before receiving."""
+        self.assertEqual(self._patch_receiving(pallet_count=3).status_code, 200)
+        rec = Receiving.objects.get(purchase_order=self.po_eligible)
+
+        r = self.client.get('/api/inventory/orders/for-receiving/')
+        self.assertEqual(r.status_code, 200)
+        rows = {row['id']: row for row in r.data['results']}
+        started = rows[self.po_eligible.id]
+        self.assertEqual(started['received_pallet_count'], 3)
+        self.assertIsNotNone(started['receiving_updated_at'])
+        self.assertEqual(datetime.fromisoformat(started['receiving_updated_at']), rec.updated_at)
+        self.assertTrue(started['has_receiving_draft'])
+        untouched = rows[self.po_bad.id]
+        self.assertIsNone(untouched['received_pallet_count'])
+        self.assertIsNone(untouched['receiving_updated_at'])
+        self.assertFalse(untouched['has_receiving_draft'])
 
     def test_patch_receiving_shapes_draft(self):
         r = self.client.patch(
