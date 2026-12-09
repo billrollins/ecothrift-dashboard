@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.362.1] -->
-<!-- Last reviewed: 2026-12-09 (2.362.1) -->
+<!-- Line 1 release: ## [2.363.0] -->
+<!-- Last reviewed: 2026-12-09 (2.363.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,18 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.363.0] - 2026-12-09
+
+User-facing theme: **Load B-Stock orders: each new order fills itself**
+
+> **For Bill:** Load B-Stock orders now asks B-Stock for each new order's own details, one call per new order and only on your click, so the PO gets its title, retail, condition, pallets and manifest by itself. Not seen live yet: your next B-Stock win is the first real use. If that call fails, the row still shows with its money and you finish by hand, as today.
+
+### Changed
+- Orders: **Load B-Stock orders** reads each new order's own details from B-Stock (one call per new order, on your click), so the PO gets the listing title, retail, condition, pallets and its manifest. B-Stock's orders list carries money and dates only, which is why PO 464 and 465 came out bare and were finished by hand. Each details call gets 10 seconds and all of one load share 15; the first failure ends them for that load with no retry, a refused login is forgotten, and only a plain order id gets a call. The rows still show with their money when it fails. Not yet seen on a live load: the address follows B-Stock's list call and the first new order confirms it. Dash Update #269.
+
+### Fixed
+- Tests: the three test classes that use real transactions (move an Added line, two at once; web holds, race and stress) now put the rows our data migrations seeded back when they finish (`apps/core/testing.py`). Before, they left a kept test database empty, and later gate runs that landed on it failed for no reason of their own (seen 2026-12-09 on the v2.362.1 gate: two of six worker databases).
 
 ## [2.362.1] - 2026-12-09
 

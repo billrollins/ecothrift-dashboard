@@ -1,13 +1,13 @@
-v2.362.1 — Load B-Stock orders: one row per order
+v2.363.0 — Load B-Stock orders: each new order fills itself
 
-User-facing theme: **Load B-Stock orders: one row per order**
+User-facing theme: **Load B-Stock orders: each new order fills itself**
 
-> **For Bill:** Load B-Stock orders now shows each won order once, with your own total (bid, fee, shipping). On your first click each order came back four times, once for each party; nothing was created. The Lot column can still be blank on Costco orders, because Dash does not hold those listings: look at it before you press Create.
+> **For Bill:** Load B-Stock orders now asks B-Stock for each new order's own details, one call per new order and only on your click, so the PO gets its title, retail, condition, pallets and manifest by itself. Not seen live yet: your next B-Stock win is the first real use. If that call fails, the row still shows with its money and you finish by hand, as today.
+
+### Changed
+- Orders: **Load B-Stock orders** reads each new order's own details from B-Stock (one call per new order, on your click), so the PO gets the listing title, retail, condition, pallets and its manifest. B-Stock's orders list carries money and dates only, which is why PO 464 and 465 came out bare and were finished by hand. Each details call gets 10 seconds and all of one load share 15; the first failure ends them for that load with no retry, a refused login is forgotten, and only a plain order id gets a call. The rows still show with their money when it fails. Not yet seen on a live load: the address follows B-Stock's list call and the first new order confirms it. Dash Update #269.
 
 ### Fixed
-- **Load B-Stock orders shows each order once** (Inventory > Orders). B-Stock's list holds the same order once for each party (the carrier, the seller, B-Stock and the buyer). Dash now keeps only the buyer's record, the one with the full total, so one order gives one row and one PO; the other records are never shown or stored. Found on Bill's first click (2026-12-09): each of two orders came back four times. Nothing was created.
-- Load B-Stock orders: a missing lot title, retail, pallet count and condition are filled from the listing Dash already holds for that lot, with no extra B-Stock request. Where Dash holds no listing (Costco lots, which are not in the public search) the Lot column can still be blank, and the manifest is then uploaded by hand. Each load writes the record's field names, never its values, to the server log, so a blank lot can be traced without another call.
-- Not yet seen on a live load: the two fixes are covered by tests built from the amounts on Bill's screen. Dash Update #269.
-- Tests: the valuation benchmark summary no longer fails when the test gate spreads its class over several workers (the count check needs one process; run alone it still checks).
+- Tests: the three test classes that use real transactions (move an Added line, two at once; web holds, race and stress) now put the rows our data migrations seeded back when they finish (`apps/core/testing.py`). Before, they left a kept test database empty, and later gate runs that landed on it failed for no reason of their own (seen 2026-12-09 on the v2.362.1 gate: two of six worker databases).
 
 Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>

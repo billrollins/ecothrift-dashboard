@@ -339,6 +339,101 @@ class LoadBstockOrdersTests(TestCase):
                          ('Costco Mixed Lot 3 Pallets', '9826.69', 3, 'fair', 'lot-owa'))
 
 
+    def _bare(self, number, bid, shipping, total, fee, uuid):
+        """A list record the way B-Stock sends it: money and dates, no listing."""
+        raw = _order(number, '', bid, shipping, total, '', fee=fee)
+        raw.pop('listing')
+        raw['_id'] = uuid
+        return raw
+
+    def _details(self, number, title, lot_id, label, retail, condition):
+        return _order(number, title, 0, 0, 0, lot_id, label=label, retail=retail, condition=condition)
+
+    def _routed(self, list_body, details_by_id, status_by_id=None):
+        status_by_id = status_by_id or {}
+
+        def fake_get(url, *args, **kwargs):
+            if url == bstock_orders.ORDERS_URL:
+                return _Resp(200, list_body)
+            order_id = url.rsplit('/', 1)[-1]
+            return _Resp(status_by_id.get(order_id, 200), details_by_id.get(order_id, {}))
+
+        return patch('apps.buying.services.bstock_orders.requests.get', side_effect=fake_get)
+
+    def test_each_new_order_gets_one_details_call_that_fills_the_lot(self):
+        save_token(_jwt())
+        body = {'orders': [
+            self._bare('C5TC0-OE0-KPFE', 1000, 523.44, 1553.44, 30, 'uuid-owa'),
+            self._bare('C5TC0-OEN-0QGE', 500, 521.22, 1036.22, 15, 'uuid-van'),
+            self._bare('C5TC0-OAA-AGGH', 1500, 400, 2005.65, 45, 'uuid-old-po'),
+        ]}
+        details = {
+            'uuid-owa': self._details('C5TC0-OE0-KPFE', '3 Pallets of Small Kitchen Appliances (OWA-7219704), Used - Fair, 151 Units, Ext. Retail $9,827',
+                                      'lot-owa', 'OWA-7219704', 9826.69, 'USED_FAIR'),
+            'uuid-van': self._details('C5TC0-OEN-0QGE', '2 Pallets of Oral Care (VAN-7229245), Used - Good, 195 Units',
+                                      'lot-van', 'VAN-7229245', 8900.65, 'USED_GOOD'),
+        }
+        with self._routed(body, details) as get:
+            out = bstock_orders.preview()
+        urls = [c.args[0] for c in get.call_args_list]
+        self.assertEqual(urls, [
+            'https://order.bstock.com/v1/orders',
+            'https://order.bstock.com/v1/orders/uuid-owa',
+            'https://order.bstock.com/v1/orders/uuid-van',
+        ])  # nothing for the order that is already a PO
+        owa, van = out['orders']
+        self.assertEqual((owa['lot_id'], owa['lot_label'], owa['retail'], owa['condition'], owa['pallets']),
+                         ('lot-owa', 'OWA-7219704', '9826.69', 'fair', 3))
+        self.assertTrue(owa['title'].startswith('3 Pallets of Small Kitchen'))
+        self.assertEqual((owa['bid'], owa['fees'], owa['shipping'], owa['total']), ('1000.00', '30.00', '523.44', '1553.44'))
+        self.assertEqual((van['lot_id'], van['condition'], van['pallets']), ('lot-van', 'good', 2))
+        self.assertEqual(BStockCall.objects.filter(kind='order_detail').count(), 2)
+
+    def test_a_failed_details_call_ends_them_for_this_load(self):
+        save_token(_jwt())
+        body = {'orders': [
+            self._bare('C5TC0-OE0-KPFE', 1000, 523.44, 1553.44, 30, 'uuid-owa'),
+            self._bare('C5TC0-OEN-0QGE', 500, 521.22, 1036.22, 15, 'uuid-van'),
+        ]}
+        with self._routed(body, {}, {'uuid-owa': 404}) as get:
+            out = bstock_orders.preview()
+        self.assertEqual(get.call_count, 2)  # the list, one details try, then none
+        self.assertEqual(len(out['orders']), 2)  # the rows still show with their money
+        self.assertEqual(out['orders'][0]['total'], '1553.44')
+        self.assertTrue(BStockToken.objects.exists())
+
+    def test_a_refused_login_on_details_is_forgotten_and_stops(self):
+        save_token(_jwt())
+        body = {'orders': [
+            self._bare('C5TC0-OE0-KPFE', 1000, 523.44, 1553.44, 30, 'uuid-owa'),
+            self._bare('C5TC0-OEN-0QGE', 500, 521.22, 1036.22, 15, 'uuid-van'),
+        ]}
+        body['orders'].insert(0, self._bare('C5TC0-BAD-0001', 10, 1, 11, 0, '../../admin?x=1'))
+        with self._routed(body, {}, {'uuid-owa': 401}) as get:
+            bstock_orders.preview()
+        self.assertEqual(get.call_count, 2)  # the odd id got no call at all
+        self.assertNotIn('admin', ' '.join(c.args[0] for c in get.call_args_list))
+        self.assertEqual(bstock_orders.current_token(), '')
+
+    def test_details_calls_stop_when_the_time_budget_is_spent(self):
+        save_token(_jwt())
+        body = {'orders': [
+            self._bare('C5TC0-OE0-KPFE', 1000, 523.44, 1553.44, 30, 'uuid-owa'),
+            self._bare('C5TC0-OEN-0QGE', 500, 521.22, 1036.22, 15, 'uuid-van'),
+        ]}
+        with patch.object(bstock_orders, 'DETAILS_BUDGET_SECONDS', 0), self._routed(body, {}) as get:
+            out = bstock_orders.preview()
+        self.assertEqual(get.call_count, 1)  # the list only
+        self.assertEqual(len(out['orders']), 2)
+
+    def test_orders_with_their_lot_already_need_no_details_call(self):
+        save_token(_jwt())
+        raw = _order('C5TC0-OE0-KPFE', 'Costco 3 Pallets', 1000, 523.44, 1553.44, 'lot-owa', fee=30, retail=9826.69)
+        with self._routed({'orders': [raw]}, {}) as get:
+            bstock_orders.preview()
+        self.assertEqual(get.call_count, 1)
+
+
 @override_settings(STORAGES=IN_MEMORY)
 class LoadBstockOrdersApiTests(APITestCase):
     def test_superuser_only(self):

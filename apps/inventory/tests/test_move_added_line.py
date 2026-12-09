@@ -8,10 +8,11 @@ from threading import Barrier
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.db import connection
-from django.test import TestCase, TransactionTestCase
+from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from apps.core.testing import SeedKeepingTransactionTestCase
 from apps.inventory.models import (
     Item,
     ItemCheckIn,
@@ -447,7 +448,7 @@ class MovePermissionTests(MoveAddedLineMixin, TestCase):
         self.assertEqual(self.row.purchase_order, self.wayfair)
 
 
-class TwoAtOnceTests(MoveAddedLineMixin, TransactionTestCase):
+class TwoAtOnceTests(MoveAddedLineMixin, SeedKeepingTransactionTestCase):
     """Real threads on real transactions."""
 
     def setUp(self):

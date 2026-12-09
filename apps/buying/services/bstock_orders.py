@@ -20,6 +20,7 @@ import csv
 import io
 import json
 import logging
+import re
 import time
 from dataclasses import asdict, dataclass
 from datetime import date
@@ -105,6 +106,11 @@ class BStockOrder:
 # B-Stock's orders service (``SERVICE_HOST_ORDERS`` in its own pages). Its orders page asks it for
 # ``buyerOrders`` with exactly these settings (seen in that page's data on 2026-12-08).
 ORDERS_URL = 'https://order.bstock.com/v1/orders'
+# One order with its listing and lot (title, retail, condition, lot id); the page calls it buyerOrderDetails.
+ORDER_DETAILS_URL = 'https://order.bstock.com/v1/orders/{order_id}'
+DETAILS_TIMEOUT = 10  # seconds for one details call
+DETAILS_BUDGET_SECONDS = 15  # all details calls of one load (Heroku drops a request at 30 s)
+PLAIN_ID = re.compile(r'^[A-Za-z0-9_-]{6,64}$')  # the only order ids that get a call
 # One page, newest first: enough for every order since the last load.
 ORDERS_LIMIT = 50
 
@@ -393,8 +399,56 @@ def fill_lot_from_listing(raw: dict[str, Any], o: BStockOrder) -> BStockOrder:
     return o
 
 
+def fetch_order_details(token: str, order_id: str) -> dict[str, Any] | None:
+    """
+    One GET of a single order (listing and lot included). One attempt, no retry; None when it
+    did not work, so the row still shows with its money. A 401 forgets the login.
+    """
+    headers = scraper._headers_for_request('GET', False)
+    headers['Authorization'] = f'Bearer {token}'
+    started = time.monotonic()
+    try:
+        resp = requests.get(ORDER_DETAILS_URL.format(order_id=order_id), headers=headers, timeout=DETAILS_TIMEOUT, proxies={})
+    except requests.RequestException:
+        _record('order_detail', 'ERR', started)
+        return None
+    _record('order_detail', resp.status_code, started)
+    if resp.status_code == 401:
+        clear_token(token)
+        return None
+    if resp.status_code >= 400:
+        return None
+    try:
+        data = resp.json()
+    except ValueError:
+        return None
+    if isinstance(data, dict) and isinstance(data.get('order'), dict):
+        data = data['order']
+    return data if isinstance(data, dict) else None
+
+
+def merge_details(o: BStockOrder, details: dict[str, Any]) -> BStockOrder:
+    """Lot facts from the order's own details fill what the list left blank; money stays from the list."""
+    d = parse_order({**details, 'isCanceled': False, 'formattedPrettyId': o.order_number})
+    if d is None:
+        return o
+    for field in ('title', 'lot_id', 'lot_label', 'retail', 'pallets'):
+        if not getattr(o, field) and getattr(d, field):
+            setattr(o, field, getattr(d, field))
+    if o.condition == 'mixed' and d.condition != 'mixed':
+        o.condition = d.condition
+    return o
+
+
+def _lacks_lot(o: BStockOrder) -> bool:
+    return not (o.title and o.lot_id and o.retail)
+
+
 def preview() -> dict[str, Any]:
-    """The owner's B-Stock orders that are not POs yet, newest first (1 B-Stock call)."""
+    """
+    The owner's B-Stock orders that are not POs yet, newest first. One list call, then one
+    details call for each new order shown whose lot facts the list left out (capped).
+    """
     token = _live_token()
     raw_orders = fetch_orders(token)
     pairs = [(r, o) for r, o in ((r, parse_order(r)) for r in raw_orders) if o is not None]
@@ -404,19 +458,32 @@ def preview() -> dict[str, Any]:
         raw0 = pairs[0][0]
         listing0 = raw0.get('listing') if isinstance(raw0.get('listing'), dict) else {}
         logger.info('B-Stock orders #269: order fields %s; listing fields %s', sorted(raw0.keys()), sorted(listing0.keys()))
-    parsed = [fill_lot_from_listing(r, o) for r, o in pairs]
-    known = _known_numbers([o.order_number for o in parsed])
+    known = _known_numbers([o.order_number for _, o in pairs])
     today = timezone.localdate()
     fresh = []
-    for o in parsed:
+    for r, o in pairs:
         if o.order_number.lower() in known:
             continue
         if o.ordered_date and (today - date.fromisoformat(o.ordered_date)).days > RECENT_DAYS:
             continue
-        fresh.append(o)
+        fresh.append((r, o))
     cap = max_per_load()
+    shown = []
+    details_ok = True
+    budget_ends = time.monotonic() + DETAILS_BUDGET_SECONDS
+    for r, o in fresh[:cap]:
+        order_id = _text(r.get('_id'))
+        if details_ok and time.monotonic() >= budget_ends:
+            details_ok = False  # time is up: the rest show with their money only
+        if details_ok and PLAIN_ID.match(order_id) and _lacks_lot(o):
+            details = fetch_order_details(token, order_id)
+            if details is not None:
+                o = merge_details(o, details)
+            else:
+                details_ok = False  # one failed details call ends them for this load: no retry, no spray
+        shown.append(fill_lot_from_listing(r, o))
     return {
-        'orders': [o.as_dict() for o in fresh[:cap]],
+        'orders': [o.as_dict() for o in shown],
         'already_pos': len(known),
         'more': max(len(fresh) - cap, 0),
     }

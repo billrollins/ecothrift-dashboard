@@ -4,12 +4,13 @@ from decimal import Decimal
 
 from django.contrib.auth.models import Group
 from django.db import connection
-from django.test import TestCase, TransactionTestCase, override_settings
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User
 from apps.core.models import S3File, WorkLocation
+from apps.core.testing import SeedKeepingTransactionTestCase
 from apps.inventory.models import Item, Product
 from apps.pos.models import Drawer, Register
 from apps.webstore.models import Reservation, WebListing, WebListingImage
@@ -54,7 +55,7 @@ def _published_listing(**kwargs):
     return listing
 
 
-class HoldRaceTests(TransactionTestCase):
+class HoldRaceTests(SeedKeepingTransactionTestCase):
     def test_concurrent_qty1_hold_only_one_succeeds(self):
         listing = _published_listing(slug='race-lamp', on_hand=1)
 

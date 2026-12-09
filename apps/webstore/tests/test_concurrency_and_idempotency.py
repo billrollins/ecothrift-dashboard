@@ -3,9 +3,10 @@ from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 
 from django.db import connection
-from django.test import TestCase, TransactionTestCase, override_settings
+from django.test import TestCase, override_settings
 
 from apps.core.models import S3File
+from apps.core.testing import SeedKeepingTransactionTestCase
 from apps.webstore.models import Reservation, WebListing, WebListingImage
 from apps.webstore.tests.helpers import make_verified_hold
 from apps.webstore.services.reservations import (
@@ -29,7 +30,7 @@ def _listing(slug, on_hand=1):
     return listing
 
 
-class ConcurrencyStressTests(TransactionTestCase):
+class ConcurrencyStressTests(SeedKeepingTransactionTestCase):
     def test_hammer_create_hold_qty_invariant(self):
         listing = _listing('stress-race', on_hand=1)
 
