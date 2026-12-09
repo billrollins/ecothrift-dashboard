@@ -44,7 +44,9 @@ Vendor → PurchaseOrder → CSV upload (S3) → Standardize (expression formula
   the desktop workspace at any width (Bill 11-24). Tablets get the touch layout.
 - **`/inventory/receiving` on touch** = the order list (`ReceivingOrderList.tsx`, rules in `receivingListRules.ts`).
   To receive: in progress (draft changed in the last 14 days) by last change, then paid / shipped / delivered in the
-  last 14 days by the due date nearest today. Received: newest first. A computer still jumps to the first order.
+  last 14 days by the due date nearest today. Received: newest first. Older: every other row of the same page
+  (100 orders), latest date first, chip = order status (never In progress), so no order is out of reach on a phone.
+  Rows are one height (106 px at normal text size; bigger phone text grows them all, nothing is cut off), loading placeholders too. A computer still jumps to the first order.
 - **Order screen on touch:** the top bar's **Receiving** button goes back to the list; the wizard header is one row
   (order, a fixed note line, In progress / Received chip).
 - `GET /inventory/orders/for-receiving/` rows carry `received_pallet_count` and `receiving_updated_at`.

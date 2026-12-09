@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.364.0] -->
-<!-- Last reviewed: 2026-12-09 (2.364.0) -->
+<!-- Line 1 release: ## [2.364.1] -->
+<!-- Last reviewed: 2026-12-09 (2.364.1) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,17 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.364.1] - 2026-12-09
+
+User-facing theme: **Receiving on phones: every order reachable**
+
+> **For Bill:** The Receiving list on a phone now ends with Older: every other order a computer can pick (delivered long ago, processing, complete), newest first, so no order is out of reach. Older rows show the order's own status. The list no longer moves when it loads. The Older section is my guess of your answer while you were bidding: say so if you want those orders left off the phone.
+
+### Fixed
+- **Receiving order list on phones: no order is left off** (Dash Update #281). v2.364.0 left some orders off the phone list: trucks delivered more than two weeks ago that nobody started, processing and complete orders, and receivings nobody touched for two weeks. They could only be opened from a computer. They now sit in a last section, **Older**, latest date first, with the order's own status on the chip (Delivered, Processing, Complete), never In progress. This is Mainline's guess of Bill's answer, logged as guessed.
+- Receiving order list on phones: every row and every loading placeholder is one height (106 px at normal text size), so the list no longer moves when it loads; a row with no description keeps its height. On a phone set to bigger text every row grows the same way and nothing is cut off.
+- Not yet tried on a real phone. The list is one page of 100 orders, the same page the computer's order picker uses.
 
 ## [2.364.0] - 2026-12-09
 

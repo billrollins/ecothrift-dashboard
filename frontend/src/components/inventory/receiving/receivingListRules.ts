@@ -6,15 +6,22 @@
  *   first; then trucks not here yet (paid or shipped) and trucks delivered in the last two weeks that nobody
  *   started, the date that matters nearest to today first, so today's truck is on top and a late one stays close by.
  * - **Received:** receiving finished, newest first.
- * - Left off the phone: old orders that never went through Receiving, and drafts nobody touched for two weeks.
- *   A computer's order picker still lists them.
+ * - **Older:** everything else the computer's order picker lists (delivered long ago, processing, complete; drafts
+ *   nobody touched for two weeks), latest date first, chip = the order's status. No order is out of reach.
  */
 import type { OrderForReceivingRow } from '../../../types/inventory.types';
 
 /** A started receiving stays "in progress" this long after its last change; a delivered truck nobody started too. */
 export const RECEIVING_RECENT_DAYS = 14;
 
-export type ReceivingRowState = 'in_progress' | 'paid' | 'shipped' | 'delivered' | 'received';
+export type ReceivingRowState =
+  | 'in_progress'
+  | 'paid'
+  | 'shipped'
+  | 'delivered'
+  | 'received'
+  | 'processing'
+  | 'complete';
 
 export interface ReceivingRowTone {
   bg: string;
@@ -28,6 +35,8 @@ export const RECEIVING_STATE_LOOK: Record<ReceivingRowState, { label: string } &
   paid: { label: 'Paid', bg: '#f1f5f9', fg: '#475569' },
   delivered: { label: 'Delivered', bg: '#e0f2fe', fg: '#075985' },
   received: { label: 'Received', bg: '#dcfce7', fg: '#166534' },
+  processing: { label: 'Processing', bg: '#ccfbf1', fg: '#0f766e' },
+  complete: { label: 'Complete', bg: '#e2e8f0', fg: '#334155' },
 };
 
 export interface ReceivingListRow {
@@ -42,6 +51,7 @@ export interface ReceivingListRow {
 export interface ReceivingListSections {
   toReceive: ReceivingListRow[];
   received: ReceivingListRow[];
+  older: ReceivingListRow[];
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -90,7 +100,7 @@ function withinRecent(value: string | null | undefined, today: Date): boolean {
   return n != null && todayNumber(today) - n <= RECEIVING_RECENT_DAYS;
 }
 
-/** Which section and chip an order gets; null = not on the phone list. */
+/** Which chip an order gets in To receive or Received; null = it goes to Older (see olderRowState). */
 export function receivingRowState(o: OrderForReceivingRow, today: Date): ReceivingRowState | null {
   if (isDone(o)) return 'received';
   const started = o.receiving_status === 'active' || o.has_receiving_draft;
@@ -104,6 +114,15 @@ export function receivingRowState(o: OrderForReceivingRow, today: Date): Receivi
   return null;
 }
 
+/** The chip for an Older row: the order's own status, never In progress (a stale draft is not being received). */
+export function olderRowState(o: OrderForReceivingRow): ReceivingRowState {
+  if (o.status === 'processing') return 'processing';
+  if (o.status === 'complete') return 'complete';
+  if (o.status === 'shipped') return 'shipped';
+  if (o.status === 'paid') return 'paid';
+  return 'delivered';
+}
+
 function plural(n: number): string {
   return n === 1 ? 'pallet' : 'pallets';
 }
@@ -112,7 +131,7 @@ export function receivingPalletLine(o: OrderForReceivingRow, state: ReceivingRow
   const expected = o.pallet_count ?? 0;
   const got = o.received_pallet_count ?? 0;
   // Orders closed before the phone flow have no pallets recorded; "0 of 24" would read as a miss.
-  const counted = state === 'in_progress' || (state === 'received' && got > 0);
+  const counted = state === 'in_progress' || (state !== 'paid' && state !== 'shipped' && got > 0);
   if (counted) {
     if (expected > 0) return `${got} of ${expected} ${plural(expected)}`;
     return got > 0 ? `${got} ${plural(got)}` : '';
@@ -132,7 +151,14 @@ export function receivingDateLine(o: OrderForReceivingRow, state: ReceivingRowSt
     case 'in_progress':
       return say('Started', o.receiving_started_at) || say('Started', o.receiving_updated_at);
     case 'delivered':
-      return say('Delivered', o.delivered_date);
+    case 'processing':
+    case 'complete':
+      return (
+        say('Delivered', o.delivered_date) ||
+        say('Shipped', o.shipped_date) ||
+        say('Paid', o.paid_date) ||
+        say('Ordered', o.ordered_date)
+      );
     default:
       return (
         say('Expected', o.expected_delivery) ||
@@ -163,16 +189,17 @@ export function receivingListSections(rows: OrderForReceivingRow[], today: Date)
   const now = todayNumber(today);
   const toReceive: ReceivingListRow[] = [];
   const received: ReceivingListRow[] = [];
+  const older: ReceivingListRow[] = [];
   for (const order of rows) {
-    const state = receivingRowState(order, today);
-    if (!state) continue;
+    const listed = receivingRowState(order, today);
+    const state = listed ?? olderRowState(order);
     const row = {
       order,
       state,
       palletLine: receivingPalletLine(order, state),
       dateLine: receivingDateLine(order, state, today),
     };
-    (state === 'received' ? received : toReceive).push(row);
+    (listed == null ? older : state === 'received' ? received : toReceive).push(row);
   }
   toReceive.sort((a, b) => {
     const aNow = a.state === 'in_progress';
@@ -197,5 +224,11 @@ export function receivingListSections(rows: OrderForReceivingRow[], today: Date)
       timeOf(a.order.receiving_done_at ?? a.order.delivered_date);
     return byDone || b.order.id - a.order.id;
   });
-  return { toReceive, received };
+  const latestDay = (o: OrderForReceivingRow) =>
+    dayNumber(o.delivered_date) ?? dayNumber(o.shipped_date) ?? dayNumber(o.paid_date) ?? dayNumber(o.ordered_date);
+  older.sort((a, b) => {
+    const byDay = (latestDay(b.order) ?? Number.NEGATIVE_INFINITY) - (latestDay(a.order) ?? Number.NEGATIVE_INFINITY);
+    return byDay || b.order.id - a.order.id;
+  });
+  return { toReceive, received, older };
 }

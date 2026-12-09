@@ -14,6 +14,9 @@ export const receivingPhoneListKey = ['ordersForReceiving', 'phone-list', FLOOR_
 const MONO = "'DM Mono', ui-monospace, monospace";
 /** Every chip is this wide, so the seller names line up row after row. */
 const CHIP_WIDTH = 92;
+/** Every row and every loading placeholder is this tall (four lines) at normal text size, so nothing moves when the list loads. */
+export const RECEIVING_ROW_HEIGHT = 106;
+const NBSP = ' ';
 
 function OrderRow({ row }: { row: ReceivingListRow }) {
   const { order, state, palletLine, dateLine } = row;
@@ -33,7 +36,9 @@ function OrderRow({ row }: { row: ReceivingListRow }) {
         justifyContent: 'flex-start',
         gap: 1.5,
         p: 1.5,
-        minHeight: 76,
+        // At least this tall, never clipped: a phone set to bigger text grows every row the same way.
+        minHeight: RECEIVING_ROW_HEIGHT,
+        boxSizing: 'border-box',
         textAlign: 'left',
         bgcolor: rcvSurface.card,
         border: `1px solid ${rcvBorder.hairline}`,
@@ -87,16 +92,12 @@ function OrderRow({ row }: { row: ReceivingListRow }) {
         <Typography noWrap sx={{ fontFamily: MONO, fontSize: 14, fontWeight: 700, lineHeight: 1.4, mt: 0.25 }}>
           {order.order_number}
         </Typography>
-        {detail ? (
-          <Typography noWrap sx={{ fontSize: 13, color: rcvText.fieldLabel, lineHeight: 1.4 }}>
-            {detail}
-          </Typography>
-        ) : null}
-        {order.description?.trim() ? (
-          <Typography noWrap sx={{ fontSize: 12, color: rcvText.muted, lineHeight: 1.4 }}>
-            {order.description.trim()}
-          </Typography>
-        ) : null}
+        <Typography noWrap sx={{ fontSize: 13, color: rcvText.fieldLabel, lineHeight: 1.4 }}>
+          {detail || NBSP}
+        </Typography>
+        <Typography noWrap sx={{ fontSize: 12, color: rcvText.muted, lineHeight: 1.4 }}>
+          {order.description?.trim() || NBSP}
+        </Typography>
       </Box>
     </ButtonBase>
   );
@@ -162,7 +163,7 @@ export default function ReceivingOrderList() {
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
               {list.isLoading
                 ? [0, 1, 2].map((n) => (
-                    <Skeleton key={n} variant="rounded" height={92} sx={{ borderRadius: '12px' }} />
+                    <Skeleton key={n} variant="rounded" height={RECEIVING_ROW_HEIGHT} sx={{ borderRadius: '12px' }} />
                   ))
                 : sections.toReceive.map((row) => <OrderRow key={row.order.id} row={row} />)}
               {list.data && sections.toReceive.length === 0 ? (
@@ -185,6 +186,16 @@ export default function ReceivingOrderList() {
                 <SectionLabel>Received · {sections.received.length}</SectionLabel>
                 <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
                   {sections.received.map((row) => (
+                    <OrderRow key={row.order.id} row={row} />
+                  ))}
+                </Box>
+              </>
+            ) : null}
+            {sections.older.length > 0 ? (
+              <>
+                <SectionLabel>Older · {sections.older.length}</SectionLabel>
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                  {sections.older.map((row) => (
                     <OrderRow key={row.order.id} row={row} />
                   ))}
                 </Box>

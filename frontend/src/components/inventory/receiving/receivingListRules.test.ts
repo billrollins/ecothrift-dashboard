@@ -121,9 +121,22 @@ describe('receivingListSections (the truck at the dock on top)', () => {
     expect(toReceive.map((r) => r.order.id)).toEqual([4, 3, 2, 5, 1]);
   });
 
-  it('received newest first; orders that are not trucks to receive stay off', () => {
-    const { toReceive, received } = receivingListSections(rows, TODAY);
+  it('received newest first', () => {
+    const { received } = receivingListSections(rows, TODAY);
     expect(received.map((r) => r.order.id)).toEqual([7, 6]);
-    expect([...toReceive, ...received].some((r) => r.order.id === 8)).toBe(false);
+  });
+
+  it('every other order lands in Older, latest date first, with its own status (never In progress)', () => {
+    const more = [
+      ...rows,
+      order(9, { status: 'delivered', delivered_date: '2026-09-23', receiving_status: 'active', has_receiving_draft: true,
+        received_pallet_count: 4, receiving_updated_at: '2026-09-23T15:00:00Z' }),
+      order(10, { status: 'complete', delivered_date: '2026-10-01' }),
+    ];
+    const { toReceive, received, older } = receivingListSections(more, TODAY);
+    expect(older.map((r) => [r.order.id, r.state])).toEqual([[10, 'complete'], [9, 'delivered'], [8, 'processing']]);
+    expect(older[1].palletLine).toBe('4 of 6 pallets');
+    expect(older[1].dateLine).toBe('Delivered Sep 23');
+    expect(toReceive.length + received.length + older.length).toBe(more.length);
   });
 });
