@@ -3301,7 +3301,27 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
                 {'detail': f'Could not read file: {e}', 'code': 'storage_error'},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
+        # A photo picked for a pallet side that already has one is a Replace (#281, 12-09): it swaps the photo of
+        # that side's newest attachment (the one shown) instead of adding a hidden second one. Older duplicates
+        # from before stay as they are; only the Replace itself changes a photo.
+        replacing = None
+        if kind == 'pallet_side' and str(request.data.get('replace') or '').lower() in ('1', 'true'):
+            replacing = (
+                rec.attachments.filter(kind='pallet_side', pallet_number=pallet_number, side=side)
+                .select_related('s3_file', 'thumbnail_file')
+                .order_by('-id')
+                .first()
+            )
         try:
+            if replacing is not None:
+                saved = replace_receiving_photo(
+                    attachment=replacing,
+                    order_id=order.id,
+                    raw=raw,
+                    filename=file.name or 'photo.jpg',
+                    user=request.user,
+                )
+                return Response(ReceivingAttachmentSerializer(saved.attachment).data)
             saved = save_receiving_photo(
                 receiving=rec,
                 order_id=order.id,

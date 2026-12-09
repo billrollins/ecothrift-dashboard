@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.367.0] -->
-<!-- Last reviewed: 2026-12-09 (2.367.0) -->
+<!-- Line 1 release: ## [2.367.1] -->
+<!-- Last reviewed: 2026-12-09 (2.367.1) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,29 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.367.1] - 2026-12-09
+
+User-facing theme: **Receiving: Replace replaces**
+
+> **For Bill:** Replace on a pallet photo now swaps the photo. Before, it saved a hidden second photo and kept showing the first. It works with Replace on a computer, and on a phone when you tap a side that already has a photo and take one new photo. Picking several photos never replaces anything. Not yet tried on a real phone. Still open: Replace on the bill of lading and the truck photo has the same old fault.
+
+### Fixed
+- Receiving (Dash Update #281): **Replace now replaces.** One photo picked for a pallet side that already has a photo (Replace on a computer's pallet card, or the side button on a phone) swaps that side's photo in place. Before, it was saved as a hidden second photo and the card kept showing the first. It also goes through the offline queue.
+- A pick of several photos never replaces: a side that already has a photo is passed over, and the pallet's empty sides are filled first.
+- A pallet number that still holds photos is skipped, even above the count (lowering the count on a computer keeps that pallet's photos). New photos no longer sit behind old ones; that pallet comes back into the count.
+- A pick stops at pallet 99, the server's limit. Photos past it are left out.
+- A side that already had two photos (from the old Replace) now shows the newest one on the card. The photo viewer shows the same one and keeps its place (n / total, previous, next); with the card alone changed, the viewer lost its place on such a side (Mainline's review fix: `palletSidePhoto` in `receivingPhotoGallery.ts`).
+
+### Changed
+- `POST /inventory/orders/{id}/receiving/photos/` takes `replace=1` for a pallet side: it swaps the file of that side's newest photo (200, same row). With no photo on that side it adds one as before (201). Photos doubled by the old Replace are kept.
+- Docs: `.ai/extended/inventory-pipeline.md` (the pick rule and Replace).
+
+### Tests
+- New: three API tests (Replace swaps the shown photo; Replace on an empty side adds; Replace takes the newest of two), four cases for where a pick's photos go, one for the viewer's gallery.
+- Checked in the browser on local orders. Computer: Replace kept the same photo row, with a new file and the same photo count; the viewer on a side with an old second photo showed 5 / 9 and next and previous worked; six photos with an old photo left above the count filled pallet 2, skipped pallet 3 and went on to pallet 4. Phone size: one photo on a filled side replaced it; three photos on a filled side went to the pallet's other three sides and left it alone.
+- Not tried: a real phone.
+- Not changed (older behavior, goes back to the #281 sub): Replace on the bill of lading and on the truck photo still saves a second photo and keeps showing the first.
 
 ## [2.367.0] - 2026-12-09
 

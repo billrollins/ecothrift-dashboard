@@ -21,6 +21,8 @@ export interface PendingPhotoRecord {
   kind: PendingPhotoKind;
   palletNumber?: number;
   side?: string;
+  /** A pallet side that already had a photo: the server swaps that photo instead of adding one (#281). */
+  replace?: boolean;
   /** Compressed JPEG blob */
   blob: Blob;
 }
@@ -173,7 +175,7 @@ export async function pendingCountForOrder(orderId: number): Promise<number> {
 
 export type UploadFn = (
   blob: Blob,
-  meta: { clientPhotoId: string; kind: PendingPhotoKind; palletNumber?: number; side?: string },
+  meta: { clientPhotoId: string; kind: PendingPhotoKind; palletNumber?: number; side?: string; replace?: boolean },
 ) => Promise<void>;
 
 export async function drainPhotoUploadQueue(orderId: number, uploadFn: UploadFn): Promise<void> {
@@ -191,6 +193,7 @@ export async function drainPhotoUploadQueue(orderId: number, uploadFn: UploadFn)
           kind: rec.kind,
           palletNumber: rec.palletNumber,
           side: rec.side,
+          replace: rec.replace,
         });
         await queueDelete(rec.id);
       } catch {

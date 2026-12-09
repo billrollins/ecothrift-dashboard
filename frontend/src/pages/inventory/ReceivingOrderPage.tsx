@@ -120,6 +120,7 @@ export default function ReceivingOrderPage() {
           client_photo_id: meta.clientPhotoId,
           pallet_number: meta.palletNumber,
           side: meta.side,
+          replace: meta.replace,
         });
       });
       await queryClient.invalidateQueries({ queryKey: receivingDetailQueryKey(oid) });
@@ -230,7 +231,7 @@ export default function ReceivingOrderPage() {
   );
 
   const runPhotoPipeline = useCallback(
-    async (kind: PendingPhotoKind, file: File, extra?: { palletNumber?: number; side?: string }) => {
+    async (kind: PendingPhotoKind, file: File, extra?: { palletNumber?: number; side?: string; replace?: boolean }) => {
       if (oid == null || !Number.isFinite(oid)) return;
       const blob = await compressImageToJpeg(file);
       const clientPhotoId = crypto.randomUUID();
@@ -247,6 +248,7 @@ export default function ReceivingOrderPage() {
           kind,
           palletNumber: extra?.palletNumber,
           side: extra?.side,
+          ...(extra?.replace ? { replace: true } : {}),
         });
         await drainOnline();
       } finally {
@@ -308,7 +310,8 @@ export default function ReceivingOrderPage() {
       let failed = false;
       for (let i = 0; i < plan.slots.length; i += 1) {
         try {
-          await runPhotoPipeline('pallet_side', photos[i], { palletNumber: plan.slots[i].pallet, side: plan.slots[i].side });
+          const slot = plan.slots[i];
+          await runPhotoPipeline('pallet_side', photos[i], { palletNumber: slot.pallet, side: slot.side, replace: slot.replace });
         } catch {
           failed = true;
         }

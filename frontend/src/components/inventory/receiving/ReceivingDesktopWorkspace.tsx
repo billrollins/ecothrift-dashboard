@@ -34,6 +34,7 @@ import { downloadBlob } from '../../../utils/downloadBlob';
 import {
   buildReceivingPhotoGallery,
   galleryIndexForAttachment,
+  palletSidePhoto,
 } from '../../../utils/receivingPhotoGallery';
 import { attachmentFullUrl, attachmentThumbUrl } from '../../../utils/receivingPhotoUrls';
 
@@ -98,10 +99,9 @@ function hasBol(rec: ReceivingDetailDTO) {
 function hasTruck(rec: ReceivingDetailDTO) {
   return rec.attachments.some((a) => a.kind === 'truck');
 }
+/** The side's photo: the newest when an older Replace left two (#281, 12-09; Replace now swaps the newest). */
 function palletAttachment(rec: ReceivingDetailDTO, palletNumber: number, side: string) {
-  return rec.attachments.find(
-    (a) => a.kind === 'pallet_side' && a.pallet_number === palletNumber && a.side === side,
-  );
+  return palletSidePhoto(rec, palletNumber, side);
 }
 
 const SIDE_UI: Record<(typeof PALLET_SIDES)[number], string> = {

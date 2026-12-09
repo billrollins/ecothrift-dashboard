@@ -92,7 +92,7 @@ class ReceivingApiTests(TestCase):
             format='json',
         )
 
-    def _upload(self, kind, *, pallet_number=None, side=None, client_photo_id=None, raw=None, po=None):
+    def _upload(self, kind, *, pallet_number=None, side=None, client_photo_id=None, raw=None, po=None, replace=False):
         po = po or self.po_eligible
         f = SimpleUploadedFile('t.jpg', raw or _jpeg_bytes(), content_type='image/jpeg')
         body = {
@@ -103,6 +103,8 @@ class ReceivingApiTests(TestCase):
         if kind == 'pallet_side':
             body['pallet_number'] = str(pallet_number)
             body['side'] = side
+        if replace:
+            body['replace'] = '1'
         return self.client.post(
             f'/api/inventory/orders/{po.id}/receiving/photos/',
             body,
@@ -117,6 +119,38 @@ class ReceivingApiTests(TestCase):
             for side in ('front', 'right', 'back', 'left'):
                 r = self._upload('pallet_side', pallet_number=n, side=side, po=po)
                 self.assertEqual(r.status_code, 201, r.data)
+
+    def test_pallet_side_replace_swaps_the_shown_photo(self):
+        """#281 12-09: a photo picked for a filled side replaces it; no hidden second photo."""
+        self._patch_receiving(pallet_count=1)
+        first = self._upload('pallet_side', pallet_number=1, side='front')
+        self.assertEqual(first.status_code, 201, first.data)
+        old_key = ReceivingAttachment.objects.get(pk=first.data['id']).s3_file.key
+
+        r = self._upload('pallet_side', pallet_number=1, side='front', replace=True, raw=_jpeg_bytes(color=(200, 10, 10)))
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data['id'], first.data['id'])
+        rows = ReceivingAttachment.objects.filter(kind='pallet_side', pallet_number=1, side='front')
+        self.assertEqual(rows.count(), 1)
+        self.assertNotEqual(rows.get().s3_file.key, old_key)
+
+    def test_pallet_side_replace_on_an_empty_side_just_adds(self):
+        self._patch_receiving(pallet_count=1)
+        r = self._upload('pallet_side', pallet_number=1, side='back', replace=True)
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(ReceivingAttachment.objects.filter(kind='pallet_side', side='back').count(), 1)
+
+    def test_pallet_side_replace_takes_the_newest_of_old_duplicates(self):
+        """Older duplicates (from before) are kept; Replace swaps the newest one, the one the card shows."""
+        self._patch_receiving(pallet_count=1)
+        older = self._upload('pallet_side', pallet_number=1, side='left').data['id']
+        newer = self._upload('pallet_side', pallet_number=1, side='left').data['id']
+        r = self._upload('pallet_side', pallet_number=1, side='left', replace=True)
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data['id'], newer)
+        self.assertEqual(
+            set(ReceivingAttachment.objects.filter(side='left').values_list('id', flat=True)), {older, newer},
+        )
 
     def test_for_receiving_matches_processing_status_set(self):
         """Same statuses as Processing picker; excludes ordered / cancelled."""

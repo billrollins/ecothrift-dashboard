@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ReceivingAttachmentDTO, ReceivingDetailDTO } from '../types/inventory.types';
-import { buildReceivingPhotoGallery, galleryIndexForAttachment } from './receivingPhotoGallery';
+import { buildReceivingPhotoGallery, galleryIndexForAttachment, palletSidePhoto } from './receivingPhotoGallery';
 
 function att(
   partial: Partial<ReceivingAttachmentDTO> & Pick<ReceivingAttachmentDTO, 'id' | 'kind'>,
@@ -74,5 +74,21 @@ describe('buildReceivingPhotoGallery', () => {
     expect(gallery.map((g) => g.attachment.id)).toEqual([2, 9]);
     expect(galleryIndexForAttachment(gallery, 9)).toBe(1);
     expect(galleryIndexForAttachment(gallery, 99)).toBe(-1);
+  });
+
+  it('a side with an older duplicate shows its newest photo, the one the card shows', () => {
+    const rec = receiving(
+      [
+        att({ id: 4, kind: 'pallet_side', pallet_number: 1, side: 'front' }),
+        att({ id: 5, kind: 'pallet_side', pallet_number: 1, side: 'right' }),
+        att({ id: 8, kind: 'pallet_side', pallet_number: 1, side: 'front' }),
+      ],
+      1,
+    );
+    const gallery = buildReceivingPhotoGallery(rec);
+    expect(gallery.map((g) => g.attachment.id)).toEqual([8, 5]);
+    expect(palletSidePhoto(rec, 1, 'front')?.id).toBe(8);
+    expect(galleryIndexForAttachment(gallery, 8)).toBe(0);
+    expect(palletSidePhoto(rec, 1, 'back')).toBeUndefined();
   });
 });

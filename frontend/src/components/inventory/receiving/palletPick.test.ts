@@ -39,7 +39,7 @@ function plan(args: { pallet: number; clicked: Side; received: number; photos: n
     photos: args.photos,
   });
 }
-const where = (r: ReturnType<typeof plan>) => r.slots.map((s) => `${s.pallet}:${s.side}`);
+const where = (r: ReturnType<typeof plan>) => r.slots.map((s) => `${s.pallet}:${s.side}${s.replace ? '!' : ''}`);
 
 describe('planPalletPhotos (more than 4 photos split 4 to a pallet)', () => {
   it('four or fewer stay on the clicked pallet and add nothing', () => {
@@ -72,9 +72,30 @@ describe('planPalletPhotos (more than 4 photos split 4 to a pallet)', () => {
     expect(r.pallets).toBe(2);
   });
 
-  it('one photo on a filled side replaces it, as before', () => {
+  it('one photo on a filled side replaces it; on an empty side it just goes there', () => {
     const r = plan({ pallet: 1, clicked: 'front', received: 1, photos: 1, filled: ['1:front'] });
-    expect(where(r)).toEqual(['1:front']);
+    expect(where(r)).toEqual(['1:front!']);
     expect(r.pallets).toBe(1);
+    expect(where(plan({ pallet: 1, clicked: 'back', received: 1, photos: 1 }))).toEqual(['1:back']);
+  });
+
+  it('several photos never replace: a filled clicked side is passed over', () => {
+    const r = plan({ pallet: 1, clicked: 'front', received: 1, photos: 3, filled: ['1:front'] });
+    expect(where(r)).toEqual(['1:right', '1:back', '1:left']);
+    const full = plan({ pallet: 1, clicked: 'left', received: 1, photos: 2, filled: ['1:front', '1:right', '1:back', '1:left'] });
+    expect(where(full)).toEqual(['2:front', '2:right']);
+    expect(full.pallets).toBe(2);
+  });
+
+  it('a number above the count that still has photos is skipped, not filled behind them', () => {
+    const r = plan({ pallet: 2, clicked: 'front', received: 2, photos: 6, filled: ['3:front', '3:left'] });
+    expect(where(r).slice(4)).toEqual(['4:front', '4:right']);
+    expect(r.pallets).toBe(4);
+  });
+
+  it('stops at pallet 99', () => {
+    const r = plan({ pallet: 98, clicked: 'front', received: 98, photos: 12 });
+    expect(r.slots.length).toBe(8);
+    expect(r.pallets).toBe(99);
   });
 });

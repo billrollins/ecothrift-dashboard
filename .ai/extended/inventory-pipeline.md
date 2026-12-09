@@ -73,12 +73,16 @@ Vendor → PurchaseOrder → CSV upload (S3) → Standardize (expression formula
   [`print-server.md`](print-server.md) § Pallet tags.
 - **Pallet photos, many at once (Bill 2026-12-09, phone and computer):** any pallet side takes a pick of several photos
   (From files or Photo drawer). They go on oldest first (`photoTakenAt.ts`: the JPEG's EXIF camera time, else the
-  file time; a drawer photo's file time is when it was dropped): up to 4 on the clicked pallet (clicked side first,
-  then its empty sides), then 4 to a pallet on the next pallets with no photo yet (a started pallet is skipped), then
-  on new pallets ("Yes, add pallets"). New pallets are added like Next pallet's No label: recorded on the truck list
-  only when the manifest names no pallets. `palletPick.ts` `planPalletPhotos`; page handler `onPalletPick`. One photo
-  on a filled side replaces it, as before. Quick Fill (computer) is unchanged: pick order, existing pallets only.
-  Known, older: on the computer **Replace** adds a second photo for that side and the card keeps showing the first.
+  file time; a drawer photo's file time is when it was dropped): up to 4 on the clicked pallet's empty sides (clicked
+  side first when empty), then 4 to a pallet on the next pallet numbers with no photo yet, then new pallets ("Yes, add
+  pallets"). A number that has a photo is skipped even above the count (a count lowered on the computer keeps its
+  photos), so new photos never sit behind old ones; such a pallet comes back into the count. Stops at pallet 99. New
+  pallets are added like Next pallet's No label: recorded on the truck list only when the manifest names no pallets.
+  `palletPick.ts` `planPalletPhotos`; page handler `onPalletPick`. Quick Fill (computer) is unchanged.
+- **Replace (12-09):** one photo picked for a filled side (phone side button, computer card's Replace) uploads with
+  `replace=1`; the server swaps the file of that side's newest attachment (`replace_receiving_photo`, row kept). A
+  pick of several never replaces. Older duplicates (Replace used to add a hidden second photo) are kept as evidence;
+  the computer card shows a side's newest photo, and the photo viewer picks the same one (`palletSidePhoto`). Nothing deletes a pallet photo but the Replace itself.
 - **Remove asks first:** the phone calls `pallets/take-back` before lowering the count; a refusal (Processing started
   the pallet, units checked in) keeps the pallet and shows why; no answer at all (no signal, or none within 5 s: `TAKE_BACK_TIMEOUT_MS`) still
   removes it.

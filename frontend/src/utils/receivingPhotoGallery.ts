@@ -14,6 +14,23 @@ export type ReceivingGalleryItem = {
 };
 
 /**
+ * A pallet side's photo: the newest one. A side can hold older duplicates (Replace used to add a second photo);
+ * the card and the viewer's gallery must show the same one, or the viewer loses its place (#281, 12-09).
+ */
+export function palletSidePhoto(
+  rec: ReceivingDetailDTO,
+  palletNumber: number,
+  side: string,
+): ReceivingAttachmentDTO | undefined {
+  let newest: ReceivingAttachmentDTO | undefined;
+  for (const a of rec.attachments) {
+    if (a.kind !== 'pallet_side' || a.pallet_number !== palletNumber || a.side !== side) continue;
+    if (!newest || a.id > newest.id) newest = a;
+  }
+  return newest;
+}
+
+/**
  * Existing Receiving photos in navigation order:
  * BOL → Truck → Pallet 1 Front/Right/Back/Left → Pallet 2 … 
  */
@@ -27,9 +44,7 @@ export function buildReceivingPhotoGallery(rec: ReceivingDetailDTO): ReceivingGa
   const palletCount = Math.max(0, rec.received_pallet_count || 0);
   for (let n = 1; n <= palletCount; n += 1) {
     for (const side of PALLET_SIDES) {
-      const att = rec.attachments.find(
-        (a) => a.kind === 'pallet_side' && a.pallet_number === n && a.side === side,
-      );
+      const att = palletSidePhoto(rec, n, side);
       if (att) {
         items.push({
           attachment: att,
