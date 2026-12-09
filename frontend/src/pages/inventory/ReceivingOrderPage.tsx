@@ -30,7 +30,10 @@ import ReceivingMobileWizard, {
   type NextPalletChoice,
   type ReceivingHeaderNote,
 } from '../../components/inventory/receiving/ReceivingMobileWizard';
-import { useRecordTruckPallet, useTakeBackTruckPallet } from '../../hooks/useTruckPallets';
+import { useRecordTruckPallet, useTakeBackTruckPallet, useTruckPallets } from '../../hooks/useTruckPallets';
+import { manifestHasPallets } from '../../components/inventory/receiving/nextPallet';
+import { planPalletPhotos } from '../../components/inventory/receiving/palletPick';
+import { oldestFirst } from '../../components/inventory/receiving/photoTakenAt';
 import { useReceivingTouchLayout } from '../../components/inventory/receiving/useReceivingTouchLayout';
 import { PageHead } from '../../components/layout/PageHead';
 import type {
@@ -66,6 +69,7 @@ export default function ReceivingOrderPage() {
   const patchMut = usePatchReceivingMutation(oid);
   const recordPallet = useRecordTruckPallet(oid);
   const takeBackPallet = useTakeBackTruckPallet(oid);
+  const ledgerQ = useTruckPallets(oid);
 
   const [palletCountInput, setPalletCountInput] = useState(0);
   const [issuesDraft, setIssuesDraft] = useState('');
@@ -265,17 +269,60 @@ export default function ReceivingOrderPage() {
     [runPhotoPipeline, enqueueSnackbar],
   );
 
+  // One pick of pallet photos (owner 2026-12-09): oldest first, up to 4 on this pallet, the rest 4 to a pallet on the
+  // next pallets with no photo yet, then on new pallets (planPalletPhotos). New pallets are added the way Next pallet
+  // adds one with no label: recorded on the truck list when the manifest names no pallets.
   const onPalletPick = useCallback(
     async (pallet: number, side: PalletSideId, files: FileList | File[] | null) => {
-      const f = files?.[0];
-      if (!f) return;
-      try {
-        await runPhotoPipeline('pallet_side', f, { palletNumber: pallet, side });
-      } catch {
-        enqueueSnackbar('Photo saved locally - syncing when connection allows.', { variant: 'info' });
+      const picked = Array.from(files ?? []);
+      if (!picked.length || oid == null) return;
+      const cur = queryClient.getQueryData<ReceivingDetailDTO>(receivingDetailQueryKey(oid)) ?? m;
+      if (!cur) return;
+      const photos = picked.length > 1 ? await oldestFirst(picked) : picked;
+      const received = cur.received_pallet_count || 0;
+      const plan = planPalletPhotos({
+        pallet,
+        clicked: side,
+        sides: PALLET_SIDES as readonly PalletSideId[],
+        received,
+        isFilled: (p, s) => palletSlotFilled(cur, p, s),
+        photos: photos.length,
+      });
+      if (plan.pallets > received) {
+        try {
+          await patchMut.mutateAsync({
+            received_pallet_count: plan.pallets,
+            pallets: buildPalletsFromCount(plan.pallets, cur) ?? [],
+          });
+        } catch (e) {
+          enqueueSnackbar((e as Error)?.message || 'Could not add pallets; the photos were not added.', { variant: 'error' });
+          return;
+        }
+        setPalletCountInput(plan.pallets);
+        if (!manifestHasPallets(ledgerQ.data?.pallets)) {
+          for (let n = received + 1; n <= plan.pallets; n += 1) {
+            await recordPallet.mutateAsync({ number: n }).catch(() => undefined);
+          }
+        }
+      }
+      let failed = false;
+      for (let i = 0; i < plan.slots.length; i += 1) {
+        try {
+          await runPhotoPipeline('pallet_side', photos[i], { palletNumber: plan.slots[i].pallet, side: plan.slots[i].side });
+        } catch {
+          failed = true;
+        }
+      }
+      if (failed) enqueueSnackbar('Photos saved locally - syncing when connection allows.', { variant: 'info' });
+      if (plan.pallets > received) {
+        const added = plan.pallets === received + 1 ? `Pallet ${plan.pallets}` : `Pallets ${received + 1}-${plan.pallets}`;
+        enqueueSnackbar(`${added} added for the extra photos.`, { variant: 'success' });
       }
     },
-    [runPhotoPipeline, enqueueSnackbar],
+    [
+      buildPalletsFromCount, enqueueSnackbar, ledgerQ.data?.pallets, m, oid, patchMut, queryClient, recordPallet,
+      runPhotoPipeline,
+    ],
   );
 
   // Same status set + milestone sort as Processing floor picker (for-receiving).

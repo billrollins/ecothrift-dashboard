@@ -71,6 +71,14 @@ Vendor → PurchaseOrder → CSV upload (S3) → Standardize (expression formula
   order, so a printed PALLET 7 could end on slot 3 while slot 7 holds a manifest id. Scanned at Next pallet, EXTRA-k
   is recorded as that pallet's code, and Processing's scan finds it there. Details:
   [`print-server.md`](print-server.md) § Pallet tags.
+- **Pallet photos, many at once (Bill 2026-12-09, phone and computer):** any pallet side takes a pick of several photos
+  (From files or Photo drawer). They go on oldest first (`photoTakenAt.ts`: the JPEG's EXIF camera time, else the
+  file time; a drawer photo's file time is when it was dropped): up to 4 on the clicked pallet (clicked side first,
+  then its empty sides), then 4 to a pallet on the next pallets with no photo yet (a started pallet is skipped), then
+  on new pallets ("Yes, add pallets"). New pallets are added like Next pallet's No label: recorded on the truck list
+  only when the manifest names no pallets. `palletPick.ts` `planPalletPhotos`; page handler `onPalletPick`. One photo
+  on a filled side replaces it, as before. Quick Fill (computer) is unchanged: pick order, existing pallets only.
+  Known, older: on the computer **Replace** adds a second photo for that side and the card keeps showing the first.
 - **Remove asks first:** the phone calls `pallets/take-back` before lowering the count; a refusal (Processing started
   the pallet, units checked in) keeps the pallet and shows why; no answer at all (no signal, or none within 5 s: `TAKE_BACK_TIMEOUT_MS`) still
   removes it.

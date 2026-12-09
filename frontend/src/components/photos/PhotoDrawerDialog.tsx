@@ -77,7 +77,10 @@ export function PhotoDrawerDialog({
     try {
       const files = await Promise.all(
         rows.map(async (row) => rememberDrop(
-          blobToPhotoFile((await getPhotoDropFile(row.id)).data, row.filename || undefined), row.id,
+          blobToPhotoFile(
+            (await getPhotoDropFile(row.id)).data, row.filename || undefined, Date.parse(row.created_at) || Date.now(),
+          ),
+          row.id,
         )),
       );
       if (usedOn === 'pick') {

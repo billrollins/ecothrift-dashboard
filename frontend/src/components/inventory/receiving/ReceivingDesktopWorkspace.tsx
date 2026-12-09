@@ -1,5 +1,4 @@
 import { AddPhotoTrigger, useAddPhoto } from '../../photos/AddPhoto';
-import { sidesForPick } from './palletPick';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { Box, Button, Typography } from '@mui/material';
 import BoltIcon from '@mui/icons-material/Bolt';
@@ -339,7 +338,7 @@ function DropZoneBox({
   label?: string;
   sublabel?: string;
   small?: boolean;
-  /** When true, the pick takes several photos (the Quick Fill banner; a pallet side takes up to its pallet's empty sides). */
+  /** When true, the pick takes several photos (the Quick Fill banner; a pallet side, which spreads them, planPalletPhotos). */
   pickMultiple?: boolean;
   /** Most photos one pick or drop gives. */
   pickMax?: number;
@@ -472,15 +471,6 @@ function PalletCard({
   const { enqueueSnackbar } = useSnackbar();
   const filled = PALLET_SIDES.filter((side) => palletAttachment(rec, palletNumber, side)).length;
   const done = PALLET_SIDES.every((side) => Boolean(palletAttachment(rec, palletNumber, side)));
-  const emptySides = PALLET_SIDES.filter((side) => !palletAttachment(rec, palletNumber, side));
-  // Owner 2026-11-25: "when selecting files or drawer allow me to select up to 4". One pick fills this pallet: the
-  // first photo goes on the side that was clicked, the rest on its other empty sides in order, one upload at a time.
-  const addToSides = async (first: PalletSideId, files: File[]) => {
-    const sides = sidesForPick(first, emptySides, files.length);
-    for (let i = 0; i < sides.length; i += 1) {
-      await onPhotoAdd(sides[i], filesToInput([files[i]]));
-    }
-  };
   const progressTone =
     filled <= 0 ? TOKENS.muted : filled >= 4 ? RCV_BRAND : rcvText.moss;
 
@@ -671,9 +661,8 @@ function PalletCard({
                   small
                   hasContent={false}
                   label={SIDE_UI[side]}
-                  pickMultiple={emptySides.length > 1}
-                  pickMax={emptySides.length}
-                  onDropFiles={(files) => void addToSides(side, files)}
+                  pickMultiple
+                  onDropFiles={(files) => void onPhotoAdd(side, files)}
                 />
               )}
               {uploading ? (

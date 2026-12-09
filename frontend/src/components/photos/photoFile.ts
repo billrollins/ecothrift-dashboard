@@ -42,8 +42,9 @@ export function photoFileName(prefix = 'photo'): string {
   return `${prefix}-${stamp}.jpg`;
 }
 
-export function blobToPhotoFile(blob: Blob, name = photoFileName()): File {
-  return new File([blob], name, { type: blob.type || 'image/jpeg', lastModified: Date.now() });
+/** `lastModified`: when the photo was made (a drawer photo: when it was dropped), so a pick can go oldest first. */
+export function blobToPhotoFile(blob: Blob, name = photoFileName(), lastModified = Date.now()): File {
+  return new File([blob], name, { type: blob.type || 'image/jpeg', lastModified });
 }
 
 function canvasToJpeg(canvas: HTMLCanvasElement, quality = DROP_QUALITY): Promise<Blob> {

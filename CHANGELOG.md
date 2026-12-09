@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.366.1] -->
-<!-- Last reviewed: 2026-12-09 (2.366.1) -->
+<!-- Line 1 release: ## [2.367.0] -->
+<!-- Last reviewed: 2026-12-09 (2.367.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,26 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.367.0] - 2026-12-09
+
+User-facing theme: **Receiving: several pallet photos at once**
+
+> **For Bill:** Pick several pallet photos in one go, from files or the Photo drawer, on a phone or a computer. They go on oldest first, 4 to a pallet, starting at the side you picked. Extra photos fill the next pallets that have none, then add new pallets. Not yet tried: a real phone's gallery (if an iPhone does not hand over the camera time, the order follows the file time). Still open: Replace on a side that already has a photo adds a second photo instead of replacing it.
+
+### Added
+- Receiving (Dash Update #281): **several pallet photos in one pick.** An empty pallet side now takes more than one photo: on a phone from files or the Photo drawer, on a computer by click, drop or the Photo drawer. The photos go on oldest first, starting at the side you picked, 4 to a pallet. Extra photos go to the next pallets that have no photo yet, then start new pallets: the pallet count goes up and a notice says "Pallet N added for the extra photos." A pallet that already has a photo is skipped, so one pallet's photos never land on another's. On a truck whose manifest names no pallets, each added pallet is also marked arrived, the same as Next pallet.
+- "Oldest" is the camera's own time written inside the photo. A photo without one uses its file time; a Photo drawer photo uses the time it was dropped.
+
+### Changed
+- Receiving on a computer: a pick or drop on one pallet is no longer cut off at that pallet's empty sides; the extra photos carry on to the next pallets (above).
+- Docs: `.ai/extended/inventory-pipeline.md` gains the pallet-photo rule; `.ai/extended/print-server.md` marks print server 1.11.0 released (2026-12-09).
+
+### Tests
+- New unit tests: where each photo of a pick goes (6 cases) and the camera-time reader.
+- Checked in the browser on local orders. Phone size: six photos named out of time order landed A to D on pallet 1 and E, F on a new pallet 2; three photos on a half-full pallet filled it and started pallet 3; one photo still goes where it was picked; Remove still works. Computer: six photos filled pallet 3, skipped a started pallet 4 and went on to pallet 5; a drop of three added pallet 6; three Photo drawer photos went on in drop order and added pallet 7. The camera-time reader was also run on photos written by another library (both byte orders, a GPS block, no camera time, a PNG, a cut-off file).
+- Not tried: a real phone's gallery pick. If an iPhone does not hand over the camera time, the order follows the file time.
+- Not changed (older behavior, goes back to the #281 sub): a photo added to a side that already has one is saved as a second photo and the card keeps showing the first, so Replace does not replace.
 
 ## [2.366.1] - 2026-12-09
 

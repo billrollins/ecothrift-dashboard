@@ -364,6 +364,7 @@ export default function ReceivingMobileWizard(props: Props) {
                             disabled={disabled || uploading || !!m.completed_at}
                             label={`${SIDE_WORD[side] ?? side}${filled ? ' ✓' : ''}`}
                             usedWhere="Receiving"
+                            multiple
                             sx={{ minHeight: 52, fontWeight: 700 }}
                             onPhotos={(files) => void onPalletPick(palletNumber, side as PalletSideId, files)}
                           />
