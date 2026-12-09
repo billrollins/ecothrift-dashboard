@@ -1080,6 +1080,8 @@ export interface ReceivingDetailDTO {
   condition: ReceivingLoadCondition;
   issues: string;
   received_pallet_count: number;
+  /** Pallets we expect on the truck: the order's pallet count (null when nobody set it). */
+  expected_pallet_count?: number | null;
   completed_at: string | null;
   draft_version: number;
   is_draft: boolean;
@@ -1121,6 +1123,8 @@ export interface ReceivingPatchPayload {
   condition?: ReceivingLoadCondition;
   issues?: string;
   received_pallet_count?: number;
+  /** Writes the order's pallet count (what we expect); adds no pallets. */
+  expected_pallet_count?: number;
   pallets?: Array<{ pallet_number: number; damaged?: boolean }> | null;
 }
 

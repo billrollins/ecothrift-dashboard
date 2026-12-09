@@ -248,6 +248,23 @@ class ReceivingApiTests(TestCase):
         self.assertEqual(self.po_eligible.receiving_status, 'active')
         self.assertIsNotNone(self.po_eligible.receiving_started_at)
 
+    def test_expected_pallet_count_records_the_expectation_without_adding_pallets(self):
+        """#281 phase 2: the phone's pallet count is what we expect (the order's count); no pallet cards appear."""
+        self._patch_receiving(pallet_count=2)
+        r = self.client.patch(
+            f'/api/inventory/orders/{self.po_eligible.id}/receiving/',
+            {'expected_pallet_count': 6},
+            format='json',
+        )
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data['expected_pallet_count'], 6)
+        self.assertEqual(r.data['received_pallet_count'], 2)
+        self.assertEqual(len(r.data['pallets']), 2)
+        self.po_eligible.refresh_from_db()
+        self.assertEqual(self.po_eligible.pallet_count, 6)
+        missing_pallets = {s['pallet_number'] for s in r.data['missing_required_photos'] if s['kind'] == 'pallet_side'}
+        self.assertEqual(missing_pallets, {1, 2})
+
     def test_upload_creates_high_res_and_thumbnail(self):
         self._patch_receiving()
         r = self._upload('bol', raw=_jpeg_bytes(900, 600))

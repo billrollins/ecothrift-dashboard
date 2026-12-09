@@ -20,11 +20,21 @@ import {
 import Mic from '@mui/icons-material/Mic';
 
 
+import { useEffect, useState } from 'react';
+
 import type { PalletSideId, ReceivingDetailDTO } from '../../../types/inventory.types';
 import type { PendingPhotoKind } from '../../../services/receiving/receivingClient';
 import { PALLET_SIDES } from '../../../services/receiving/receivingClient';
+import { useTruckPallets } from '../../../hooks/useTruckPallets';
+import { manifestHasPallets } from './nextPallet';
+import { ReceivingNextPalletSheet } from './ReceivingNextPalletSheet';
 import { ReceivingPalletLabelField } from './ReceivingPalletLabelField';
 import { rcvSurface } from './receivingTheme';
+
+/** What Next pallet records: `record` marks the pallet arrived on the truck's ledger, with its label when known. */
+export type NextPalletChoice = { record: true; code?: string } | { record: false };
+
+const SIDE_WORD: Record<string, string> = { front: 'Front', right: 'Right', back: 'Back', left: 'Left' };
 
 /** The one line under the order's header: offline, photos waiting, a dispute, or when it was received. */
 export interface ReceivingHeaderNote {
@@ -38,13 +48,17 @@ interface Props {
   /** Its line keeps its height when empty, so a note coming or going never moves the page. */
   headerNote?: ReceivingHeaderNote | null;
   step: number;
+  /** Pallets received so far (the receiving's pallet count). */
   palletCountInput: number;
   issuesDraft: string;
   uploadingKey: string | null;
   onStepChange: (n: number) => void;
   onReceivedDateChange: (iso: string | null) => void;
-  onPalletCountChange: (v: number) => void;
-  onQuickFill: () => void;
+  /** Pallets we expect on the truck (the order's count); adds no pallets. */
+  onExpectedChange: (n: number) => void;
+  onNextPallet: (choice: NextPalletChoice) => void;
+  /** Takes back the last pallet when it has no photos (a Next pallet tapped by mistake). */
+  onRemoveLastPallet: () => void;
   onConditionChange: (v: NonNullable<ReceivingDetailDTO['condition']>) => void;
   onIssuesDraftChange: (v: string) => void;
   onIssuesBlur: () => void;
@@ -80,8 +94,9 @@ export default function ReceivingMobileWizard(props: Props) {
     uploadingKey,
     onStepChange,
     onReceivedDateChange,
-    onPalletCountChange,
-    onQuickFill,
+    onExpectedChange,
+    onNextPallet,
+    onRemoveLastPallet,
     onConditionChange,
     onIssuesDraftChange,
     onIssuesBlur,
@@ -97,6 +112,32 @@ export default function ReceivingMobileWizard(props: Props) {
   const bolOk = hasBol(m);
   const truckOk = hasTruck(m);
   const cond = (m.condition || '').trim();
+  const locked = !!disabled || !!m.completed_at;
+  const received = Math.max(0, palletCountInput || 0);
+  const palletNumbersNewestFirst = Array.from({ length: received }, (_, i) => received - i);
+
+  const { data: ledger } = useTruckPallets(m.purchase_order_id);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const startNextPallet = () => {
+    // The manifest names its pallets: ask which one. Else it is simply the next number.
+    if (manifestHasPallets(ledger?.pallets)) setSheetOpen(true);
+    else onNextPallet({ record: true });
+  };
+
+  const expected = m.expected_pallet_count ?? null;
+  const [expectedDraft, setExpectedDraft] = useState(expected ? String(expected) : '');
+  useEffect(() => {
+    setExpectedDraft(expected ? String(expected) : '');
+  }, [expected]);
+  const commitExpected = () => {
+    // An emptied box is a slip, not "we expect none": put the number back and write nothing.
+    if (expectedDraft === '') {
+      setExpectedDraft(expected ? String(expected) : '');
+      return;
+    }
+    const n = Number.parseInt(expectedDraft, 10);
+    if (Number.isFinite(n) && n !== (expected ?? 0)) onExpectedChange(n);
+  };
 
   function tryDictate() {
     interface Constructable {
@@ -248,40 +289,66 @@ export default function ReceivingMobileWizard(props: Props) {
         )}
         {step === 2 && (
           <Box>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 2 }}>
-              <Button variant="outlined" size="small" disabled={disabled || !!m.completed_at} onClick={onQuickFill}>
-                Quick fill 1 pallet
-              </Button>
+            {/* The count is what we expect; pallets are added one at a time with Next pallet (#281 phase 2). */}
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 1.5 }}>
               <TextField
                 size="small"
                 type="number"
-                label="# pallets"
-                sx={{ width: 120 }}
-                value={palletCountInput || ''}
-                disabled={disabled || !!m.completed_at}
-                onChange={(e) => {
-                  const n = Number.parseInt(e.target.value, 10);
-                  onPalletCountChange(Number.isFinite(n) ? n : 0);
+                label="Expected"
+                sx={{ width: 110 }}
+                value={expectedDraft}
+                disabled={locked}
+                inputProps={{ inputMode: 'numeric', min: 0, max: 99, 'data-testid': 'receiving-expected-pallets' }}
+                onChange={(e) => setExpectedDraft(e.target.value.replace(/\D/g, '').slice(0, 2))}
+                onBlur={commitExpected}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
                 }}
               />
+              <Typography sx={{ fontSize: 15, fontWeight: 700 }} data-testid="receiving-pallets-received">
+                {received} received
+              </Typography>
             </Box>
-            {Array.from({ length: palletCountInput || 0 }).map((_, i) => {
-              const palletNumber = i + 1;
+            <Button
+              variant="contained"
+              fullWidth
+              disabled={locked || received >= 99}
+              onClick={startNextPallet}
+              sx={{ minHeight: 52, fontSize: 16, fontWeight: 800, mb: 2 }}
+              data-testid="receiving-next-pallet"
+            >
+              Next pallet
+            </Button>
+            {palletNumbersNewestFirst.map((palletNumber) => {
               const dmg = m.pallets.find((p) => p.pallet_number === palletNumber)?.damaged ?? false;
+              const hasPhotos = m.attachments.some(
+                (a) => a.kind === 'pallet_side' && a.pallet_number === palletNumber,
+              );
+              const canRemove = palletNumber === received && !hasPhotos && !locked;
               return (
-                <Card key={palletNumber} variant="outlined" sx={{ mb: 2 }}>
+                <Card key={palletNumber} variant="outlined" sx={{ mb: 2 }} data-testid={`receiving-pallet-${palletNumber}`}>
                   <CardContent>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
-                      <Typography fontWeight={600}>Pallet {palletNumber}</Typography>
-                      <Switch
-                        size="small"
-                        checked={dmg}
-                        disabled={disabled || !!m.completed_at}
-                        onChange={(_, chk) => onDamaged(palletNumber, chk)}
-                      />
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1, minHeight: 36 }}>
+                      <Typography fontWeight={800} sx={{ flex: 1 }}>
+                        Pallet {palletNumber}
+                      </Typography>
+                      {canRemove ? (
+                        <Button size="small" color="inherit" onClick={onRemoveLastPallet}>
+                          Remove
+                        </Button>
+                      ) : null}
+                      <Typography component="label" sx={{ fontSize: 13, display: 'flex', alignItems: 'center' }}>
+                        Damaged
+                        <Switch
+                          size="small"
+                          checked={dmg}
+                          disabled={locked}
+                          onChange={(_, chk) => onDamaged(palletNumber, chk)}
+                        />
+                      </Typography>
                     </Box>
                     <Box sx={{ mx: '-10px', mb: 1 }}>
-                      <ReceivingPalletLabelField orderId={m.purchase_order_id} palletNumber={palletNumber} />
+                      <ReceivingPalletLabelField orderId={m.purchase_order_id} palletNumber={palletNumber} arrivedOnly />
                     </Box>
                     <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 1 }}>
                       {PALLET_SIDES.map((side) => {
@@ -289,19 +356,17 @@ export default function ReceivingMobileWizard(props: Props) {
                         const filled = palletSideFilled(m, palletNumber, side);
                         const uploading = uploadingKey === pk;
                         return (
-                          <Box key={pk}>
-                            <Typography variant="caption">{side}</Typography>
-                            <AddPhoto
-                              fullWidth
-                              size="small"
-                              startIcon={null}
-                              variant={filled ? 'contained' : 'outlined'}
-                              disabled={disabled || uploading || !!m.completed_at}
-                              label="Photo"
-                              usedWhere="Receiving"
-                              onPhotos={(files) => void onPalletPick(palletNumber, side as PalletSideId, files)}
-                            />
-                          </Box>
+                          <AddPhoto
+                            key={pk}
+                            fullWidth
+                            startIcon={null}
+                            variant={filled ? 'contained' : 'outlined'}
+                            disabled={disabled || uploading || !!m.completed_at}
+                            label={`${SIDE_WORD[side] ?? side}${filled ? ' ✓' : ''}`}
+                            usedWhere="Receiving"
+                            sx={{ minHeight: 52, fontWeight: 700 }}
+                            onPhotos={(files) => void onPalletPick(palletNumber, side as PalletSideId, files)}
+                          />
                         );
                       })}
                     </Box>
@@ -309,6 +374,16 @@ export default function ReceivingMobileWizard(props: Props) {
                 </Card>
               );
             })}
+            <ReceivingNextPalletSheet
+              open={sheetOpen}
+              palletNumber={received + 1}
+              ledgerPallets={ledger?.pallets}
+              onClose={() => setSheetOpen(false)}
+              onChoose={(code) => {
+                setSheetOpen(false);
+                onNextPallet(code ? { record: true, code } : { record: false });
+              }}
+            />
           </Box>
         )}
         {step === 3 && (

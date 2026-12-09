@@ -26,7 +26,11 @@ import { LoadingScreen } from '../../components/feedback/LoadingScreen';
 import ReceivingDesktopWorkspace from '../../components/inventory/receiving/ReceivingDesktopWorkspace';
 import { ReceivingCompleteDialog } from '../../components/inventory/receiving/ReceivingCompleteDialog';
 import { rcvSurface } from '../../components/inventory/receiving/receivingTheme';
-import ReceivingMobileWizard, { type ReceivingHeaderNote } from '../../components/inventory/receiving/ReceivingMobileWizard';
+import ReceivingMobileWizard, {
+  type NextPalletChoice,
+  type ReceivingHeaderNote,
+} from '../../components/inventory/receiving/ReceivingMobileWizard';
+import { useRecordTruckPallet } from '../../hooks/useTruckPallets';
 import { useReceivingTouchLayout } from '../../components/inventory/receiving/useReceivingTouchLayout';
 import { PageHead } from '../../components/layout/PageHead';
 import type {
@@ -60,6 +64,7 @@ export default function ReceivingOrderPage() {
   const po = usePurchaseOrderSurface(oid);
   const receivingQ = useReceivingDetail(oid);
   const patchMut = usePatchReceivingMutation(oid);
+  const recordPallet = useRecordTruckPallet(oid);
 
   const [palletCountInput, setPalletCountInput] = useState(0);
   const [issuesDraft, setIssuesDraft] = useState('');
@@ -152,18 +157,43 @@ export default function ReceivingOrderPage() {
     [],
   );
 
-  const onQuickFill = useCallback(() => {
-    setPalletCountInput(1);
-    sendPatch({ received_pallet_count: 1, pallets: [{ pallet_number: 1, damaged: false }] });
-  }, [sendPatch]);
+  // Phone (#281 phase 2): the count is what we expect; Next pallet adds one received pallet at a time.
+  const onExpectedChange = useCallback((n: number) => sendPatch({ expected_pallet_count: n }), [sendPatch]);
 
-  const onPalletCountChange = useCallback(
-    (n: number) => {
+  const onNextPallet = useCallback(
+    (choice: NextPalletChoice) => {
+      const n = (m?.received_pallet_count ?? palletCountInput ?? 0) + 1;
       setPalletCountInput(n);
-      sendPatch({ received_pallet_count: n, pallets: buildPalletsFromCount(n, m) ?? [] });
+      patchMut.mutate(
+        { received_pallet_count: n, pallets: buildPalletsFromCount(n, m) ?? [] },
+        {
+          onSuccess: () => {
+            if (!choice.record) return;
+            recordPallet.mutate(
+              { number: n, ...(choice.code ? { code: choice.code } : {}) },
+              {
+                onError: (err) => {
+                  const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+                  enqueueSnackbar(detail || `Pallet ${n} added; its label was not saved.`, { variant: 'warning' });
+                },
+              },
+            );
+          },
+          onError: (e) => {
+            setPalletCountInput(n - 1);
+            enqueueSnackbar((e as Error)?.message || 'Could not add the pallet.', { variant: 'error' });
+          },
+        },
+      );
     },
-    [buildPalletsFromCount, m, sendPatch],
+    [buildPalletsFromCount, enqueueSnackbar, m, palletCountInput, patchMut, recordPallet],
   );
+
+  const onRemoveLastPallet = useCallback(() => {
+    const n = Math.max(0, (m?.received_pallet_count ?? palletCountInput ?? 0) - 1);
+    setPalletCountInput(n);
+    sendPatch({ received_pallet_count: n, pallets: buildPalletsFromCount(n, m) ?? [] });
+  }, [buildPalletsFromCount, m, palletCountInput, sendPatch]);
 
   const onDamaged = useCallback(
     (palletNumber: number, damaged: boolean) => {
@@ -450,8 +480,9 @@ export default function ReceivingOrderPage() {
           issuesDraft={issuesDraft}
           uploadingKey={uploadingKey}
           onReceivedDateChange={(iso) => sendPatch({ received_date: iso })}
-          onPalletCountChange={onPalletCountChange}
-          onQuickFill={onQuickFill}
+          onExpectedChange={onExpectedChange}
+          onNextPallet={onNextPallet}
+          onRemoveLastPallet={onRemoveLastPallet}
           onConditionChange={(v) => sendPatch({ condition: v })}
           onIssuesDraftChange={setIssuesDraft}
           onIssuesBlur={() => sendPatch({ issues: issuesDraft })}

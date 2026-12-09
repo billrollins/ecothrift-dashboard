@@ -127,6 +127,11 @@ def patch_receiving_draft(rec: Receiving, data: dict, _user=None) -> Receiving:
     elif 'received_pallet_count' in data:
         _ensure_pallet_rows_for_count(rec, rec.received_pallet_count)
 
+    if 'expected_pallet_count' in data:
+        # What we expect is the order's pallet count; pallets received stay as they are (#281).
+        expected = max(0, min(99, int(data['expected_pallet_count'] or 0)))
+        PurchaseOrder.objects.filter(pk=rec.purchase_order_id).update(pallet_count=expected)
+
     _bump(rec)
     touch_receiving_track_active(rec.purchase_order)
     return rec

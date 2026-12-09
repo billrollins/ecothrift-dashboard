@@ -1133,6 +1133,8 @@ class ReceivingDraftPatchSerializer(serializers.Serializer):
     )
     issues = serializers.CharField(required=False, allow_blank=True)
     received_pallet_count = serializers.IntegerField(required=False, min_value=0, max_value=99)
+    # Pallets we expect on the truck (the order's pallet count); the phone records it without adding pallet cards (#281).
+    expected_pallet_count = serializers.IntegerField(required=False, min_value=0, max_value=99)
     pallets = ReceivingPalletWriteSerializer(many=True, required=False, allow_null=True)
 
 
@@ -1212,6 +1214,7 @@ class ReceivingDetailSerializer(serializers.ModelSerializer):
     photo_overrides = ReceivingPhotoOverrideSerializer(many=True, read_only=True)
     missing_required_photos = serializers.SerializerMethodField()
     is_draft = serializers.SerializerMethodField()
+    expected_pallet_count = serializers.IntegerField(source='purchase_order.pallet_count', read_only=True, allow_null=True)
 
     class Meta:
         model = Receiving
@@ -1224,6 +1227,7 @@ class ReceivingDetailSerializer(serializers.ModelSerializer):
             'condition',
             'issues',
             'received_pallet_count',
+            'expected_pallet_count',
             'completed_at',
             'draft_version',
             'is_draft',

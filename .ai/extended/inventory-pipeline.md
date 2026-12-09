@@ -51,6 +51,18 @@ Vendor → PurchaseOrder → CSV upload (S3) → Standardize (expression formula
   (order, a fixed note line, In progress / Received chip).
 - `GET /inventory/orders/for-receiving/` rows carry `received_pallet_count` and `receiving_updated_at`.
 - Opening an order still creates its draft (`get_or_create_receiving`), so an opened order shows In progress.
+- **Pallets step on touch (phase 2):** one data model with the computer. **Expected** = `PurchaseOrder.pallet_count`
+  (receiving PATCH `expected_pallet_count`, detail field of the same name); it adds no pallets. Pallets received =
+  `Receiving.received_pallet_count` (what completing checks, as before). **Next pallet** adds received pallet N+1:
+  when the manifest names its pallets a sheet offers Scan label (camera, `useQrCamera`: QR + Code 128) or the
+  not-yet-arrived manifest ids, else No label; without manifest ids it is simply the next number. A pick or scan calls
+  `pallets/record` `{number: N+1, code}` (swaps codes as on the computer); No label records nothing; no manifest ids
+  records the arrival without a code. Cards newest first; the last one has **Remove** while it has no photos. The
+  label box on a phone shows a label only once recorded (`arrivedOnly`), never the slot's seeded manifest id.
+  Receivings started before keep their pallets (WLMRT-ORC-KLRT: 21 of 21).
+  The scan takes only QR and Code 128 (`isPalletLabelFormat`): the camera hook also reads UPC/EAN, and a pallet's
+  boxes are covered in them. An emptied Expected box writes nothing. Known gap: Remove leaves the truck pallet's
+  arrival stamp (and code) on that slot; a following No label pallet then shows the removed label.
 
 ### Truck pallets (E1, 2026-10-21)
 

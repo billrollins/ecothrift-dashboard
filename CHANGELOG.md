@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.364.1] -->
-<!-- Last reviewed: 2026-12-09 (2.364.1) -->
+<!-- Line 1 release: ## [2.365.0] -->
+<!-- Last reviewed: 2026-12-09 (2.365.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,20 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.365.0] - 2026-12-09
+
+User-facing theme: **Receiving on phones: Next pallet**
+
+> **For Bill:** On a phone, the Pallets step now has Expected (what we expect; it adds no cards) and one Next pallet button. When the manifest names its pallets, Next pallet lets you scan the label or tap the pallet number; otherwise it is simply Pallet 1, 2, 3. The new pallet's card opens on top with Front, Right, Back and Left photo buttons. Computers are unchanged. Built from your own description while you were bidding. Not yet tried on a real phone, and the camera scan itself is untested.
+
+### Changed
+- Receiving on phones, Pallets step (Dash Update #281 phase 2): **Expected** writes the order's pallet count and adds no pallet cards; **Next pallet** adds one received pallet at a time. With manifest pallet ids, a sheet offers **Scan label** (camera on a tap), the manifest pallets not yet unloaded, or **No label**; a pick or scan saves the label on the truck's pallet list (the same swap as the computer's Label no.). Without manifest ids it adds the next number and marks it arrived. Cards show newest first; the last card has **Remove** while it has no photos (a mistaken tap). Completing still needs every received pallet's four photos, as before; receivings already started keep their pallets. Computers are unchanged.
+- Scan label takes QR and Code 128 labels only. Product barcodes (UPC, EAN) on the boxes are ignored, and a short manifest id cannot claim a longer barcode that only ends in it.
+- An emptied Expected box puts its number back and writes nothing, so a slip cannot set the order's pallet count to 0.
+- The phone's Label no. box shows a pallet's label only once it was recorded, not the manifest id the slot was given in advance.
+- API: the receiving PATCH takes `expected_pallet_count` (the order's pallet count); the receiving detail returns it.
+- Not yet verified: the camera scan itself and any real phone (checked in the browser at 375 px on three local orders). Known gap: Remove leaves the pallet's arrival mark on the truck's pallet list; if the next pallet is then added with No label, its card shows the removed label until the right one is typed.
 
 ## [2.364.1] - 2026-12-09
 
