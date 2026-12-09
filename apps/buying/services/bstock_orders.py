@@ -340,11 +340,71 @@ def _known_numbers(numbers: list[str]) -> set[str]:
     )
 
 
+def _listing_id(raw: dict[str, Any]) -> str:
+    listing = raw.get('listing') if isinstance(raw.get('listing'), dict) else {}
+    return _text(listing.get('_id') or listing.get('listingId') or raw.get('listingId'))
+
+
+def buyer_records(pairs: list[tuple[dict[str, Any], BStockOrder]]) -> list[tuple[dict[str, Any], BStockOrder]]:
+    """
+    One record per order number. B-Stock lists the same order once for each party (carrier,
+    seller, B-Stock's own cut and the buyer); the buyer pays all of it, so the buyer's record
+    is the one with the largest total. The others are never shown or stored.
+    """
+    best: dict[str, tuple[dict[str, Any], BStockOrder]] = {}
+    order: list[str] = []
+    for raw, o in pairs:
+        key = o.order_number.lower()
+        if key not in best:
+            order.append(key)
+            best[key] = (raw, o)
+        elif Decimal(o.total) > Decimal(best[key][1].total):
+            best[key] = (raw, o)
+    return [best[k] for k in order]
+
+
+def fill_lot_from_listing(raw: dict[str, Any], o: BStockOrder) -> BStockOrder:
+    """Lot title, retail, pallets and condition from the listing Dash already keeps, when the order lacks them."""
+    from django.db.models import Q
+
+    from apps.buying.models import Auction
+
+    lot_id, listing_id = o.lot_id, _listing_id(raw)
+    q = Q()
+    if lot_id:
+        q |= Q(lot_id=lot_id)
+    if listing_id:
+        q |= Q(external_id=listing_id)
+    if not q:
+        return o
+    a = Auction.objects.filter(q).order_by('-pk').first()
+    if a is None:
+        return o
+    if not o.title:
+        o.title = a.title or ''
+    if not o.lot_id:
+        o.lot_id = a.lot_id or ''
+    if not o.retail and a.total_retail_value:
+        o.retail = str(Decimal(a.total_retail_value).quantize(CENT))
+    if not o.pallets:
+        o.pallets = a.pallet_count or pallets_from_text(o.title)
+    if o.condition == 'mixed' and a.condition_summary:
+        o.condition = PO_CONDITION.get(condition_group(a.condition_summary), 'mixed')
+    return o
+
+
 def preview() -> dict[str, Any]:
     """The owner's B-Stock orders that are not POs yet, newest first (1 B-Stock call)."""
     token = _live_token()
     raw_orders = fetch_orders(token)
-    parsed = [o for o in (parse_order(r) for r in raw_orders) if o is not None]
+    pairs = [(r, o) for r, o in ((r, parse_order(r)) for r in raw_orders) if o is not None]
+    pairs = buyer_records(pairs)
+    if pairs:
+        # Field names only (never values), so a missing lot detail can be traced in the log.
+        raw0 = pairs[0][0]
+        listing0 = raw0.get('listing') if isinstance(raw0.get('listing'), dict) else {}
+        logger.info('B-Stock orders #269: order fields %s; listing fields %s', sorted(raw0.keys()), sorted(listing0.keys()))
+    parsed = [fill_lot_from_listing(r, o) for r, o in pairs]
     known = _known_numbers([o.order_number for o in parsed])
     today = timezone.localdate()
     fresh = []

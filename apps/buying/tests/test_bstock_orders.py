@@ -309,6 +309,35 @@ class LoadBstockOrdersTests(TestCase):
         out, _ = self._preview(body)
         self.assertEqual(out['orders'][0]['vendor_code'], 'WFR')
 
+    def test_four_party_records_give_one_row_the_buyers(self):
+        """B-Stock sends one record per party (carrier, seller, B-Stock, buyer); only the buyer's shows."""
+        save_token(_jwt())
+        n = 'C5TC0-OE0-KPFE'
+        carrier = _order(n, '', 0, 489.20, 489.20, '')
+        seller = _order(n, '', 1044, 0, 956, '')
+        buyer = _order(n, 'Costco Mixed 3 Pallets', 1000, 523.44, 1553.44, 'lot-owa', fee=30, label='OWA-7219704')
+        cut = _order(n, '', 44, 34.24, 108.24, '', fee=30)
+        out, _ = self._preview({'orders': [carrier, seller, buyer, cut]})
+        self.assertEqual(len(out['orders']), 1)
+        row = out['orders'][0]
+        self.assertEqual((row['bid'], row['fees'], row['shipping'], row['total']), ('1000.00', '30.00', '523.44', '1553.44'))
+        self.assertEqual(row['lot_label'], 'OWA-7219704')
+
+    def test_missing_lot_details_come_from_the_listing_dash_keeps(self):
+        save_token(_jwt())
+        from apps.buying.models import Marketplace
+        mp = Marketplace.objects.update_or_create(slug='costco', defaults={'name': 'Costco', 'external_id': COSTCO_STOREFRONT})[0]
+        Auction.objects.create(
+            marketplace=mp, external_id='listing-owa', lot_id='lot-owa', title='Costco Mixed Lot 3 Pallets',
+            total_retail_value=Decimal('9826.69'), pallet_count=3, condition_summary='Used - Fair',
+        )
+        raw = _order('C5TC0-OE0-KPFE', '', 1000, 523.44, 1553.44, '', fee=30)
+        raw['listing'] = {'_id': 'listing-owa'}
+        out, _ = self._preview({'orders': [raw]})
+        row = out['orders'][0]
+        self.assertEqual((row['title'], row['retail'], row['pallets'], row['condition'], row['lot_id']),
+                         ('Costco Mixed Lot 3 Pallets', '9826.69', 3, 'fair', 'lot-owa'))
+
 
 @override_settings(STORAGES=IN_MEMORY)
 class LoadBstockOrdersApiTests(APITestCase):

@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.362.0] -->
-<!-- Last reviewed: 2026-12-08 (2.362.0) -->
+<!-- Line 1 release: ## [2.362.1] -->
+<!-- Last reviewed: 2026-12-09 (2.362.1) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,18 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.362.1] - 2026-12-09
+
+User-facing theme: **Load B-Stock orders: one row per order**
+
+> **For Bill:** Load B-Stock orders now shows each won order once, with your own total (bid, fee, shipping). On your first click each order came back four times, once for each party; nothing was created. The Lot column can still be blank on Costco orders, because Dash does not hold those listings: look at it before you press Create.
+
+### Fixed
+- **Load B-Stock orders shows each order once** (Inventory > Orders). B-Stock's list holds the same order once for each party (the carrier, the seller, B-Stock and the buyer). Dash now keeps only the buyer's record, the one with the full total, so one order gives one row and one PO; the other records are never shown or stored. Found on Bill's first click (2026-12-09): each of two orders came back four times. Nothing was created.
+- Load B-Stock orders: a missing lot title, retail, pallet count and condition are filled from the listing Dash already holds for that lot, with no extra B-Stock request. Where Dash holds no listing (Costco lots, which are not in the public search) the Lot column can still be blank, and the manifest is then uploaded by hand. Each load writes the record's field names, never its values, to the server log, so a blank lot can be traced without another call.
+- Not yet seen on a live load: the two fixes are covered by tests built from the amounts on Bill's screen. Dash Update #269.
+- Tests: the valuation benchmark summary no longer fails when the test gate spreads its class over several workers (the count check needs one process; run alone it still checks).
 
 ## [2.362.0] - 2026-12-08
 
