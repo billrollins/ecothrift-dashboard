@@ -120,16 +120,19 @@ class PalletTagTests(unittest.TestCase):
                     self.assertEqual(img.size, (round(w_in * 203), round(h_in * 203)))
                     self.assertEqual(set(img.tobytes()) - {0, 255}, set())
 
-    def test_qr_has_whole_dots_and_reads_back(self):
-        img = td.draw_pallet_tag(PALLET, 3.0, 2.0, 203)
+    def test_qr_has_whole_dots(self):
         mods = td.qr_modules("PTBN94337", "M") + 2
         box = min(406 - round(406 * 0.22) - 2 * max(4, round(406 * 0.04)), round(609 * 0.42))
         self.assertGreaterEqual(box // mods, 6)  # at least 6 dots a module on a 3 x 2 label
+
+    def test_qr_reads_back(self):
         try:
-            import zxingcpp  # noqa: F401
+            import zxingcpp
         except ImportError:
-            return
-        self.assertIn("PTBN94337", [r.text for r in zxingcpp.read_barcodes(img)])
+            self.skipTest("zxingcpp is not installed; frontend reader check: workspace/p281/qr_read.mjs")
+        for data in (PALLET, {**PALLET, "pallet": "EXTRA 2", "qr": "EXTRA-2"}):
+            img = td.draw_pallet_tag(data, 3.0, 2.0, 203)
+            self.assertIn(data["qr"], [r.text for r in zxingcpp.read_barcodes(img)])
 
 
 @unittest.skipUnless(importlib.util.find_spec("pydantic") and importlib.util.find_spec("fastapi"),

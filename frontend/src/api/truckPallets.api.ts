@@ -64,9 +64,16 @@ export function recordTruckPallet(
   return api.post<TruckPalletLedgerDTO>(`/inventory/orders/${orderId}/pallets/record/`, body);
 }
 
+/** How long the phone's Remove waits for the take-back answer before it treats a weak signal as no signal. */
+export const TAKE_BACK_TIMEOUT_MS = 5000;
+
 /** Receiving took back its last pallet: slot `number` is no longer arrived (refused once it has units). */
 export function takeBackTruckPallet(orderId: number, number: number): Promise<{ data: TruckPalletLedgerDTO }> {
-  return api.post<TruckPalletLedgerDTO>(`/inventory/orders/${orderId}/pallets/take-back/`, { number });
+  return api.post<TruckPalletLedgerDTO>(
+    `/inventory/orders/${orderId}/pallets/take-back/`,
+    { number },
+    { timeout: TAKE_BACK_TIMEOUT_MS },
+  );
 }
 
 export function truckPalletStep(

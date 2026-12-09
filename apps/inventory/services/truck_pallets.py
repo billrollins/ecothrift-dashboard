@@ -195,8 +195,10 @@ def take_back_arrival(order: PurchaseOrder, number: int) -> TruckPallet | None:
         pallet = TruckPallet.objects.select_for_update().filter(purchase_order=order, number=number).first()
         if pallet is None or pallet.arrived_at is None:
             return pallet
-        if pallet.started_at is not None or _pallet_has_units(pallet):
+        if _pallet_has_units(pallet):
             raise ValueError(f'Pallet #{number} has items checked in; it stays arrived.')
+        if pallet.started_at is not None:
+            raise ValueError(f'Processing already started pallet #{number}; it stays arrived.')
         pallet.arrived_at = None
         pallet.arrived_by = None
         fields = ['arrived_at', 'arrived_by', 'updated_at']

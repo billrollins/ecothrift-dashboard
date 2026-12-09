@@ -71,4 +71,9 @@ describe('isNumberedPalletTag', () => {
     expect(isNumberedPalletTag('PAL-82405')).toBe(false);
     expect(isNumberedPalletTag('#')).toBe(false);
   });
+
+  it('our EXTRA tag is a label: it is recorded as the pallet code as scanned', () => {
+    expect(isNumberedPalletTag('EXTRA-2')).toBe(false);
+    expect(codeForScan(LEDGER, 'EXTRA-2')).toBe('EXTRA-2');
+  });
 });

@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.366.0] -->
-<!-- Last reviewed: 2026-12-09 (2.366.0) -->
+<!-- Line 1 release: ## [2.366.1] -->
+<!-- Last reviewed: 2026-12-09 (2.366.1) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,21 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.366.1] - 2026-12-09
+
+User-facing theme: **Pallet tags: extra pallets**
+
+> **For Bill:** When a truck has more pallets than its manifest names, the extra ones now print EXTRA 1, EXTRA 2 instead of a pallet number. Scan that tag at Next pallet and Processing will find the pallet by it. Also on the phone: Remove now asks the server first, and keeps a pallet that Processing has already started. Not yet tried: a real 3 x 2 print and a real phone.
+
+### Fixed
+- Pallet tags (Dash Update #282): on a truck whose manifest names its pallets, a pallet beyond them prints **EXTRA k** with QR `EXTRA-k`, never PALLET 7 / `#7`. Receiving numbers pallets in unload order, so a numbered tag could land on another slot. Next pallet records a scanned EXTRA tag as that pallet's label, and Processing's pallet box finds it by that label. Trucks whose manifest names no pallets keep PALLET n, "n of N" (tags go on in unload order). A shipper label scanned at unloading prints as that label. Closes the known gap in 2.366.0.
+- Receiving on phones: **Remove** asks the server first and keeps the pallet (with the reason) when it cannot be taken back (Processing started it, or it has items checked in). Before, the count went down anyway. With no signal it still removes it, and it waits at most 5 seconds for the answer, so a weak signal cannot leave the button dead.
+- Pallet tags window: the Pallets box shows the count it prints once you leave it (a number typed below the truck's pallet list snaps back up).
+- Print server test: the QR read-back test now says "skipped" when its decoder (zxingcpp) is not installed, instead of passing without reading. Print server code is unchanged; the unreleased 1.11.0 notes mention EXTRA-1.
+
+### Tests
+- Checked: an EXTRA tag's QR read back with the phone's fallback decoder at three label sizes; the window on a local order (six manifest ids, then EXTRA 1 and EXTRA 2; a typed 3 snaps back to 6); Remove on a phone-size screen, including the refusal (a local pallet marked started stayed, with the reason shown; the two reasons now have their own words: started, or items checked in). Not yet verified: a real 3 x 2 print, a phone scan of a printed tag, any real phone.
 
 ## [2.366.0] - 2026-12-09
 

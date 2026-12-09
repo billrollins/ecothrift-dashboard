@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 import { Alert, Box, Button, Chip, Typography, LinearProgress } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -190,20 +190,27 @@ export default function ReceivingOrderPage() {
     [buildPalletsFromCount, enqueueSnackbar, m, palletCountInput, patchMut, recordPallet],
   );
 
-  const onRemoveLastPallet = useCallback(() => {
+  const removing = useRef(false);
+  const onRemoveLastPallet = useCallback(async () => {
     const last = m?.received_pallet_count ?? palletCountInput ?? 0;
-    const n = Math.max(0, last - 1);
+    if (last < 1 || removing.current) return;
+    // Ask the truck pallet list first (#281): it takes the arrival back so the label is offered again, and it refuses
+    // a pallet Processing already started. A refusal keeps the pallet; no answer at all (no signal) still removes it.
+    removing.current = true;
+    try {
+      await takeBackPallet.mutateAsync(last);
+    } catch (err) {
+      const res = (err as { response?: { status?: number; data?: { detail?: string } } })?.response;
+      if (res && res.status != null && res.status < 500) {
+        enqueueSnackbar(res.data?.detail || `Pallet ${last} stays: it was not taken back.`, { variant: 'warning' });
+        return;
+      }
+    } finally {
+      removing.current = false;
+    }
+    const n = last - 1;
     setPalletCountInput(n);
     sendPatch({ received_pallet_count: n, pallets: buildPalletsFromCount(n, m) ?? [] });
-    // The truck pallet list takes its arrival back too, so its label is offered again (#281).
-    if (last > 0) {
-      takeBackPallet.mutate(last, {
-        onError: (err) => {
-          const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
-          if (detail) enqueueSnackbar(detail, { variant: 'warning' });
-        },
-      });
-    }
   }, [buildPalletsFromCount, enqueueSnackbar, m, palletCountInput, sendPatch, takeBackPallet]);
 
   const onDamaged = useCallback(

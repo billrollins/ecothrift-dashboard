@@ -124,12 +124,20 @@ Owner 2026-12-09: "Our tags to be on pallets too ... printed on 3x2 ... Order nu
   a fixed-shape window with Pallets (count, default the order's expected / received / ledger count), Printer (this
   computer's pick, `localStorage.pallet_tag_printer`; blank = its label printer) and one row per tag to tick.
 - **What Dash sends:** `frontend/src/printing/palletTags.ts` `palletTagList` gives one tag per pallet 1..N:
-  `{order_number, pallet, qr, vendor, count}`. A ledger pallet with a manifest code prints its short label (QR = the
-  label); others print PALLET n, "n of N", QR `#n`. Always 3 x 2 at 203 dpi, whatever the computer's price tag size.
+  `{order_number, pallet, qr, vendor, count}`. Always 3 x 2 at 203 dpi, whatever the computer's price tag size.
+  What a tag is (QR in brackets):
+  - a pallet with a code on the truck list: its short label (the label). A manifest id, or a shipper label scanned at
+    unloading;
+  - a truck whose manifest names no pallets: PALLET n, "n of N" (`#n`). Receiving numbers pallets in unload order,
+    so the tags go on in that order: PALLET 1 on the first pallet off the truck;
+  - a truck whose manifest names pallets, a slot with no code (a pallet beyond the manifest's): EXTRA k (`EXTRA-k`),
+    never a number, because unload order decides which slot it lands on. k skips EXTRA codes already recorded.
 - **Drawing:** `tag_designs.draw_pallet_tag`. An older print server answers `Unknown tag kind: pallet`; Dash says to
-  update to 1.11.0.
-- **The phone:** Next pallet's scan reads either QR: a label matches the manifest pallet (`codeForScan`); `#n`
-  (`isNumberedPalletTag`) means no label, so it adds the next pallet without a code.
+  update to 1.11.0. `test_qr_reads_back` needs `zxingcpp` and says skipped without it; the phone's own decoder
+  (zxing-wasm) read every sample, EXTRA included (2026-12-09).
+- **The phone:** Next pallet's scan (QR / Code 128 only): a manifest id picks that pallet (`codeForScan`); `#n`
+  (`isNumberedPalletTag`) means no label, so it adds the next pallet without a code; `EXTRA-k` is recorded as the
+  pallet's code, so Processing's pallet box (`find_pallet`) finds the pallet it is on.
 
 ## Custom labels (Label Studio, v1.4.1)
 

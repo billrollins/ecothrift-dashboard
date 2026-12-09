@@ -12,7 +12,7 @@ number: pallet # or simply pallet 1...2...etc".
 
 - `/print/tags` draws a new kind, `pallet`: a black band with the order number, a QR, the pallet big (the manifest's
   pallet id, or PALLET 3) and the seller with "3 of 6" under it. Made for 3 x 2; whole at the smaller sizes.
-- The QR is what the phone's Next pallet reads: the manifest pallet id, or `#3` for a numbered pallet.
+- The QR is what the phone's Next pallet reads: the manifest pallet id, `#3` for a numbered pallet, or `EXTRA-1` for a pallet beyond the manifest's (Dash sends it; the print server draws any text).
 
 ## [1.10.1] — 2026-11-20 (install on every register once the Dash release with #204 is live)
 

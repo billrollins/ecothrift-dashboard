@@ -18,6 +18,7 @@ import { useTruckPallets } from '../../../hooks/useTruckPallets';
 import {
   palletTagList,
   printPalletTags,
+  type PalletTagKind,
   readPalletTagPrinter,
   writePalletTagPrinter,
 } from '../../../printing/palletTags';
@@ -35,6 +36,13 @@ interface Props {
 
 /** A tag row's height (grows with big text); the list scrolls, so the window keeps one shape whatever the count. */
 const ROW = 40;
+
+/** The row's right side; a numbered tag shows its "3 of 6". */
+const ROW_NOTE: Partial<Record<PalletTagKind, string>> = {
+  manifest: 'from the manifest',
+  label: 'label scanned at unloading',
+  extra: 'not on the manifest',
+};
 
 /**
  * Print pallet tags on 3 x 2 labels from the computer (Dash Update #282): the order number, the pallet (the manifest's
@@ -79,13 +87,15 @@ function PalletTagsDialog({ orderId, orderNumber, vendor, expected, received, on
   const ledgerCount = ledger?.pallets.length ?? 0;
   const startCount = Math.max(expected, received, ledgerCount, 1);
   const [count, setCount] = useState<number | null>(null);
-  const total = Math.max(count ?? startCount, ledgerCount);
+  /** What is typed while the box has focus; on blur it shows the count used (never below the truck's list). */
+  const [countDraft, setCountDraft] = useState<string | null>(null);
+  const total = Math.max(count ?? startCount, ledgerCount, 1);
   const tags = useMemo(
     () => palletTagList(ledger?.pallets ?? [], total, { orderNumber, vendor }),
     [ledger, total, orderNumber, vendor],
   );
   const [skipped, setSkipped] = useState<Set<number>>(new Set());
-  const picked = tags.filter((_, i) => !skipped.has(i + 1));
+  const picked = tags.filter((_, i) => !skipped.has(i + 1)).map((t) => t.data);
   const [printer, setPrinter] = useState(readPalletTagPrinter);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -128,12 +138,13 @@ function PalletTagsDialog({ orderId, orderNumber, vendor, expected, received, on
             label="Pallets"
             type="number"
             size="small"
-            value={count ?? startCount}
+            value={countDraft ?? String(total)}
             onChange={(e) => {
-              const n = Math.max(0, Math.min(99, Number(e.target.value) || 0));
-              setCount(n);
+              setCountDraft(e.target.value);
+              setCount(Math.max(0, Math.min(99, Number(e.target.value) || 0)));
             }}
-            inputProps={{ min: ledgerCount, max: 99, 'data-testid': 'pallet-tags-count' }}
+            onBlur={() => setCountDraft(null)}
+            inputProps={{ min: Math.max(ledgerCount, 1), max: 99, 'data-testid': 'pallet-tags-count' }}
             sx={{ width: 110 }}
           />
           <TextField
@@ -182,10 +193,10 @@ function PalletTagsDialog({ orderId, orderNumber, vendor, expected, received, on
               >
                 <Checkbox size="small" checked={!skipped.has(n)} onChange={() => toggle(n)} />
                 <Typography sx={{ fontSize: 13, fontWeight: 700, fontFamily: 'ui-monospace, monospace', flex: 1 }} noWrap>
-                  {t.pallet}
+                  {t.data.pallet}
                 </Typography>
                 <Typography sx={{ fontSize: 12, color: rcvText.muted }} noWrap>
-                  {t.count || 'from the manifest'}
+                  {ROW_NOTE[t.kind] ?? t.data.count}
                 </Typography>
               </Box>
             );

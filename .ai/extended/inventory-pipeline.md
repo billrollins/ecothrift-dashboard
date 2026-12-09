@@ -65,9 +65,15 @@ Vendor → PurchaseOrder → CSV upload (S3) → Standardize (expression formula
   (`truck_pallets.take_back_arrival`): the slot is no longer arrived, a manifest id stays on it and is offered again,
   a label we did not know is cleared; refused once Processing started the pallet or it has units.
 - **Pallet tags (#282, print server 1.11.0):** the computer's top bar has **Pallet tags**: 3 x 2 tags, one per pallet,
-  order number + the manifest pallet id (QR = that id) or PALLET n / "n of N" (QR `#n`). The phone's Next pallet scan
-  reads both (they are QR codes, which the scan takes); `#n` counts as No label. Details:
+  order number + the manifest pallet id (QR = that id). A truck whose manifest names no pallets gets PALLET n / "n of
+  N" (QR `#n`), stuck on in unload order; at Next pallet `#n` counts as No label. On a truck whose manifest names
+  pallets, a pallet beyond them gets **EXTRA k** (QR `EXTRA-k`), never a number: Receiving numbers pallets in unload
+  order, so a printed PALLET 7 could end on slot 3 while slot 7 holds a manifest id. Scanned at Next pallet, EXTRA-k
+  is recorded as that pallet's code, and Processing's scan finds it there. Details:
   [`print-server.md`](print-server.md) § Pallet tags.
+- **Remove asks first:** the phone calls `pallets/take-back` before lowering the count; a refusal (Processing started
+  the pallet, units checked in) keeps the pallet and shows why; no answer at all (no signal, or none within 5 s: `TAKE_BACK_TIMEOUT_MS`) still
+  removes it.
 
 ### Truck pallets (E1, 2026-10-21)
 

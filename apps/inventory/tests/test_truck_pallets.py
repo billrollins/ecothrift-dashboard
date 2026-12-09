@@ -123,6 +123,25 @@ class ArrivalTests(TruckPalletBase):
         self.assertFalse(p2.from_manifest)
 
 
+class ExtraPalletTagTests(TruckPalletBase):
+    """Dash Update #282: a pallet beyond the manifest's gets an EXTRA tag; scanned at unloading it becomes that
+    pallet's code, so Processing's scan of the tag finds the pallet it is on, whatever order it came off the truck."""
+
+    def test_extra_tag_recorded_at_unloading_is_found_by_processing(self):
+        order, _ = self._order(pallet_count=3)
+        ensure_truck_pallets(order)
+        # The extra pallet came off the truck first.
+        r = self.client.post(
+            f'/api/inventory/orders/{order.id}/pallets/record/', {'number': 1, 'code': 'EXTRA-1'}, format='json',
+        )
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(find_pallet(order, 'EXTRA-1').number, 1)
+        self.assertEqual(find_pallet(order, 'extra-1').number, 1)
+        # Both manifest ids are still on the truck, on other slots.
+        labels = sorted(short_label(p.code) for p in TruckPallet.objects.filter(purchase_order=order) if p.code)
+        self.assertEqual(labels, ['EXTRA-1', 'PAL-1', 'PAL-2'])
+
+
 class TakeBackTests(TruckPalletBase):
     """Dash Update #281: Remove on the phone takes the last pallet's arrival back, so its label is offered again."""
 
@@ -171,6 +190,17 @@ class TakeBackTests(TruckPalletBase):
         self._check_in(order, rows[0], 1)
         r = self._post(order, 'take-back', {'number': 1})
         self.assertEqual(r.status_code, 400)
+        self.assertIn('items checked in', r.data['detail'])
+        self.assertIsNotNone(TruckPallet.objects.get(purchase_order=order, number=1).arrived_at)
+
+    def test_take_back_refused_once_processing_started_the_pallet(self):
+        """Started with nothing checked in yet: still refused, and the reason says started, not items."""
+        order, _ = self._order()
+        self._post(order, 'record', {'number': 1, 'code': 'PAL-1'})
+        self._post(order, 'start', {'code': 'PAL-1'})
+        r = self._post(order, 'take-back', {'number': 1})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('already started', r.data['detail'])
         self.assertIsNotNone(TruckPallet.objects.get(purchase_order=order, number=1).arrived_at)
 
 
