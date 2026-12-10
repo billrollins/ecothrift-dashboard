@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.370.0] -->
-<!-- Last reviewed: 2026-12-10 (2.370.0) -->
+<!-- Line 1 release: ## [2.370.1] -->
+<!-- Last reviewed: 2026-12-10 (2.370.1) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,33 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.370.1] - 2026-12-10
+
+User-facing theme: **Web server memory: freed memory goes back to the system**
+
+> **For Bill:** The web server now hands back memory it is done with, so it should stop running past its limit during the day. The first try (1:06 PM) did not work on the server; this one was measured on a spare Heroku server before it shipped. If a part of the server still grows too big, that part is swapped for a fresh one between requests. A memory check can be switched on in Dash to name any page that makes the server grow. No screen changes.
+
+### Fixed
+- **Web server memory: freed memory goes back to the system** (Dash Update #283; Bill 12-10: "why would memory be up"). v2.368.1 did not hold on the live server: 1,012 MB eight minutes after its restart, then 1,112 MB with 215 MB of swap and 17 over-limit warnings in six minutes. The PC tests behind it could not see the cause: on Linux, glibc keeps freed memory in one arena per thread; on Windows it goes back.
+  - Measured on a one-off Heroku dyno with the live code and the real model: after 8 threads of embeds one process held 559 MB with 153 MB in use.
+  - `Procfile`: the web line starts `MALLOC_ARENA_MAX=2` (two arenas; the web process only; a shipped line, not a Heroku config var).
+  - `apps/core/memory_trim.py`: `trim()` calls glibc's `malloc_trim(0)` (Linux only, never raises, never waits on another trim). It runs after the matching model loads, after every embed call, and from the new `gunicorn.conf.py` after a request, at most once every 30 seconds per worker.
+  - With both, the same kind of run on the dyno stayed between 275 and 286 MB including Django (103 MB before the model) through 8 threads of embeds and an 800-title call.
+- The light box's in-process caches are capped: 3,000 line vectors (about 12 KB each; never the current truck's own), and other trucks' lines are dropped once stale (20 s). Before, every truck's lines and vectors stayed in each web worker for good.
+
+### Added
+- `gunicorn.conf.py` worker cap: after a request, a web worker whose resident memory is over `WEB_WORKER_MAX_MB` (default 470) even after a trim finishes the requests it is serving and is replaced (the path `--max-requests` uses). Never before it has lived `WEB_WORKER_MIN_MINUTES` (10) and served `WEB_WORKER_MIN_REQUESTS` (200). One log line each time: `worker_recycle pid= rss_mb= limit_mb= requests= minutes=`.
+- One log line each time a web worker loads the product-matching model: `embedding_model_loaded pid= before= after= grew= seconds= arena_max=` (`arena_max=2` shows the limit reached the worker).
+- Memory probe, off by default: AppSetting `core.memory_probe` = "on" logs each request after which its worker is 5 MB or more bigger (`memory_probe grew=...`; ids in the path replaced, no query string). See `.ai/extended/heroku-memory.md`.
+
+### Tests
+- New: `test_memory_trim.py` (9), `test_memory_probe.py` (12), 6 new in `test_product_vectors_memory.py`.
+- Tried before the deploy on a one-off Heroku dyno, with this release's seven server files laid over the live code: gunicorn 26.2.0 read `./gunicorn.conf.py` and started from the new web line; the master and both workers had `MALLOC_ARENA_MAX=2`; 17 requests answered 200; the request hook ran a trim; the log had no errors. The model load line read `before=104MB after=283MB grew=+180MB seconds=3.4 arena_max=2`.
+- The cap, forced to 1 MB there: workers logged `worker_recycle`, left and were replaced six times; all 18 requests answered 200, the longest after 2.1 seconds.
+- Not verified: the live server through a store day with processing running. That reading is the proof; Dash row #283 stays open until it holds.
+- Known, not changed: a worker retired by the cap closes the connection it just answered on without saying so in the response (gunicorn's own `--max-requests` path says so first), and two workers over the cap at the same moment retire together.
+- Not in this release: keeping the model out of check-ins; one worker with 16 threads; moving the two whole-truck embeds that run inside a web request to a background thread.
 
 ## [2.370.0] - 2026-12-10
 

@@ -33,6 +33,7 @@ PRODUCT_FLOOR = 0.80      # how close in meaning a product must be (the house fl
 WORD_FLOOR = 0.34         # share of the telling words a line must hold
 MAX_CANDIDATES = 16
 LINES_KEEP_SECONDS = 20   # the truck's lines are read again after this (other people check lines in meanwhile)
+VECTORS_KEEP = 3000        # line vectors kept in this process (about 12 KB each); past this the oldest truck's go
 
 WHY_CODE = 'same code'
 WHY_NEAR = 'close in meaning'
@@ -93,6 +94,8 @@ def order_lines(order_id: int, *, fresh: bool = False) -> list[dict]:
             'text': line_text(standard, r['title'] or '', r['brand'] or ''),
         })
     with _lock:
+        for stale in [k for k, (at, _) in _lines_kept.items() if now - at >= LINES_KEEP_SECONDS]:
+            del _lines_kept[stale]  # other trucks' lines are read again anyway; keeping them only grows the worker
         _lines_kept[order_id] = (now, out)
     return out
 
@@ -125,6 +128,11 @@ def _line_vectors(lines: list[dict]) -> dict[int, list[float]]:
             vectors = _embed([by_key[k] for k in missing])
             with _lock:
                 _vectors_kept.update(zip(missing, vectors))
+                extra = len(_vectors_kept) - VECTORS_KEEP
+                if extra > 0:  # oldest first (a dict keeps insertion order), never this truck's own
+                    wanted = set(keys.values())
+                    for k in [k for k in _vectors_kept if k not in wanted][:extra]:
+                        del _vectors_kept[k]
     with _lock:
         return {lid: _vectors_kept[k] for lid, k in keys.items() if k in _vectors_kept}
 

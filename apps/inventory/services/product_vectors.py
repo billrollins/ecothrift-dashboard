@@ -11,13 +11,17 @@ Vectors from different models are never compared: every query filters on ``model
 from __future__ import annotations
 
 import hashlib
+import os
+import sys
 import threading
+import time
 from functools import lru_cache
 from typing import Iterable, Sequence
 
 from django.db.models import Count, Q, Sum
 from pgvector.django import CosineDistance
 
+from apps.core import memory_trim
 from apps.inventory.models import Product, ProductProfile, ProductVector
 from apps.inventory.services.product_profile import canonical_brand
 
@@ -37,11 +41,21 @@ _loaded = None
 def _load():
     global _loaded
     with _load_lock:  # two request threads arriving cold load one model, not two
-        if _loaded is None:
-            from fastembed import TextEmbedding
+        if _loaded is not None:
+            return _loaded
+        from apps.core.memory_probe import worker_mb
 
-            _loaded = TextEmbedding(MODEL_NAME, threads=ONNX_THREADS, enable_cpu_mem_arena=False)
-        return _loaded
+        before, started = worker_mb(), time.monotonic()
+        from fastembed import TextEmbedding
+
+        _loaded = model = TextEmbedding(MODEL_NAME, threads=ONNX_THREADS, enable_cpu_mem_arena=False)
+    memory_trim.trim(force=True)  # outside the lock: loading leaves freed scratch behind on Linux
+    if before:  # one line per worker (Dash row #283): what the model costs on the server, after the trim
+        after = worker_mb()
+        print(f'embedding_model_loaded pid={os.getpid()} before={before:.0f}MB after={after:.0f}MB '
+              f'grew=+{after - before:.0f}MB seconds={time.monotonic() - started:.1f} '
+              f'arena_max={os.environ.get("MALLOC_ARENA_MAX") or "unset"}', file=sys.stderr, flush=True)
+    return model
 
 
 @lru_cache(maxsize=1)
@@ -56,7 +70,11 @@ def embed_texts(texts: Sequence[str], batch_size: int = EMBED_BATCH) -> list[lis
     """Unit-length vectors for ``texts`` (bge-small output is already normalized)."""
     if not texts:
         return []
-    return [v.tolist() for v in _model().embed(list(texts), batch_size=batch_size)]
+    vectors = [v.tolist() for v in _model().embed(list(texts), batch_size=batch_size)]
+    # Hand the run's freed buffers back after every call (Linux; a no-op elsewhere). With MALLOC_ARENA_MAX=2 (Procfile)
+    # a one-off dyno stayed flat at 239 MB through 451 calls, 2.2 ms a trim (Dash row #283).
+    memory_trim.trim(force=True)
+    return vectors
 
 
 def product_text(product: Product, profile: ProductProfile | None = None) -> str:

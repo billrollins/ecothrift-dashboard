@@ -114,7 +114,7 @@ Load on demand. Do not read them all at session start. When you add, rename or r
 | [`discount-logic.md`](extended/discount-logic.md) | Any register price change: rewards, sales, BOGO, banking, returns |
 | [`documents.md`](extended/documents.md) | PDF upload, field placement, signing wizard, flatten |
 | [`frontend.md`](extended/frontend.md) | React + MUI, pages, routing, React Query, hidden UI |
-| [`heroku-memory.md`](extended/heroku-memory.md) | Heroku memory checks after a deploy that touches pagination, Gunicorn or caching |
+| [`heroku-memory.md`](extended/heroku-memory.md) | Web dyno memory: what grows it (the embedding model, #283), the worker cap in `gunicorn.conf.py`, the memory probe switch, reading the memory log |
 | [`hiring.md`](extended/hiring.md) | Careers page, applications, People → Applicants / Jobs / Interviews / Emails, the careers file, hiring mail and rules, read-before-send, offers, practice runs, onboarding, check-ins, test data |
 | [`inventory-pipeline.md`](extended/inventory-pipeline.md) | PO processing, M3, preprocessing, Item Processor |
 | [`light-box.md`](extended/light-box.md) | Light box check-in station (Processing → Light box): the 100-photo test, photo and barcode matching to manifest lines, its AI rows and results; V2: Print from the phone (one unit checked in, its price tag printed by a desk computer with Print for phones on) |

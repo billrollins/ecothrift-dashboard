@@ -135,6 +135,8 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # Dash row #283: off unless AppSetting core.memory_probe is on; logs the requests that grow a web worker.
+    'apps.core.memory_probe.MemoryProbeMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     # Host-based routing: public storefront on public hosts; dashboard on the dash host.
