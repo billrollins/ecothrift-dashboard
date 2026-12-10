@@ -204,6 +204,61 @@ class TakeBackTests(TruckPalletBase):
         self.assertIsNotNone(TruckPallet.objects.get(purchase_order=order, number=1).arrived_at)
 
 
+class LowerCountTests(TruckPalletBase):
+    """Bill 12-10: lowering the pallet count clears the blank truck slots above it."""
+
+    def _receive(self, order, count):
+        from apps.inventory.models import Receiving
+        from apps.inventory.services.receiving import patch_receiving_draft
+
+        rec, _ = Receiving.objects.get_or_create(purchase_order=order)
+        patch_receiving_draft(rec, {
+            'received_pallet_count': count,
+            'pallets': [{'pallet_number': n, 'damaged': False} for n in range(1, count + 1)],
+        })
+
+    def _numbers(self, order):
+        return list(TruckPallet.objects.filter(purchase_order=order).order_by('number').values_list('number', flat=True))
+
+    def test_lower_count_drops_blank_slots_above_it(self):
+        order, _ = self._order(pallet_ids=('', ''), pallet_count=1)
+        self._receive(order, 4)
+        for n in (3, 4):
+            self.client.post(f'/api/inventory/orders/{order.id}/pallets/record/', {'number': n}, format='json')
+        self.assertEqual(self._numbers(order), [1, 2, 3, 4])
+        self._receive(order, 2)
+        self.assertEqual(self._numbers(order), [1, 2])
+        # Raising it again brings a fresh slot back when the truck list is next read.
+        self._receive(order, 3)
+        ensure_truck_pallets(order)
+        self.assertEqual(self._numbers(order), [1, 2, 3])
+        self.assertIsNone(TruckPallet.objects.get(purchase_order=order, number=3).arrived_at)
+
+    def test_expected_count_still_holds_its_slots(self):
+        order, _ = self._order(pallet_ids=('', ''), pallet_count=3)
+        self._receive(order, 4)
+        ensure_truck_pallets(order)
+        self._receive(order, 1)
+        self.assertEqual(self._numbers(order), [1, 2, 3])
+
+    def test_manifest_pallets_stay(self):
+        order, _ = self._order(pallet_count=0)
+        self._receive(order, 3)
+        ensure_truck_pallets(order)
+        self.assertEqual(self._numbers(order), [1, 2, 3])
+        self._receive(order, 0)
+        self.assertEqual(self._numbers(order), [1, 2])
+
+    def test_stops_at_a_started_slot(self):
+        order, _ = self._order(pallet_ids=('', ''), pallet_count=0)
+        self._receive(order, 3)
+        ensure_truck_pallets(order)
+        self.client.post(f'/api/inventory/orders/{order.id}/pallets/start/', {'code': '#3'}, format='json')
+        self.assertIsNotNone(TruckPallet.objects.get(purchase_order=order, number=3).started_at)
+        self._receive(order, 1)
+        self.assertEqual(self._numbers(order), [1, 2, 3])
+
+
 class ProcessingTests(TruckPalletBase):
     def test_check_in_carries_started_pallet_and_running_missing(self):
         order, rows = self._order()

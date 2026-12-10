@@ -90,13 +90,19 @@ Vendor → PurchaseOrder → CSV upload (S3) → Standardize (expression formula
 - **Bill of lading pages (Bill 12-10: "add a page should be availible for bill of lading for sure"):** the pages are
   the `bol` attachments in id order (`bolPages`).
   - Computer box: shows page 1 with "N pages", **Replace** (page 1) and **+ Page** (several at once, oldest first).
-    The viewer pages through every page ("Bill of lading · page 2 of 3"), and its Replace swaps the open page.
-  - Phone: one **Page n** button per page (tap = replace that page) and **Add page**. An empty box takes several
-    photos as pages. There is no way to take a page off yet.
+    The viewer pages through every page ("Bill of lading · page 2 of 3"), and its Replace swaps the open page;
+    its **Delete page** (asks first) deletes the open page.
+  - Phone: one **Page n** button per page (tap = replace that page) with a bin beside it (asks first, deletes that
+    page), and **Add page**. An empty box takes several photos as pages.
+  - A deleted page is gone for good (`DELETE receiving/photos/<id>/`); the pages after it move up.
 - A pallet pick past pallet 99 says how many photos were left out.
 - **Remove asks first:** the phone calls `pallets/take-back` before lowering the count; a refusal (Processing started
   the pallet, units checked in) keeps the pallet and shows why; no answer at all (no signal, or none within 5 s: `TAKE_BACK_TIMEOUT_MS`) still
   removes it.
+- **A lower count leaves no blank truck slot (Bill 12-10):** any receiving save that sets the count
+  (`patch_receiving_draft`) calls `drop_slots_above_count`. It deletes the truck list's top slots above
+  max(expected, received, manifest ids), top down, and stops at the first one that must stay: a manifest pallet,
+  Processing started it, or units checked in. A typed label on a dropped slot goes with it.
 
 ### Truck pallets (E1, 2026-10-21)
 

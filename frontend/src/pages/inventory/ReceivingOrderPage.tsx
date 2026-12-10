@@ -19,6 +19,7 @@ import {
   createOrderDispute,
   fetchOrdersForReceiving,
   uploadReceivingPhoto,
+  deleteReceivingPhoto,
 } from '../../api/inventory.api';
 import { usePurchaseOrderSurface } from '../../hooks/useInventory';
 import { receivingDetailQueryKey, usePatchReceivingMutation, useReceivingDetail } from '../../hooks/useReceiving';
@@ -291,6 +292,22 @@ export default function ReceivingOrderPage() {
       if (failed) enqueueSnackbar('Photo failed - will retry when online.', { variant: 'warning' });
     },
     [enqueueSnackbar, m, oid, queryClient, runPhotoPipeline],
+  );
+
+  // Bill 12-10: a bill of lading page can be deleted; the pages after it move up.
+  const onDeleteBolPage = useCallback(
+    async (attachmentId: number, page: number) => {
+      if (oid == null) return;
+      try {
+        await deleteReceivingPhoto(oid, attachmentId);
+        enqueueSnackbar(`Page ${page} deleted.`, { variant: 'success' });
+      } catch (e) {
+        const detail = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+        enqueueSnackbar(detail || 'Could not delete the page.', { variant: 'error' });
+      }
+      await queryClient.invalidateQueries({ queryKey: receivingDetailQueryKey(oid) });
+    },
+    [enqueueSnackbar, oid, queryClient],
   );
 
   // One pick of pallet photos (owner 2026-12-09): oldest first, up to 4 on this pallet, the rest 4 to a pallet on the
@@ -581,6 +598,7 @@ export default function ReceivingOrderPage() {
           onIssuesDraftChange={setIssuesDraft}
           onIssuesBlur={() => sendPatch({ issues: issuesDraft })}
           onBolTruckPick={onBolTruckPick}
+          onDeleteBolPage={onDeleteBolPage}
           onPalletPick={onPalletPick}
           onDamaged={onDamaged}
           onRequestComplete={() => void openCompleteDialog()}
@@ -647,6 +665,7 @@ export default function ReceivingOrderPage() {
             onIssuesDraftChange={setIssuesDraft}
             onIssuesBlur={() => sendPatch({ issues: issuesDraft })}
             onBolTruckPick={onBolTruckPick}
+            onDeleteBolPage={onDeleteBolPage}
             onBulkPalletPhotos={onBulkPalletPhotos}
             onPalletPick={onPalletPick}
             onDamaged={onDamaged}

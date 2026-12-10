@@ -10,6 +10,8 @@ import ArrowBackIosNewOutlined from '@mui/icons-material/ArrowBackIosNewOutlined
 import ImageOutlined from '@mui/icons-material/ImageOutlined';
 import PhotoCameraOutlined from '@mui/icons-material/PhotoCameraOutlined';
 import RecyclingOutlined from '@mui/icons-material/RecyclingOutlined';
+import DeleteOutline from '@mui/icons-material/DeleteOutline';
+import { ConfirmDialog } from '../../common/ConfirmDialog';
 
 import type { ChangeEvent } from 'react';
 
@@ -87,6 +89,8 @@ interface Props {
     fileList: FileList | File[] | null,
     opts?: BolTruckPickOptions,
   ) => void;
+  /** Deletes one bill of lading page (Bill 12-10). */
+  onDeleteBolPage: (attachmentId: number, page: number) => void | Promise<void>;
   onBulkPalletPhotos: (files: File[]) => void | Promise<void>;
   onPalletPick: (pallet: number, side: PalletSideId, fileList: FileList | File[] | null) => void | Promise<void>;
   onDamaged: (palletNumber: number, damaged: boolean) => void;
@@ -732,6 +736,7 @@ export default function ReceivingDesktopWorkspace({
   onIssuesDraftChange,
   onIssuesBlur,
   onBolTruckPick,
+  onDeleteBolPage,
   onBulkPalletPhotos,
   onPalletPick,
   onDamaged,
@@ -760,6 +765,9 @@ export default function ReceivingDesktopWorkspace({
   const photoGallery = useMemo(() => buildReceivingPhotoGallery(m), [m]);
   const viewerIndex =
     viewer != null ? galleryIndexForAttachment(photoGallery, viewer.attachmentId) : -1;
+  // The bill of lading page open in the viewer (1-based), or 0: the viewer offers Delete page for it (Bill 12-10).
+  const viewerBolPage = viewer != null ? bolPageList.findIndex((a) => a.id === viewer.attachmentId) + 1 : 0;
+  const [pageToDelete, setPageToDelete] = useState<{ id: number; page: number } | null>(null);
 
   const closeViewer = () => {
     setViewer((prev) => {
@@ -1809,6 +1817,33 @@ export default function ReceivingDesktopWorkspace({
               }
             : undefined
         }
+        extraActions={
+          viewerBolPage > 0 && viewer && !disabled && !m.completed_at ? (
+            <Button
+              color="error"
+              startIcon={<DeleteOutline />}
+              data-testid="receiving-bol-delete-page"
+              onClick={() => setPageToDelete({ id: viewer.attachmentId, page: viewerBolPage })}
+            >
+              Delete page
+            </Button>
+          ) : null
+        }
+      />
+      <ConfirmDialog
+        open={pageToDelete != null}
+        title={`Delete page ${pageToDelete?.page ?? ''}?`}
+        message="The bill of lading page is deleted for good. The pages after it move up."
+        confirmLabel="Delete page"
+        severity="error"
+        onCancel={() => setPageToDelete(null)}
+        onConfirm={() => {
+          const target = pageToDelete;
+          setPageToDelete(null);
+          if (!target) return;
+          closeViewer();
+          void onDeleteBolPage(target.id, target.page);
+        }}
       />
     </Box>
   );

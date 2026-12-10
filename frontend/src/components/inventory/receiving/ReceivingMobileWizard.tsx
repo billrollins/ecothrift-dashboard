@@ -5,6 +5,7 @@ import {
   Card,
   CardContent,
   Chip,
+  IconButton,
   FormControl,
   InputLabel,
   MenuItem,
@@ -18,6 +19,8 @@ import {
   alpha,
 } from '@mui/material';
 import Mic from '@mui/icons-material/Mic';
+import DeleteOutline from '@mui/icons-material/DeleteOutline';
+import { ConfirmDialog } from '../../common/ConfirmDialog';
 
 
 import { useEffect, useState } from 'react';
@@ -68,6 +71,8 @@ interface Props {
     fileList: FileList | File[] | null,
     opts?: BolTruckPickOptions,
   ) => void;
+  /** Deletes one bill of lading page (Bill 12-10). */
+  onDeleteBolPage: (attachmentId: number, page: number) => void | Promise<void>;
   onPalletPick: (pallet: number, side: PalletSideId, fileList: FileList | File[] | null) => void;
   onDamaged: (palletNumber: number, damaged: boolean) => void;
   onRequestComplete: () => void;
@@ -106,6 +111,7 @@ export default function ReceivingMobileWizard(props: Props) {
     onIssuesDraftChange,
     onIssuesBlur,
     onBolTruckPick,
+    onDeleteBolPage,
     onPalletPick,
     onDamaged,
     onRequestComplete,
@@ -116,6 +122,7 @@ export default function ReceivingMobileWizard(props: Props) {
   const warnBg = alpha(theme.palette.warning.main, 0.14);
   const bolOk = hasBol(m);
   const bolPageList = bolPages(m);
+  const [pageToDelete, setPageToDelete] = useState<{ id: number; page: number } | null>(null);
   const truckOk = hasTruck(m);
   const cond = (m.condition || '').trim();
   const locked = !!disabled || !!m.completed_at;
@@ -273,21 +280,32 @@ export default function ReceivingMobileWizard(props: Props) {
               <CardContent>
                 <Typography fontWeight={600}>BOL {bolOk ? '✓' : ''}</Typography>
                 {bolOk ? (
-                  // Bill 12-10: a page button replaces that page (the old one is deleted); Add page adds pages.
+                  // Bill 12-10: a page button replaces that page (the old one is deleted), the bin deletes it;
+                  // Add page adds pages.
                   <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 1, mt: 1 }}>
                     {bolPageList.map((page, i) => (
-                      <AddPhoto
-                        key={page.id}
-                        fullWidth
-                        startIcon={null}
-                        variant="contained"
-                        disabled={locked || uploadingKey === 'bol'}
-                        label={`Page ${i + 1} ✓`}
-                        usedWhere="Receiving"
-                        sx={{ minHeight: 52, fontWeight: 700 }}
-                        data-testid={`receiving-bol-page-${i + 1}`}
-                        onPhotos={(files) => onBolTruckPick('bol', files, { replacePage: i + 1 })}
-                      />
+                      <Box key={page.id} sx={{ display: 'flex', gap: 0.5, minWidth: 0 }}>
+                        <AddPhoto
+                          fullWidth
+                          startIcon={null}
+                          variant="contained"
+                          disabled={locked || uploadingKey === 'bol'}
+                          label={`Page ${i + 1} ✓`}
+                          usedWhere="Receiving"
+                          sx={{ minHeight: 52, fontWeight: 700, minWidth: 0 }}
+                          data-testid={`receiving-bol-page-${i + 1}`}
+                          onPhotos={(files) => onBolTruckPick('bol', files, { replacePage: i + 1 })}
+                        />
+                        <IconButton
+                          aria-label={`Delete page ${i + 1}`}
+                          disabled={locked || uploadingKey === 'bol'}
+                          onClick={() => setPageToDelete({ id: page.id, page: i + 1 })}
+                          sx={{ width: 44, flexShrink: 0, borderRadius: 1, border: 1, borderColor: 'divider' }}
+                          data-testid={`receiving-bol-delete-page-${i + 1}`}
+                        >
+                          <DeleteOutline />
+                        </IconButton>
+                      </Box>
                     ))}
                     <AddPhoto
                       fullWidth
@@ -444,6 +462,19 @@ export default function ReceivingMobileWizard(props: Props) {
           </Box>
         )}
       </Box>
+      <ConfirmDialog
+        open={pageToDelete != null}
+        title={`Delete page ${pageToDelete?.page ?? ''}?`}
+        message="The bill of lading page is deleted for good. The pages after it move up."
+        confirmLabel="Delete page"
+        severity="error"
+        onCancel={() => setPageToDelete(null)}
+        onConfirm={() => {
+          const target = pageToDelete;
+          setPageToDelete(null);
+          if (target) void onDeleteBolPage(target.id, target.page);
+        }}
+      />
     </Box>
   );
 }

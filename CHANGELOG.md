@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.368.1] -->
-<!-- Last reviewed: 2026-12-10 (2.368.1) -->
+<!-- Line 1 release: ## [2.369.0] -->
+<!-- Last reviewed: 2026-12-10 (2.369.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,31 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.369.0] - 2026-12-10
+
+User-facing theme: **Receiving: delete a bill of lading page; a lower pallet count clears blank pallets**
+
+> **For Bill:** You can delete a bill of lading page. On a computer, open the page and press Delete page. On a phone, tap the bin beside the page. Both ask first, and the pages after it move up. When you lower the pallet count, the extra blank pallets leave the truck list. Pallets from the manifest, pallets Processing started and pallets with units stay.
+
+### Added
+- **Receiving: delete a bill of lading page** (Dash Update #281; Bill 12-10: "add a way to delete a bol page, and ability to clear a blank truck slot").
+  - Computer: the photo viewer shows a red **Delete page** while a bill of lading page is open. Phone: a bin sits beside each **Page n** button; tapping Page n still replaces that page.
+  - Both ask first ("Delete page 2?"). The page is deleted for good and the pages after it move up. Deleting the last page puts the empty box back.
+  - Off once receiving is complete (the server also refuses with 409). It uses the existing `DELETE receiving/photos/<id>/`; no server change for this part.
+
+### Fixed
+- **Receiving: a lower pallet count leaves no blank pallet on the truck list.** A save that sets the received count, the pallets or the expected count now drops the truck list's top slots above the largest of expected, received and the manifest's pallet ids (`truck_pallets.drop_slots_above_count`, called from `patch_receiving_draft`).
+  - It works from the top down and stops at the first slot that must stay: a manifest pallet, a pallet Processing started, or one with units checked in. The numbers therefore stay 1..N.
+  - A label typed on a dropped slot goes with it. Raising the count again brings a fresh blank slot.
+  - Covers the computer's count field (which never took pallets back) and the phone's Remove.
+
+### Tests
+- New: `LowerCountTests` (4) in `test_truck_pallets.py`: blank and labelled slots dropped, then the count raised again; the expected count keeps its slots; manifest pallets stay; a started slot stops the drop.
+- Tried in the browser on a local truck (expected 6 pallets, no manifest pallet ids). Computer: count 8 with a label typed on pallet 8, then count 6, left slots 1 to 6; three pages, Delete page on page 2, left the first and third photos as pages 1 and 2. Phone size (375 wide): Cancel deleted nothing; the bin on page 1 moved the next page up; deleting the last page gave the empty box; Next pallet twice then Remove twice dropped slots 8 and 7; Remove below the expected count kept all 6 slots. No sideways scroll.
+- Not verified: a real phone.
+- There before this release, not fixed here: at 800 px wide the photo viewer window scrolls sideways by 4 px (the same on a truck photo, which has no Delete page button).
+- Not in this release: taking a single truck or pallet photo off; an offline pick that needs new pallets.
 
 ## [2.368.1] - 2026-12-10
 

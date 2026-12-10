@@ -210,6 +210,29 @@ def take_back_arrival(order: PurchaseOrder, number: int) -> TruckPallet | None:
     return pallet
 
 
+def drop_slots_above_count(order: PurchaseOrder) -> int:
+    """The pallet count went down (Bill 12-10): the truck's top slots above it go, so no blank pallet is left on the
+    truck list. Taken from the top down; stops at the first slot that must stay (a manifest pallet, units checked in,
+    or Processing started it), so the numbers stay 1..N. Returns how many slots went.
+    """
+    dropped = 0
+    with transaction.atomic():
+        slots = list(
+            TruckPallet.objects.select_for_update().filter(purchase_order=order).order_by('-number'),
+        )
+        if not slots:
+            return 0
+        target = _target_count(order, len(manifest_pallet_codes(order)))
+        for slot in slots:
+            if slot.number <= target or slot.from_manifest or slot.started_at is not None:
+                break
+            if _pallet_has_units(slot):
+                break
+            slot.delete()
+            dropped += 1
+    return dropped
+
+
 def start_pallet(user, order: PurchaseOrder, pallet: TruckPallet) -> TruckPallet:
     """Processing starts (or picks back up) this pallet; the user's check-ins go to it from now on."""
     now = timezone.now()

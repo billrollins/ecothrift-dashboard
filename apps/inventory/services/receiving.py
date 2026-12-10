@@ -132,6 +132,12 @@ def patch_receiving_draft(rec: Receiving, data: dict, _user=None) -> Receiving:
         expected = max(0, min(99, int(data['expected_pallet_count'] or 0)))
         PurchaseOrder.objects.filter(pk=rec.purchase_order_id).update(pallet_count=expected)
 
+    if 'received_pallet_count' in data or 'pallets' in data or 'expected_pallet_count' in data:
+        # A lower count leaves no blank pallet on the truck list (Bill 12-10).
+        from apps.inventory.services.truck_pallets import drop_slots_above_count
+
+        drop_slots_above_count(PurchaseOrder.objects.get(pk=rec.purchase_order_id))
+
     _bump(rec)
     touch_receiving_track_active(rec.purchase_order)
     return rec
