@@ -2,7 +2,9 @@
 
 Web memory (Dash row #283), after each request in a worker:
 1. Freed memory goes back to the system (``malloc_trim(0)``, apps/core/memory_trim.py), at most once every
-   TRIM_EVERY_SECONDS per worker. With MALLOC_ARENA_MAX=2 (the Procfile web line) a trim takes about 2 ms.
+   TRIM_EVERY_SECONDS per worker. With MALLOC_ARENA_MAX=2 (the Procfile web line) a trim takes about 2 ms; since
+   PYTHONMALLOC=malloc joined that line (Python's small objects now live in glibc's heap, so a trim frees them too)
+   5 to 15 ms after a burst of big jobs (one-off dyno, 12-10).
 2. Recycle by memory: a worker whose resident memory is still over WEB_WORKER_MAX_MB after a trim finishes the requests
    it is serving and is replaced by a fresh one (the same path --max-requests uses); the other worker serves meanwhile.
    A floor stops a loop of replacements: never before the worker has lived WEB_WORKER_MIN_MINUTES and served
@@ -17,6 +19,7 @@ Reading memory costs one small file read (/proc/self/statm). Where there is no /
 this does anything, and importing this file outside gunicorn has no effect.
 """
 import os
+import threading
 import time
 
 TRIM_EVERY_SECONDS = 30
@@ -47,6 +50,7 @@ _born: dict[int, float] = {}
 _page_mb: list[float] = []
 _held: list[int] = []  # the lock's file descriptor, kept open (and so held) until this worker exits
 _last_wait_log: list[float] = [0.0]
+_decide = threading.Lock()  # one request thread at a time decides; the others see worker.alive already False
 
 
 def rss_mb() -> float:
@@ -128,6 +132,12 @@ def post_request(worker, req, environ, resp):
     if rss_mb() <= MAX_MB:
         return
     _trim(5)  # over the cap: hand back what is free before deciding
+    with _decide:
+        if worker.alive:
+            _decide_retirement(worker, pid, served, minutes)
+
+
+def _decide_retirement(worker, pid, served, minutes):
     mb = rss_mb()
     if mb <= MAX_MB:
         return

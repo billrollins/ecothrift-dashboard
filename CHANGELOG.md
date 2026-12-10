@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.370.3] -->
-<!-- Last reviewed: 2026-12-10 (2.370.3) -->
+<!-- Line 1 release: ## [2.371.0] -->
+<!-- Last reviewed: 2026-12-10 (2.371.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,31 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.371.0] - 2026-12-10
+
+User-facing theme: **Web server memory: Python's freed memory goes back too**
+
+> **For Bill:** The slow memory growth on the web server gets a fix at its cause: one word in how the server starts. On a spare server the same bursts of work that left 134 MB behind now leave 6. I am watching the live server to confirm it there. The memory check we can switch on is also more detailed; it stays off until you say yes. No screen changes.
+
+### Fixed
+- **Web server: Python's freed memory goes back to the system too** (Dash Update #283). The `Procfile` web line gains `PYTHONMALLOC=malloc`. Cause, measured on one-off Heroku dynos: Python's own small-object allocator hands a 1 MB arena back only when every object in it is gone, and request threads that allocate at the same time share arenas, so after each burst a few survivors pinned more of them. The test: 8 threads each build the public stock feed, then collect and trim, ten rounds. The process stood +27, +43, +67, +74, +83, +97, +112, +123, +124, +134 MB above its quiet level; with `PYTHONMALLOC=malloc` +5, +2, +3, +3, +4, +6. A fixed `MALLOC_MMAP_THRESHOLD_` (128 KB, 64 KB) did not help (+86, +106 after five rounds). Cost measured: the quiet worker is smaller (364 MB, was 387), 200 small requests are as fast (median 0.5 ms), a feed build takes 1.45 s (was 1.40), 8 builds at once 10.0 s a round (was 8.7). A harder run (a trim every second during the builds and a small job looping beside them): +80, +135, +167, +206 MB as it was against +3, +4, +6, +6; a trim then takes 7 to 15 ms (1 ms before); the small job's 99th-percentile pause is 83 ms (71 before) and its longest 683 ms (246 before; one sample each).
+- **Web server: one `worker_recycle` line per retirement.** On a forced ceiling test several request threads of one worker each wrote it; the retire decision now runs one thread at a time and checks the worker is still alive first.
+
+### Added
+- **Memory probe: what kind of memory, and which request types add up** (Dash Update #283). AppSetting `core.memory_probe`: "on" = 5 MB single-request bar as before, a number = that bar in MB. Still off by default; turning it on needs Bill's yes.
+  - The single-request line adds `anon=` and `file=` (the program's own memory against code and files).
+  - Once a minute per worker: `memory_probe_worker` with resident, anon, file, shmem, swap, threads, requests served, seconds since the last trim, glibc's own count (mallinfo2: arena, used, free, mmap) and Python's (allocated blocks, tracked objects).
+  - Every 5 minutes per worker: `memory_probe_paths`, the top 10 request types by net growth (count, requests that overlapped another, net, anon, file, growth only, largest) and a total against the worker's own change. Catches a creep that never crosses the bar. At most 200 types kept.
+  - No query strings, never raises into a request. Paths have whole-number parts replaced by N; a part that mixes letters and digits (an item code) is still written as it is, as the router log already does.
+
+### Tests
+- `test_memory_probe.py`: 13 probe tests (off reads and logs nothing; the bar from the setting; the three lines and their fields; sums catch 10 x 1 MB under the bar; the table is bounded; a failing probe never touches the request) and one more worker test (5 threads race past the ceiling: exactly one `worker_recycle` line). `test_memory_trim.py` pins both words of the Procfile web line.
+- Server smoke test on one-off Heroku dynos (the real slug, gunicorn 26.2.0, the Procfile web line as shipped, the probe forced on in the dyno's private copy): 3 runs, 2 with the new start line and 1 control with the old one, each 25 of 26 checks. With the new line the master and both workers carry both words; about 850 requests a run all answered 200 while four workers retired in turn, 60 s apart, never two at once; the probe's three lines appear with every field a number and no query string; on the forced ceiling there is one `worker_recycle` line per retiring worker (20 of 20, 19 of 19, 18 of 18). The check that fails in all three, control included: "no request waited 5 s or more" (one request, 6.01 s each run). Cause: `post_request` retires the worker after the response has already promised keep-alive, and gunicorn then closes each such connection on the worker's main thread, waiting up to 2 s for the other side (`util.close_graceful`), one after another; a request on a connection further back waits its turn. The test's clients keep their connections open through that close. Not fixed in this release.
+- What a quiet worker is made of, measured the same way: Django and every app 103 MB, the first request (URLs, every view) +98, the public stock feed +19, the matching model +169 = 390 MB before any real work. So the 470 MB cap leaves a worker about 80 MB.
+- Live on v2.370.2 and v2.370.3 (3:45 to 4:30 PM, the old start line): 6 worker swaps, each worker gone after 30 s, 0 over-limit warnings (R14), 0 server errors, 0 router error lines, peak 930 MB of 1,024. A worker reached the 470 MB cap after 9 to 17 minutes. In the six swap windows two requests took over 1.5 s and neither looks like a wait behind a closing connection: a product suggestion that began after the old worker had gone (4.6 s) and a whole-truck load at its usual time (1.5 s).
+- Found, not changed: what makes the bursts. The processing page asks for the whole truck (about 1.1 MB, 1.3 to 1.6 s) 69 times over 50 KB in 65 minutes this afternoon: on each scan (the scan clears the search, and the list without a search is stale after 30 seconds), on each pause while typing a search, and when a product is saved. A check-in by itself does not reload it. Every worker also rebuilds the public stock feed every 5 minutes (45 MB of scratch at its peak on the PC).
+- Not verified: a store day on the new setting. The 470 MB cap, the 5-minute floor and the one-at-a-time lock stay as they are; the cap is retuned once live numbers show where a worker settles.
 
 ## [2.370.3] - 2026-12-10
 

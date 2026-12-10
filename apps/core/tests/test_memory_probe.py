@@ -11,45 +11,153 @@ from django.test import RequestFactory, SimpleTestCase
 from apps.core import memory_probe
 
 
+def status(total: float, anon: float = 0.0, file: float = 0.0) -> dict:
+    """A /proc/self/status reading (MB): resident = total, no swap."""
+    return {'rss': total, 'anon': anon, 'file': file, 'shmem': 1.0, 'swap': 0.0, 'threads': 30}
+
+
 class MemoryProbeTests(SimpleTestCase):
     def setUp(self):
-        memory_probe._switch = None
+        self.clock = [1000.0]
+        self.reset()
+        self.addCleanup(self.reset)
         self.request = RequestFactory().get('/api/inventory/orders/461/processing-workspace/?search=lamp')
 
-    def tearDown(self):
+    def reset(self):
         memory_probe._switch = None
+        memory_probe._inflight = 0
+        memory_probe._served = 0
+        memory_probe._paths.clear()
+        memory_probe._window.clear()
+        memory_probe._last_worker_line[0] = 0.0
 
-    def run_probe(self, *, on: bool, readings: list[float]):
-        middleware = memory_probe.MemoryProbeMiddleware(lambda request: HttpResponse('ok'))
-        with mock.patch.object(memory_probe, 'probe_on', return_value=on), \
-                mock.patch.object(memory_probe, 'worker_mb', side_effect=readings), \
+    def run_probe(self, *, bar: float = 5.0, readings: list, request=None, app=None):
+        """One request; ``readings`` = the before and after /proc readings. Returns the lines written."""
+        middleware = memory_probe.MemoryProbeMiddleware(app or (lambda request: HttpResponse('ok')))
+        with mock.patch.object(memory_probe, 'probe_bar', return_value=bar), \
+                mock.patch.object(memory_probe, 'read_status', side_effect=readings), \
+                mock.patch.object(memory_probe.time, 'monotonic', side_effect=lambda: self.clock[0]), \
                 mock.patch('builtins.print') as printed:
-            response = middleware(self.request)
+            response = middleware(request or self.request)
         self.assertEqual(response.status_code, 200)
-        return printed
+        for call in printed.call_args_list:
+            self.assertIs(call.kwargs['file'], sys.stderr)
+        return [call.args[0] for call in printed.call_args_list]
+
+    def only(self, lines, prefix):
+        return [line for line in lines if line.startswith(prefix + ' ')]
 
     def test_off_reads_nothing_and_logs_nothing(self):
-        printed = self.run_probe(on=False, readings=[])
-        printed.assert_not_called()
+        self.assertEqual(self.run_probe(bar=0.0, readings=[]), [])
 
-    def test_growth_over_the_bar_logs_one_line_without_ids_or_query(self):
-        printed = self.run_probe(on=True, readings=[400.0, 423.4])
-        line = printed.call_args.args[0]
-        self.assertIn('memory_probe grew=+23.4MB now=423MB', line)
-        self.assertIn('GET /api/inventory/orders/N/processing-workspace/', line)
+    def test_growth_over_the_bar_logs_one_line_with_anon_and_file_without_ids_or_query(self):
+        lines = self.only(self.run_probe(readings=[status(400, 300, 80), status(423.4, 321, 82.4)]), 'memory_probe')
+        self.assertEqual(len(lines), 1)
+        line = lines[0]
+        self.assertIn('memory_probe grew=+23.4MB now=423MB anon=+21.0MB file=+2.4MB', line)
+        self.assertIn('inflight=1', line)
+        self.assertTrue(line.endswith('GET /api/inventory/orders/N/processing-workspace/'), line)
         self.assertNotIn('461', line)
         self.assertNotIn('lamp', line)
-        self.assertIs(printed.call_args.kwargs['file'], sys.stderr)
         self.assertEqual(memory_probe._inflight, 0)
 
-    def test_small_growth_logs_nothing(self):
-        printed = self.run_probe(on=True, readings=[400.0, 404.0])
-        printed.assert_not_called()
+    def test_small_growth_logs_no_request_line(self):
+        self.assertEqual(self.only(self.run_probe(readings=[status(400), status(404)]), 'memory_probe'), [])
 
-    def test_switch_is_off_without_proc(self):
-        with mock.patch('apps.core.middleware._read_switch', return_value=True), \
+    def test_the_bar_comes_from_the_setting(self):
+        self.assertEqual(len(self.only(self.run_probe(bar=1.0, readings=[status(400), status(402)]), 'memory_probe')), 1)
+        for value, bar in (('on', 5.0), ('ON', 5.0), (True, 5.0), ({'value': 'on'}, 5.0), ('on 2', 2.0), ('2.5', 2.5),
+                           ('off', 0.0), ('', 0.0), (None, 0.0), ('0', 0.0), ('-1', 0.0), ('lots', 0.0)):
+            self.assertEqual(memory_probe._bar(value), bar, value)
+
+    def test_without_proc_it_is_off_and_reads_no_setting(self):
+        with mock.patch.object(memory_probe, '_read_setting') as read, \
                 mock.patch.object(memory_probe.os.path, 'exists', return_value=False):
             self.assertFalse(memory_probe.probe_on())
+        read.assert_not_called()
+
+    def test_the_worker_line_at_most_once_a_minute(self):
+        first = self.only(self.run_probe(readings=[status(400), status(401, 330, 60)]), 'memory_probe_worker')
+        self.assertEqual(len(first), 1)
+        self.assertIn('rss=401MB anon=330MB file=60MB shmem=1MB swap=0MB threads=30 requests=1 last_trim_s=', first[0])
+        self.clock[0] += 59
+        self.assertEqual(self.only(self.run_probe(readings=[status(401), status(401)]), 'memory_probe_worker'), [])
+        self.clock[0] += 1
+        again = self.only(self.run_probe(readings=[status(401), status(402)]), 'memory_probe_worker')
+        self.assertIn('requests=3', again[0])
+
+    def test_the_worker_line_ends_with_malloc_and_python_counts_read_outside_the_lock(self):
+        held = []
+
+        def tail():
+            held.append(memory_probe._lock.locked())
+            return 'malloc_arena=180MB malloc_used=150MB malloc_free=30MB malloc_mmap=12MB py_blocks=7 gc_objects=9'
+
+        with mock.patch.object(memory_probe, '_worker_tail', side_effect=tail):
+            line = self.only(self.run_probe(readings=[status(400), status(401)]), 'memory_probe_worker')[0]
+        self.assertTrue(line.endswith(' malloc_free=30MB malloc_mmap=12MB py_blocks=7 gc_objects=9'), line)
+        self.assertEqual(held, [False])
+
+    def test_malloc_numbers_from_glibc_and_dashes_without_it(self):
+        info = memory_probe._MallInfo2(arena=180 * 2**20, uordblks=150 * 2**20, fordblks=30 * 2**20, hblkhd=12 * 2**20)
+        with mock.patch.object(memory_probe, '_mallinfo_fn', [lambda: info]):
+            self.assertEqual(memory_probe.malloc_numbers(), {'arena': 180.0, 'used': 150.0, 'free': 30.0, 'mmap': 12.0})
+            self.assertIn('malloc_arena=180MB malloc_used=150MB malloc_free=30MB malloc_mmap=12MB',
+                          memory_probe._worker_tail())
+        with mock.patch.object(memory_probe, '_mallinfo_fn', []), mock.patch.object(memory_probe.sys, 'platform', 'win32'):
+            self.assertEqual(memory_probe.malloc_numbers(), {})
+            self.assertIn('malloc_arena=- malloc_used=- malloc_free=- malloc_mmap=-', memory_probe._worker_tail())
+        with mock.patch.object(memory_probe, '_mallinfo_fn', [mock.Mock(side_effect=OSError)]):
+            self.assertEqual(memory_probe.malloc_numbers(), {})
+        py = memory_probe.python_numbers()
+        self.assertGreater(py['blocks'], 0)
+        self.assertGreater(py['objects'], 0)
+
+    def test_path_sums_catch_a_creep_under_the_bar_and_start_again(self):
+        work = RequestFactory().get('/api/inventory/orders/461/processing-workspace/')
+        mine = RequestFactory().get('/api/routines/runs/mine/')
+        self.run_probe(readings=[status(400), status(401)], request=RequestFactory().get('/api/texting/status/'))  # opens the window at 401
+        for i in range(10):
+            self.run_probe(readings=[status(401 + i), status(402 + i, 0.8, 0.2)], request=work)  # +1 MB, under the bar
+        self.run_probe(readings=[status(411), status(410.5)], request=mine)  # a shrink counts in net
+        self.clock[0] += memory_probe.PATHS_EVERY
+        lines = self.only(self.run_probe(readings=[status(410.5), status(410.5)], request=mine), 'memory_probe_paths')
+        self.assertIn('rank=1 n=10 shared=0 net=+10.0MB anon=+8.0MB file=+2.0MB grew=+10.0MB max=+1.0MB '
+                      'GET /api/inventory/orders/N/processing-workspace/', lines[0])
+        self.assertTrue(any('net=-0.5MB' in line and line.endswith('GET /api/routines/runs/mine/') for line in lines))
+        total = lines[-1]
+        self.assertIn('total n=13 net=+10.5MB', total)
+        self.assertIn('worker_change=+9.5MB paths=3', total)
+        self.assertFalse(any('461' in line for line in lines))
+        self.assertEqual(memory_probe._paths, {})
+
+    def test_the_table_is_bounded(self):
+        with mock.patch.object(memory_probe, 'PATHS_MAX', 2):
+            for path in ('/a/', '/b/', '/c/', '/d/'):
+                self.run_probe(readings=[status(400), status(401)], request=RequestFactory().get(path))
+        self.assertEqual(set(memory_probe._paths), {'GET /a/', 'GET /b/', '(other)'})
+        self.assertEqual(memory_probe._paths['(other)'][0], 2)
+
+    def test_a_request_ending_while_another_runs_is_counted_as_shared(self):
+        memory_probe._inflight = 1  # another thread's request is running
+        lines = self.run_probe(readings=[status(400), status(410)])
+        self.assertIn('inflight=2', self.only(lines, 'memory_probe')[0])
+        self.assertEqual(memory_probe._paths['GET /api/inventory/orders/N/processing-workspace/'][1], 1)
+        self.assertEqual(memory_probe._inflight, 1)
+
+    def test_a_failing_probe_never_touches_the_request(self):
+        with mock.patch.object(memory_probe, '_record', side_effect=RuntimeError('boom')):
+            self.assertEqual(self.run_probe(readings=[status(400), status(430)]), [])
+        self.assertEqual(memory_probe._inflight, 0)
+
+    def test_read_status_parses_proc_and_worker_mb_adds_swap(self):
+        text = ('Name:\tgunicorn\nVmRSS:\t  409600 kB\nRssAnon:\t  307200 kB\nRssFile:\t   81920 kB\n'
+                'RssShmem:\t    1024 kB\nVmSwap:\t   10240 kB\nThreads:\t30\n')
+        with mock.patch('builtins.open', mock.mock_open(read_data=text)):
+            got = memory_probe.read_status()
+            self.assertEqual(got, {'rss': 400.0, 'anon': 300.0, 'file': 80.0, 'shmem': 1.0, 'swap': 10.0, 'threads': 30})
+            self.assertEqual(memory_probe.worker_mb(), 410.0)
+        self.assertEqual(memory_probe.read_status(), {})  # no /proc here
 
 
 class LightBoxCacheTests(SimpleTestCase):
@@ -235,6 +343,27 @@ class WorkerRecycleTests(SimpleTestCase):
         self.assertEqual(sum(w.log.info.call_count for w in workers), 1)
         self.hook_globals['_last_wait_log'][0] -= 31
         self.assertEqual(self.run_hook(rss=520, minutes=30, served=900).log.info.call_count, 1)
+
+    def test_threads_of_one_worker_over_the_ceiling_write_one_line(self):
+        import os
+        import threading
+        import time
+
+        worker = self.worker(900)
+        self.hook_globals['_born'][os.getpid()] = time.monotonic() - 30 * 60
+        both_past_the_check = threading.Barrier(5)
+
+        def trim(every):
+            if every == 5:
+                both_past_the_check.wait(timeout=5)  # all five threads are past "worker.alive" before any decides
+
+        with mock.patch.dict(self.hook_globals, {'rss_mb': lambda: 600.0, '_trim': trim}):
+            threads = [threading.Thread(target=self.conf['post_request'], args=(worker, None, {}, None)) for _ in range(5)]
+            [t.start() for t in threads]
+            [t.join(timeout=10) for t in threads]
+        self.assertFalse(worker.alive)
+        recycle = [c for c in worker.log.info.call_args_list if c.args[0].startswith('worker_recycle ')]
+        self.assertEqual(len(recycle), 1)
 
     def release_lock_only(self):
         import os

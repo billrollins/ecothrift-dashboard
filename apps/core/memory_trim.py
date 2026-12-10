@@ -56,3 +56,8 @@ def trim(*, force: bool = False, every: float = EVERY_SECONDS) -> bool:
         return False
     finally:
         _lock.release()
+
+
+def seconds_since_last() -> float | None:
+    """Seconds since a trim last ran in this process; None if none has (the memory probe's worker line)."""
+    return time.monotonic() - _last if _last else None

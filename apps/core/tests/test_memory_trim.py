@@ -75,4 +75,10 @@ class GunicornHookTests(SimpleTestCase):
 
     def test_the_procfile_web_line_limits_glibc_to_two_arenas(self):
         web = [line for line in (Path(settings.BASE_DIR) / 'Procfile').read_text().splitlines() if line.startswith('web:')]
-        self.assertTrue(web[0].startswith('web: MALLOC_ARENA_MAX=2 gunicorn '))
+        self.assertIn(' MALLOC_ARENA_MAX=2 ', web[0].split(' gunicorn ')[0] + ' ')
+
+    def test_the_procfile_web_line_turns_off_pythons_small_object_allocator(self):
+        # Dash row #283: with pymalloc, bursts of big concurrent jobs left a worker 134 MB bigger after 10 rounds
+        # (one-off dyno, 12-10); with PYTHONMALLOC=malloc the trims hand it back (+6 MB).
+        web = [line for line in (Path(settings.BASE_DIR) / 'Procfile').read_text().splitlines() if line.startswith('web:')]
+        self.assertTrue(web[0].startswith('web: MALLOC_ARENA_MAX=2 PYTHONMALLOC=malloc gunicorn '))
