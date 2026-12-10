@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ReceivingAttachmentDTO, ReceivingDetailDTO } from '../types/inventory.types';
-import { buildReceivingPhotoGallery, galleryIndexForAttachment, palletSidePhoto } from './receivingPhotoGallery';
+import {
+  bolPages, buildReceivingPhotoGallery, galleryIndexForAttachment, palletSidePhoto, truckPhoto,
+} from './receivingPhotoGallery';
 
 function att(
   partial: Partial<ReceivingAttachmentDTO> & Pick<ReceivingAttachmentDTO, 'id' | 'kind'>,
@@ -90,5 +92,24 @@ describe('buildReceivingPhotoGallery', () => {
     expect(palletSidePhoto(rec, 1, 'front')?.id).toBe(8);
     expect(galleryIndexForAttachment(gallery, 8)).toBe(0);
     expect(palletSidePhoto(rec, 1, 'back')).toBeUndefined();
+  });
+
+  it('a bill of lading with pages lists every page in order; the truck shows its newest', () => {
+    const rec = receiving(
+      [
+        att({ id: 12, kind: 'bol' }),
+        att({ id: 3, kind: 'truck' }),
+        att({ id: 7, kind: 'bol' }),
+        att({ id: 9, kind: 'truck' }),
+      ],
+      0,
+    );
+    expect(bolPages(rec).map((a) => a.id)).toEqual([7, 12]);
+    expect(truckPhoto(rec)?.id).toBe(9);
+    const gallery = buildReceivingPhotoGallery(rec);
+    expect(gallery.map((g) => g.attachment.id)).toEqual([7, 12, 9]);
+    expect(gallery.map((g) => g.title)).toEqual([
+      'Bill of lading · page 1 of 2', 'Bill of lading · page 2 of 2', 'Truck photo',
+    ]);
   });
 });

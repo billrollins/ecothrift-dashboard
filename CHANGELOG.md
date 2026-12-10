@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.367.1] -->
-<!-- Last reviewed: 2026-12-09 (2.367.1) -->
+<!-- Line 1 release: ## [2.368.0] -->
+<!-- Last reviewed: 2026-12-10 (2.368.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,35 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.368.0] - 2026-12-10
+
+User-facing theme: **Receiving: bill of lading pages; Replace deletes the old photo**
+
+> **For Bill:** The bill of lading can now have more than one page: + Page on a computer, Add page on a phone. Replace now deletes the old photo on every receiving photo, the truck photo included. Hidden copies left by the earlier Replace are cleared the next time that photo is replaced or rotated. There is no way yet to take a page off. Not yet tried on a real phone.
+
+### Added
+- Receiving (Dash Update #281): **bill of lading pages** (Bill 12-10: "add a page should be availible for bill of lading for sure").
+  - Computer: the box shows page 1 with an "N pages" mark, **Replace** (page 1) and **+ Page** (several at once, oldest first). The empty box takes several photos. The photo viewer pages through every page ("Bill of lading · page 2 of 3"), and its Replace swaps the open page.
+  - Phone: one **Page n** button per page (a tap replaces that page) and **Add page**.
+- A pallet pick past pallet 99 now says how many photos were left out.
+
+### Changed
+- **Replace deletes the old photo, on every receiving photo** (Bill 12-10: "all photos need to be replacable in such the old is deleted"). The truck photo's Replace now replaces; before, it saved a hidden second photo and kept showing the first.
+- A Replace, and a Crop / Rotate save in the viewer, also delete the hidden older copies of that truck photo or pallet side that the old Replace left. This reverses v2.367.1, which kept those copies. A bill of lading keeps all its pages.
+- `POST /inventory/orders/{id}/receiving/photos/`: `replace=1` works for every kind (`slot_photo_to_replace`); `page` picks the bill of lading page (default 1; a page that does not exist is added).
+- The truck box and the viewer show the truck's newest photo. The header photo count counts every bill of lading page.
+- Docs: `.ai/extended/inventory-pipeline.md`.
+
+### Tests
+- New: four API tests (a pallet side's and the truck's Replace delete old copies; bill of lading pages add and one page is replaced; the viewer's Replace also deletes old copies) and one for the viewer's list (pages in order, the truck's newest).
+- Checked in the browser on a local order.
+  - Computer: two photos into the empty bill of lading box became pages 1 and 2, oldest first; + Page made 3; Replace swapped page 1 and kept its row; the viewer read "page 1 of 3", Next went to page 2, and its Replace swapped page 2.
+  - Truck: Replace kept one row. With a hidden older copy, Replace left only the new photo.
+  - Pallet side with a hidden older copy: Rotate and Save left one photo.
+  - Phone size: Page 2 was replaced in place; Add page with two photos made pages 4 and 5, oldest first; the truck's Replace kept one row; no sideways scroll.
+- Not tried: a real phone.
+- Not built: taking a photo or a page off; an offline pick that needs new pallets; the blank truck slot above a lowered count.
 
 ## [2.367.1] - 2026-12-09
 

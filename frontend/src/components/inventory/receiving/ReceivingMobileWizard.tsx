@@ -30,6 +30,7 @@ import { manifestHasPallets } from './nextPallet';
 import { ReceivingNextPalletSheet } from './ReceivingNextPalletSheet';
 import { ReceivingPalletLabelField } from './ReceivingPalletLabelField';
 import { rcvSurface } from './receivingTheme';
+import { bolPages, type BolTruckPickOptions } from '../../../utils/receivingPhotoGallery';
 
 /** What Next pallet records: `record` marks the pallet arrived on the truck's ledger, with its label when known. */
 export type NextPalletChoice = { record: true; code?: string } | { record: false };
@@ -62,7 +63,11 @@ interface Props {
   onConditionChange: (v: NonNullable<ReceivingDetailDTO['condition']>) => void;
   onIssuesDraftChange: (v: string) => void;
   onIssuesBlur: () => void;
-  onBolTruckPick: (kind: Exclude<PendingPhotoKind, 'pallet_side'>, fileList: FileList | File[] | null) => void;
+  onBolTruckPick: (
+    kind: Exclude<PendingPhotoKind, 'pallet_side'>,
+    fileList: FileList | File[] | null,
+    opts?: BolTruckPickOptions,
+  ) => void;
   onPalletPick: (pallet: number, side: PalletSideId, fileList: FileList | File[] | null) => void;
   onDamaged: (palletNumber: number, damaged: boolean) => void;
   onRequestComplete: () => void;
@@ -110,6 +115,7 @@ export default function ReceivingMobileWizard(props: Props) {
   const theme = useTheme();
   const warnBg = alpha(theme.palette.warning.main, 0.14);
   const bolOk = hasBol(m);
+  const bolPageList = bolPages(m);
   const truckOk = hasTruck(m);
   const cond = (m.condition || '').trim();
   const locked = !!disabled || !!m.completed_at;
@@ -266,21 +272,56 @@ export default function ReceivingMobileWizard(props: Props) {
             <Card variant="outlined" sx={{ mb: 2, bgcolor: bolOk ? undefined : warnBg }}>
               <CardContent>
                 <Typography fontWeight={600}>BOL {bolOk ? '✓' : ''}</Typography>
-                <AddPhoto
-                  variant="text"
-                  disabled={disabled || !!m.completed_at}
-                  usedWhere="Receiving"
-                  onPhotos={(files) => onBolTruckPick('bol', files)}
-                />
+                {bolOk ? (
+                  // Bill 12-10: a page button replaces that page (the old one is deleted); Add page adds pages.
+                  <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 1, mt: 1 }}>
+                    {bolPageList.map((page, i) => (
+                      <AddPhoto
+                        key={page.id}
+                        fullWidth
+                        startIcon={null}
+                        variant="contained"
+                        disabled={locked || uploadingKey === 'bol'}
+                        label={`Page ${i + 1} ✓`}
+                        usedWhere="Receiving"
+                        sx={{ minHeight: 52, fontWeight: 700 }}
+                        data-testid={`receiving-bol-page-${i + 1}`}
+                        onPhotos={(files) => onBolTruckPick('bol', files, { replacePage: i + 1 })}
+                      />
+                    ))}
+                    <AddPhoto
+                      fullWidth
+                      startIcon={null}
+                      variant="outlined"
+                      disabled={locked || uploadingKey === 'bol'}
+                      label="Add page"
+                      multiple
+                      usedWhere="Receiving"
+                      sx={{ minHeight: 52, fontWeight: 700 }}
+                      data-testid="receiving-bol-add-page"
+                      onPhotos={(files) => onBolTruckPick('bol', files)}
+                    />
+                  </Box>
+                ) : (
+                  <AddPhoto
+                    variant="text"
+                    disabled={locked}
+                    usedWhere="Receiving"
+                    multiple
+                    onPhotos={(files) => onBolTruckPick('bol', files)}
+                  />
+                )}
               </CardContent>
             </Card>
             <Card variant="outlined" sx={{ bgcolor: truckOk ? undefined : warnBg }}>
               <CardContent>
                 <Typography fontWeight={600}>Truck / trailer {truckOk ? '✓' : ''}</Typography>
+                {/* A photo picked when the truck already has one replaces it (the old one is deleted). */}
                 <AddPhoto
                   variant="text"
                   disabled={disabled || !!m.completed_at}
                   usedWhere="Receiving"
+                  label={truckOk ? 'Replace' : undefined}
                   onPhotos={(files) => onBolTruckPick('truck', files)}
                 />
               </CardContent>

@@ -183,6 +183,7 @@ from apps.inventory.services.receiving_photos import (
     delete_attachment_storage,
     replace_receiving_photo,
     save_receiving_photo,
+    slot_photo_to_replace,
 )
 from apps.inventory.services import sale_facts
 from apps.inventory.services.manifest_meta import compute_category_count
@@ -3301,17 +3302,16 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
                 {'detail': f'Could not read file: {e}', 'code': 'storage_error'},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
-        # A photo picked for a pallet side that already has one is a Replace (#281, 12-09): it swaps the photo of
-        # that side's newest attachment (the one shown) instead of adding a hidden second one. Older duplicates
-        # from before stay as they are; only the Replace itself changes a photo.
+        # Replace (#281): `replace=1` swaps the photo shown in that slot (a pallet side's or the truck's newest, or a
+        # bill of lading's page `page`, default 1) instead of adding a hidden second one. Bill 12-10: the old photo is
+        # deleted, and so are the slot's older hidden copies (`drop_older_copies`; a bill of lading keeps its pages).
         replacing = None
-        if kind == 'pallet_side' and str(request.data.get('replace') or '').lower() in ('1', 'true'):
-            replacing = (
-                rec.attachments.filter(kind='pallet_side', pallet_number=pallet_number, side=side)
-                .select_related('s3_file', 'thumbnail_file')
-                .order_by('-id')
-                .first()
-            )
+        if str(request.data.get('replace') or '').lower() in ('1', 'true'):
+            try:
+                page = int(request.data.get('page') or 1)
+            except (TypeError, ValueError):
+                page = 1
+            replacing = slot_photo_to_replace(rec, kind, pallet_number=pallet_number, side=side, page=page)
         try:
             if replacing is not None:
                 saved = replace_receiving_photo(

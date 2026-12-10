@@ -2185,6 +2185,8 @@ export function uploadReceivingPhoto(
     filename?: string;
     /** Pallet side that already has a photo: swap it (the server keeps one shown photo per side). */
     replace?: boolean;
+    /** With `replace` on a bill of lading: the page to swap (1 = first added). */
+    page?: number;
   },
 ): Promise<{ data: import('../types/inventory.types').ReceivingAttachmentDTO }> {
   const formData = new FormData();
@@ -2196,6 +2198,7 @@ export function uploadReceivingPhoto(
   if (fields.pallet_number != null) formData.append('pallet_number', String(fields.pallet_number));
   if (fields.side != null && fields.side !== '') formData.append('side', fields.side);
   if (fields.replace) formData.append('replace', '1');
+  if (fields.replace && fields.page != null) formData.append('page', String(fields.page));
 
   type Att = import('../types/inventory.types').ReceivingAttachmentDTO;
   return api.post<Att>(`/inventory/orders/${orderId}/receiving/photos/`, formData, {

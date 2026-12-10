@@ -34,6 +34,7 @@ import { useRecordTruckPallet, useTakeBackTruckPallet, useTruckPallets } from '.
 import { manifestHasPallets } from '../../components/inventory/receiving/nextPallet';
 import { planPalletPhotos } from '../../components/inventory/receiving/palletPick';
 import { oldestFirst } from '../../components/inventory/receiving/photoTakenAt';
+import type { BolTruckPickOptions } from '../../utils/receivingPhotoGallery';
 import { useReceivingTouchLayout } from '../../components/inventory/receiving/useReceivingTouchLayout';
 import { PageHead } from '../../components/layout/PageHead';
 import type {
@@ -121,6 +122,7 @@ export default function ReceivingOrderPage() {
           pallet_number: meta.palletNumber,
           side: meta.side,
           replace: meta.replace,
+          page: meta.page,
         });
       });
       await queryClient.invalidateQueries({ queryKey: receivingDetailQueryKey(oid) });
@@ -231,7 +233,11 @@ export default function ReceivingOrderPage() {
   );
 
   const runPhotoPipeline = useCallback(
-    async (kind: PendingPhotoKind, file: File, extra?: { palletNumber?: number; side?: string; replace?: boolean }) => {
+    async (
+      kind: PendingPhotoKind,
+      file: File,
+      extra?: { palletNumber?: number; side?: string; replace?: boolean; page?: number },
+    ) => {
       if (oid == null || !Number.isFinite(oid)) return;
       const blob = await compressImageToJpeg(file);
       const clientPhotoId = crypto.randomUUID();
@@ -249,6 +255,7 @@ export default function ReceivingOrderPage() {
           palletNumber: extra?.palletNumber,
           side: extra?.side,
           ...(extra?.replace ? { replace: true } : {}),
+          ...(extra?.page != null ? { page: extra.page } : {}),
         });
         await drainOnline();
       } finally {
@@ -258,17 +265,32 @@ export default function ReceivingOrderPage() {
     [drainOnline, oid],
   );
 
+  // Bill 12-10: every photo can be replaced (the old one is deleted) and a bill of lading takes more pages.
+  // Truck: a pick on a filled box replaces it. Bill of lading: `replacePage` replaces that page; otherwise each
+  // picked photo is a new page, oldest first.
   const onBolTruckPick = useCallback(
-    async (kind: 'bol' | 'truck', files: FileList | File[] | null) => {
-      const f = files?.[0];
-      if (!f) return;
-      try {
-        await runPhotoPipeline(kind, f);
-      } catch {
-        enqueueSnackbar('Photo failed - will retry when online.', { variant: 'warning' });
+    async (kind: 'bol' | 'truck', files: FileList | File[] | null, opts?: BolTruckPickOptions) => {
+      const picked = Array.from(files ?? []);
+      if (!picked.length || oid == null) return;
+      const cur = queryClient.getQueryData<ReceivingDetailDTO>(receivingDetailQueryKey(oid)) ?? m;
+      const replacePage = kind === 'bol' ? opts?.replacePage : undefined;
+      const truckFilled = kind === 'truck' && !!cur?.attachments.some((a) => a.kind === 'truck');
+      const photos = kind === 'bol' && replacePage == null ? await oldestFirst(picked) : picked.slice(0, 1);
+      let failed = false;
+      for (const f of photos) {
+        try {
+          await runPhotoPipeline(
+            kind,
+            f,
+            replacePage != null ? { replace: true, page: replacePage } : truckFilled ? { replace: true } : undefined,
+          );
+        } catch {
+          failed = true;
+        }
       }
+      if (failed) enqueueSnackbar('Photo failed - will retry when online.', { variant: 'warning' });
     },
-    [runPhotoPipeline, enqueueSnackbar],
+    [enqueueSnackbar, m, oid, queryClient, runPhotoPipeline],
   );
 
   // One pick of pallet photos (owner 2026-12-09): oldest first, up to 4 on this pallet, the rest 4 to a pallet on the
@@ -317,6 +339,10 @@ export default function ReceivingOrderPage() {
         }
       }
       if (failed) enqueueSnackbar('Photos saved locally - syncing when connection allows.', { variant: 'info' });
+      const left = photos.length - plan.slots.length;
+      if (left > 0) {
+        enqueueSnackbar(`${left} photo${left === 1 ? '' : 's'} not added: pallets stop at 99.`, { variant: 'warning' });
+      }
       if (plan.pallets > received) {
         const added = plan.pallets === received + 1 ? `Pallet ${plan.pallets}` : `Pallets ${received + 1}-${plan.pallets}`;
         enqueueSnackbar(`${added} added for the extra photos.`, { variant: 'success' });

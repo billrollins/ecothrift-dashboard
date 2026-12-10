@@ -79,10 +79,21 @@ Vendor → PurchaseOrder → CSV upload (S3) → Standardize (expression formula
   photos), so new photos never sit behind old ones; such a pallet comes back into the count. Stops at pallet 99. New
   pallets are added like Next pallet's No label: recorded on the truck list only when the manifest names no pallets.
   `palletPick.ts` `planPalletPhotos`; page handler `onPalletPick`. Quick Fill (computer) is unchanged.
-- **Replace (12-09):** one photo picked for a filled side (phone side button, computer card's Replace) uploads with
-  `replace=1`; the server swaps the file of that side's newest attachment (`replace_receiving_photo`, row kept). A
-  pick of several never replaces. Older duplicates (Replace used to add a hidden second photo) are kept as evidence;
-  the computer card shows a side's newest photo, and the photo viewer picks the same one (`palletSidePhoto`). Nothing deletes a pallet photo but the Replace itself.
+- **Replace (12-09, Bill 12-10: "all photos need to be replacable in such the old is deleted"):** every receiving
+  photo can be replaced and the old one is deleted. An upload with `replace=1` swaps the file of the photo shown in
+  that slot (`slot_photo_to_replace`: a pallet side's or the truck's newest; a bill of lading's page `page`, default
+  1) and keeps its row. `replace_receiving_photo` (also the viewer's Replace) then deletes the slot's older hidden
+  copies an earlier Replace left (`drop_older_copies`; not for a bill of lading, whose other rows are pages).
+  - Pallet side: one photo on a filled side replaces it; a pick of several never replaces. The card and viewer show
+    the newest (`palletSidePhoto`).
+  - Truck: a photo picked when it has one replaces it (computer Replace, phone Replace).
+- **Bill of lading pages (Bill 12-10: "add a page should be availible for bill of lading for sure"):** the pages are
+  the `bol` attachments in id order (`bolPages`).
+  - Computer box: shows page 1 with "N pages", **Replace** (page 1) and **+ Page** (several at once, oldest first).
+    The viewer pages through every page ("Bill of lading · page 2 of 3"), and its Replace swaps the open page.
+  - Phone: one **Page n** button per page (tap = replace that page) and **Add page**. An empty box takes several
+    photos as pages. There is no way to take a page off yet.
+- A pallet pick past pallet 99 says how many photos were left out.
 - **Remove asks first:** the phone calls `pallets/take-back` before lowering the count; a refusal (Processing started
   the pallet, units checked in) keeps the pallet and shows why; no answer at all (no signal, or none within 5 s: `TAKE_BACK_TIMEOUT_MS`) still
   removes it.

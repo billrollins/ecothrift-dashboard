@@ -289,6 +289,34 @@ def delete_attachment_storage(att: ReceivingAttachment) -> None:
         _delete_s3_file_pair(high, thumb)
 
 
+def drop_older_copies(att: ReceivingAttachment) -> int:
+    """Bill 2026-12-10: "all photos need to be replacable in such the old is deleted." After a Replace, the slot keeps
+    only this photo: a truck photo or a pallet side loses the hidden copies an older Replace added. A bill of lading
+    has pages (Add page), so its other pages stay. Returns how many copies were deleted."""
+    if att.kind == 'bol':
+        return 0
+    others = ReceivingAttachment.objects.filter(receiving_id=att.receiving_id, kind=att.kind).exclude(pk=att.pk)
+    if att.kind == 'pallet_side':
+        others = others.filter(pallet_number=att.pallet_number, side=att.side)
+    count = 0
+    for other in others.select_related('s3_file', 'thumbnail_file'):
+        delete_attachment_storage(other)
+        count += 1
+    return count
+
+
+def slot_photo_to_replace(receiving: Receiving, kind: str, *, pallet_number=None, side='', page=1):
+    """The photo a Replace upload swaps: a pallet side's or the truck's newest (the one shown), a bill of lading's
+    page `page` (pages in the order they were added). None when there is none: the upload then adds it."""
+    rows = receiving.attachments.filter(kind=kind).select_related('s3_file', 'thumbnail_file')
+    if kind == 'pallet_side':
+        return rows.filter(pallet_number=pallet_number, side=side).order_by('-id').first()
+    if kind == 'truck':
+        return rows.order_by('-id').first()
+    pages = list(rows.order_by('id'))
+    return pages[page - 1] if 1 <= page <= len(pages) else None
+
+
 def replace_receiving_photo(
     *,
     attachment: ReceivingAttachment,
@@ -340,6 +368,7 @@ def replace_receiving_photo(
             )
             # Drop old storage after FK swap (attachment row kept).
             _delete_s3_file_pair(old_high, old_thumb)
+            drop_older_copies(attachment)
 
         att = (
             ReceivingAttachment.objects.filter(pk=attachment.pk)

@@ -32,9 +32,13 @@ import { preventWheelChangeNumber, selectInputContentsOnFocus } from '../../../u
 import { orderPickerReceivingBadgeColors } from '../../../utils/orderPickerDisplay';
 import { downloadBlob } from '../../../utils/downloadBlob';
 import {
+  bolPageTitle,
+  bolPages,
   buildReceivingPhotoGallery,
   galleryIndexForAttachment,
   palletSidePhoto,
+  truckPhoto,
+  type BolTruckPickOptions,
 } from '../../../utils/receivingPhotoGallery';
 import { attachmentFullUrl, attachmentThumbUrl } from '../../../utils/receivingPhotoUrls';
 
@@ -78,7 +82,11 @@ interface Props {
   onConditionChange: (v: NonNullable<ReceivingDetailDTO['condition']>) => void;
   onIssuesDraftChange: (v: string) => void;
   onIssuesBlur: () => void;
-  onBolTruckPick: (kind: Exclude<PendingPhotoKind, 'pallet_side'>, fileList: FileList | File[] | null) => void;
+  onBolTruckPick: (
+    kind: Exclude<PendingPhotoKind, 'pallet_side'>,
+    fileList: FileList | File[] | null,
+    opts?: BolTruckPickOptions,
+  ) => void;
   onBulkPalletPhotos: (files: File[]) => void | Promise<void>;
   onPalletPick: (pallet: number, side: PalletSideId, fileList: FileList | File[] | null) => void | Promise<void>;
   onDamaged: (palletNumber: number, damaged: boolean) => void;
@@ -241,6 +249,32 @@ function inputSx() {
     boxSizing: 'border-box' as const,
   };
 }
+
+/** The small dark buttons and the page count laid over the BOL and truck photos. */
+const overlayButtonSx = {
+  border: 0,
+  fontFamily: 'inherit',
+  px: 1,
+  py: 0.35,
+  borderRadius: '6px',
+  bgcolor: 'rgba(15,23,42,0.75)',
+  color: 'white',
+  fontSize: 11,
+  fontWeight: 700,
+  cursor: 'pointer',
+} as const;
+const overlayChipSx = {
+  position: 'absolute',
+  px: 0.75,
+  py: 0.25,
+  borderRadius: '6px',
+  bgcolor: 'rgba(15,23,42,0.75)',
+  color: 'white',
+  fontSize: 10.5,
+  fontWeight: 700,
+  zIndex: 1,
+  pointerEvents: 'none',
+} as const;
 
 function ThumbBolTruck({
   url,
@@ -715,8 +749,10 @@ export default function ReceivingDesktopWorkspace({
   const [viewer, setViewer] = useState<ViewerState | null>(null);
 
   const [bulkOver, setBulkOver] = useState(false);
-  const bol = m.attachments.find((a) => a.kind === 'bol');
-  const truck = m.attachments.find((a) => a.kind === 'truck');
+  // Bill 12-10: a bill of lading has pages (the box shows page 1; the viewer pages through all of them).
+  const bolPageList = bolPages(m);
+  const bol = bolPageList[0];
+  const truck = truckPhoto(m);
 
   const bolThumbUrl = attachmentThumbUrl(bol);
   const truckThumbUrl = attachmentThumbUrl(truck);
@@ -852,7 +888,7 @@ export default function ReceivingDesktopWorkspace({
 
   const totalPalletPhotos = m.attachments.filter((a) => a.kind === 'pallet_side').length;
   const totalPhotos =
-    totalPalletPhotos + (hasBol(m) ? 1 : 0) + (hasTruck(m) ? 1 : 0);
+    totalPalletPhotos + bolPageList.length + (hasTruck(m) ? 1 : 0);
   const damagedCount = (m.pallets ?? []).filter((p) => p.damaged).length;
 
   const canOpenComplete =
@@ -870,7 +906,7 @@ export default function ReceivingDesktopWorkspace({
   }, [pickerOpen]);
 
   const handleBolDrop = useCallback(
-    (files: File[]) => void onBolTruckPick('bol', filesToInput(files.slice(0, 1))),
+    (files: File[]) => void onBolTruckPick('bol', files),
     [onBolTruckPick],
   );
   const handleTruckDrop = useCallback(
@@ -1361,34 +1397,45 @@ export default function ReceivingDesktopWorkspace({
                     url={bolThumbUrl}
                     name={bol.s3_file?.filename ?? 'BOL'}
                     alt="Bill of lading"
-                    onOpen={() => openAttachment(bol, 'Bill of lading')}
+                    onOpen={() => openAttachment(bol, bolPageTitle(1, bolPageList.length))}
                   />
+                  {bolPageList.length > 1 ? (
+                    <Box data-testid="receiving-bol-pages" sx={{ ...overlayChipSx, left: 8, top: 8 }}>
+                      {bolPageList.length} pages
+                    </Box>
+                  ) : null}
                   {!m.completed_at && !(disabled ?? false) ? (
-                    <AddPhotoTrigger usedWhere="Receiving" onPhotos={(files) => void onBolTruckPick('bol', files)}>
-                      {(open) => (
-                        <Box
-                          component="button"
-                          type="button"
-                          onClick={(ev: ReactMouseEvent<HTMLElement>) => open(ev.currentTarget)}
-                      sx={{ border: 0, fontFamily: 'inherit',
-                        position: 'absolute',
-                        right: 8,
-                        bottom: 8,
-                        px: 1,
-                        py: 0.35,
-                        borderRadius: '6px',
-                        bgcolor: 'rgba(15,23,42,0.75)',
-                        color: 'white',
-                        fontSize: 11,
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        zIndex: 1,
-                      }}
-                        >
-                          Replace
-                        </Box>
-                      )}
-                    </AddPhotoTrigger>
+                    <Box sx={{ position: 'absolute', right: 8, bottom: 8, display: 'flex', gap: '6px', zIndex: 1 }}>
+                      {/* Replace swaps page 1 (the one shown); the viewer's Replace swaps any page. */}
+                      <AddPhotoTrigger
+                        usedWhere="Receiving"
+                        onPhotos={(files) => void onBolTruckPick('bol', files, { replacePage: 1 })}
+                      >
+                        {(open) => (
+                          <Box
+                            component="button"
+                            type="button"
+                            onClick={(ev: ReactMouseEvent<HTMLElement>) => open(ev.currentTarget)}
+                            sx={overlayButtonSx}
+                          >
+                            Replace
+                          </Box>
+                        )}
+                      </AddPhotoTrigger>
+                      <AddPhotoTrigger usedWhere="Receiving" multiple onPhotos={(files) => void onBolTruckPick('bol', files)}>
+                        {(open) => (
+                          <Box
+                            component="button"
+                            type="button"
+                            data-testid="receiving-bol-add-page"
+                            onClick={(ev: ReactMouseEvent<HTMLElement>) => open(ev.currentTarget)}
+                            sx={overlayButtonSx}
+                          >
+                            + Page
+                          </Box>
+                        )}
+                      </AddPhotoTrigger>
+                    </Box>
                   ) : null}
                 </Box>
               ) : (
@@ -1396,6 +1443,7 @@ export default function ReceivingDesktopWorkspace({
                   small={false}
                   hasContent={false}
                   label="Add photo"
+                  pickMultiple
                   onDropFiles={handleBolDrop}
                 />
               )}

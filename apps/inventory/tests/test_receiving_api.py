@@ -92,7 +92,9 @@ class ReceivingApiTests(TestCase):
             format='json',
         )
 
-    def _upload(self, kind, *, pallet_number=None, side=None, client_photo_id=None, raw=None, po=None, replace=False):
+    def _upload(
+        self, kind, *, pallet_number=None, side=None, client_photo_id=None, raw=None, po=None, replace=False, page=None,
+    ):
         po = po or self.po_eligible
         f = SimpleUploadedFile('t.jpg', raw or _jpeg_bytes(), content_type='image/jpeg')
         body = {
@@ -105,6 +107,8 @@ class ReceivingApiTests(TestCase):
             body['side'] = side
         if replace:
             body['replace'] = '1'
+        if page is not None:
+            body['page'] = str(page)
         return self.client.post(
             f'/api/inventory/orders/{po.id}/receiving/photos/',
             body,
@@ -140,17 +144,58 @@ class ReceivingApiTests(TestCase):
         self.assertEqual(r.status_code, 201, r.data)
         self.assertEqual(ReceivingAttachment.objects.filter(kind='pallet_side', side='back').count(), 1)
 
-    def test_pallet_side_replace_takes_the_newest_of_old_duplicates(self):
-        """Older duplicates (from before) are kept; Replace swaps the newest one, the one the card shows."""
+    def test_pallet_side_replace_takes_the_newest_and_deletes_old_copies(self):
+        """Bill 12-10: Replace swaps the newest (the one shown) and the side's older hidden copies are deleted."""
         self._patch_receiving(pallet_count=1)
         older = self._upload('pallet_side', pallet_number=1, side='left').data['id']
         newer = self._upload('pallet_side', pallet_number=1, side='left').data['id']
+        other_side = self._upload('pallet_side', pallet_number=1, side='right').data['id']
         r = self._upload('pallet_side', pallet_number=1, side='left', replace=True)
         self.assertEqual(r.status_code, 200, r.data)
         self.assertEqual(r.data['id'], newer)
-        self.assertEqual(
-            set(ReceivingAttachment.objects.filter(side='left').values_list('id', flat=True)), {older, newer},
+        self.assertEqual(list(ReceivingAttachment.objects.filter(side='left').values_list('id', flat=True)), [newer])
+        self.assertTrue(ReceivingAttachment.objects.filter(pk=other_side).exists())
+        self.assertFalse(ReceivingAttachment.objects.filter(pk=older).exists())
+
+    def test_truck_replace_swaps_and_deletes_old_copies(self):
+        self._patch_receiving(pallet_count=1)
+        older = self._upload('truck').data['id']
+        newer = self._upload('truck').data['id']
+        old_key = ReceivingAttachment.objects.get(pk=newer).s3_file.key
+        r = self._upload('truck', replace=True)
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data['id'], newer)
+        self.assertEqual(list(ReceivingAttachment.objects.filter(kind='truck').values_list('id', flat=True)), [newer])
+        self.assertNotEqual(ReceivingAttachment.objects.get(pk=newer).s3_file.key, old_key)
+        self.assertFalse(S3File.objects.filter(key=old_key).exists())
+        self.assertFalse(default_storage.exists(old_key))
+        self.assertFalse(ReceivingAttachment.objects.filter(pk=older).exists())
+
+    def test_bol_pages_add_and_replace_one_page(self):
+        """Bill 12-10: "add a page should be availible for bill of lading". Replace swaps one page; the rest stay."""
+        self._patch_receiving(pallet_count=1)
+        p1 = self._upload('bol').data['id']
+        p2 = self._upload('bol').data['id']
+        self.assertEqual(ReceivingAttachment.objects.filter(kind='bol').count(), 2)
+        key2 = ReceivingAttachment.objects.get(pk=p2).s3_file.key
+        r = self._upload('bol', replace=True, page=2)
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data['id'], p2)
+        self.assertEqual(list(ReceivingAttachment.objects.filter(kind='bol').order_by('id').values_list('id', flat=True)), [p1, p2])
+        self.assertNotEqual(ReceivingAttachment.objects.get(pk=p2).s3_file.key, key2)
+        self.assertEqual(self._upload('bol', replace=True).data['id'], p1)  # no page: page 1
+        self.assertEqual(self._upload('bol', replace=True, page=5).status_code, 201)  # no such page: adds one
+
+    def test_viewer_replace_also_deletes_old_copies(self):
+        self._patch_receiving(pallet_count=1)
+        older = self._upload('pallet_side', pallet_number=1, side='back').data['id']
+        newer = self._upload('pallet_side', pallet_number=1, side='back').data['id']
+        f = SimpleUploadedFile('n.jpg', _jpeg_bytes(color=(1, 200, 1)), content_type='image/jpeg')
+        r = self.client.post(
+            f'/api/inventory/orders/{self.po_eligible.id}/receiving/photos/{newer}/replace/', {'file': f}, format='multipart',
         )
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertFalse(ReceivingAttachment.objects.filter(pk=older).exists())
 
     def test_for_receiving_matches_processing_status_set(self):
         """Same statuses as Processing picker; excludes ordered / cancelled."""
