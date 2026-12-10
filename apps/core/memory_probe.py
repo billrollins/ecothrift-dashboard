@@ -27,9 +27,10 @@ line to the log (stderr):
    before/after also holds the other request's memory, so a path with a high ``shared`` share is blurred, and the
    same growth can be counted on two paths. At about one request in flight (most of the day) the sums are clean.
 
-Paths have every number replaced by N and no query string; no ids, no user data. The table keeps PATHS_MAX request
-types; more go under "(other)". Where /proc is missing (Windows, a Mac) nothing runs and no setting is read. Off, the
-cost is one cached check per request. Nothing here ever raises into a request.
+Paths have every part that holds a digit (an id, a SKU like ITM0159099, a hashed file name) or runs past 40
+characters replaced by N, and no query string. The table keeps PATHS_MAX request types; more go under "(other)".
+Where /proc is missing (Windows, a Mac) nothing runs and no setting is read. Off, the cost is one cached check per
+request. Nothing here ever raises into a request.
 """
 from __future__ import annotations
 
@@ -50,7 +51,8 @@ PATHS_TOP = 10
 PATHS_MAX = 200
 
 _STATUS = '/proc/self/status'
-_NUMBER = re.compile(r'/\d+(?=/|$)')
+# A path part with a digit in it, or a long one (a token, a slug): an id, never a route word.
+_ID_PART = re.compile(r'/(?:[^/]*\d[^/]*|[^/]{41,})(?=/|$)')
 _FIELDS = {'VmRSS:': 'rss', 'RssAnon:': 'anon', 'RssFile:': 'file', 'RssShmem:': 'shmem', 'VmSwap:': 'swap',
            'Threads:': 'threads'}
 _switch: tuple[float, float] | None = None  # (bar in MB, 0 = off; valid until)
@@ -193,7 +195,7 @@ def _total(s: dict) -> float:
 
 
 def _path_key(request) -> str:
-    return f'{request.method} {_NUMBER.sub("/N", request.path)[:120]}'
+    return f'{request.method} {_ID_PART.sub("/N", request.path)[:120]}'
 
 
 def _log(text: str) -> None:

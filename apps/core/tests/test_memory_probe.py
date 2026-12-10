@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sys
+import types
 from pathlib import Path
 from unittest import mock
 
@@ -150,6 +151,19 @@ class MemoryProbeTests(SimpleTestCase):
             self.assertEqual(self.run_probe(readings=[status(400), status(430)]), [])
         self.assertEqual(memory_probe._inflight, 0)
 
+    def test_path_keys_hold_no_ids_codes_or_tokens(self):
+        rf = RequestFactory()
+        cases = {
+            '/api/inventory/orders/461/processing-workspace/': 'GET /api/inventory/orders/N/processing-workspace/',
+            '/api/thriftplus/public/tag/ITM0159099/': 'GET /api/thriftplus/public/tag/N/',
+            '/api/items/12/photos/34': 'GET /api/items/N/photos/N',
+            '/static/assets/index-B3x9QfZa.js': 'GET /static/assets/N',
+            '/api/links/' + 'a' * 41 + '/': 'GET /api/links/N/',
+            '/api/inventory/processing-rows/': 'GET /api/inventory/processing-rows/',
+        }
+        for path, key in cases.items():
+            self.assertEqual(memory_probe._path_key(rf.get(path)), key, path)
+
     def test_read_status_parses_proc_and_worker_mb_adds_swap(self):
         text = ('Name:\tgunicorn\nVmRSS:\t  409600 kB\nRssAnon:\t  307200 kB\nRssFile:\t   81920 kB\n'
                 'RssShmem:\t    1024 kB\nVmSwap:\t   10240 kB\nThreads:\t30\n')
@@ -243,6 +257,7 @@ class WorkerRecycleTests(SimpleTestCase):
 
         readings = iter(rss if isinstance(rss, list) else [rss] * 2)
         worker = self.worker(served)
+        self.hook_globals['_retire'].clear()  # each call stands for another worker process
         self.hook_globals['_born'][os.getpid()] = time.monotonic() - minutes * 60
         with mock.patch.dict(self.hook_globals, {'rss_mb': lambda: next(readings)}), \
                 mock.patch('apps.core.memory_trim.trim') as self.trim:
@@ -364,6 +379,132 @@ class WorkerRecycleTests(SimpleTestCase):
         self.assertFalse(worker.alive)
         recycle = [c for c in worker.log.info.call_args_list if c.args[0].startswith('worker_recycle ')]
         self.assertEqual(len(recycle), 1)
+
+    # Close at a quiet moment (12-10 smoke test): a gthread worker is told to stop only when it serves nothing, at the
+    # start of a request that is its only one, or at the deadline.
+
+    def gthread_worker(self, *, busy: int, idle: int = 2):
+        from collections import deque
+
+        return types.SimpleNamespace(alive=True, nr=900, log=mock.Mock(), nr_conns=busy + idle,
+                                     keepalived_conns=deque(range(idle)), pending_conns=deque())
+
+    def decide(self, worker):
+        import os
+        import time
+
+        self.hook_globals['_born'][os.getpid()] = time.monotonic() - 30 * 60
+        with mock.patch.dict(self.hook_globals, {'rss_mb': lambda: 520.0, '_trim': lambda every: None}):
+            self.conf['post_request'](worker, None, {}, None)
+
+    def lines(self, worker, kind):
+        return [c.args for c in worker.log.info.call_args_list if c.args[0].startswith(kind + ' ')]
+
+    def wait_for(self, check, seconds=3.0):
+        import time
+
+        end = time.monotonic() + seconds
+        while not check() and time.monotonic() < end:
+            time.sleep(0.01)
+        return check()
+
+    def test_a_busy_gthread_worker_is_told_to_stop_once_it_serves_nothing(self):
+        import time
+
+        worker = self.gthread_worker(busy=3)
+        self.decide(worker)
+        self.assertEqual(len(self.lines(worker, 'worker_recycle')), 1)
+        time.sleep(0.2)
+        self.assertTrue(worker.alive)  # three still in flight: their answers promised keep-alive
+        self.assertEqual(self.lines(worker, 'worker_recycle_close'), [])
+        worker.keepalived_conns.extend([7, 8, 9])  # all three answered and back among the idle ones
+        self.assertTrue(self.wait_for(lambda: not worker.alive))
+        [close] = self.lines(worker, 'worker_recycle_close')
+        self.assertEqual(close[3:], (0, 'quiet'))
+
+    def test_a_request_that_is_the_only_one_says_close_itself(self):
+        worker = self.gthread_worker(busy=2)
+        self.decide(worker)
+        self.conf['pre_request'](worker, None)
+        self.assertTrue(worker.alive)  # another one is still in flight
+        worker.keepalived_conns.append(9)  # that one is answered; this request is the only one (busy 1, never 0)
+        self.conf['pre_request'](worker, None)
+        self.assertFalse(worker.alive)
+        [close] = self.lines(worker, 'worker_recycle_close')
+        self.assertEqual(close[3:], (1, 'request'))
+
+    def test_a_worker_that_never_goes_quiet_is_told_at_the_deadline(self):
+        worker = self.gthread_worker(busy=4)
+        with mock.patch.dict(self.hook_globals, {'CLOSE_WAIT_SECONDS': 0.2}):
+            self.decide(worker)
+            self.assertTrue(self.wait_for(lambda: not worker.alive))
+        [close] = self.lines(worker, 'worker_recycle_close')
+        self.assertEqual(close[3:], (4, 'deadline'))
+        self.assertEqual(self.conf['CLOSE_WAIT_SECONDS'], 10)
+
+    def test_while_a_retirement_waits_no_second_one_is_decided(self):
+        worker = self.gthread_worker(busy=3)
+        with mock.patch.dict(self.hook_globals, {'CLOSE_WAIT_SECONDS': 5}):
+            self.decide(worker)
+            self.decide(worker)
+            self.conf['pre_request'](worker, None)  # busy 3: not yet
+        self.assertEqual(len(self.lines(worker, 'worker_recycle')), 1)
+        self.assertTrue(worker.alive)
+        worker.keepalived_conns.extend([7, 8, 9])
+        self.assertTrue(self.wait_for(lambda: not worker.alive))
+
+    def test_alive_is_false_before_told_is_set_and_before_the_line(self):
+        """pre_request skips the lock once it sees ``told``: by then gunicorn must already read alive False."""
+        for how in ('quiet', 'request'):
+            self.release_lock_only()  # each pass stands for a new worker: the last one exited, long ago
+            self.stamp('')
+            worker = self.gthread_worker(busy=3 if how == 'quiet' else 2)
+            seen = []
+            retire = self.hook_globals['_retire']
+
+            class Watched(dict):
+                def __setitem__(self, key, value):
+                    if key == 'told' and value:
+                        seen.append(('told', worker.alive))
+                    super().__setitem__(key, value)
+
+            watched = Watched(retire)
+            worker.log.info.side_effect = lambda *a: seen.append((a[0].split()[0], worker.alive))
+            with mock.patch.dict(self.hook_globals, {'_retire': watched}):
+                self.decide(worker)
+                if how == 'quiet':
+                    worker.keepalived_conns.extend([7, 8, 9])
+                    self.assertTrue(self.wait_for(lambda: ('worker_recycle_close', False) in seen))
+                else:
+                    worker.keepalived_conns.append(9)
+                    self.conf['pre_request'](worker, None)
+            self.assertIn(('told', False), seen, how)
+            self.assertIn(('worker_recycle_close', False), seen, how)
+
+    def test_a_worker_gunicorn_stopped_first_writes_no_close_line(self):
+        worker = self.gthread_worker(busy=3)
+        self.decide(worker)
+        worker.alive = False  # --max-requests or a deploy's SIGTERM, while the retirement waits
+        worker.keepalived_conns.extend([7, 8, 9])
+        self.assertTrue(self.wait_for(lambda: self.hook_globals['_retire'].get('told')))
+        self.assertEqual(self.lines(worker, 'worker_recycle_close'), [])
+
+    def test_pre_request_without_a_retirement_does_nothing(self):
+        worker = self.gthread_worker(busy=1)
+        self.conf['pre_request'](worker, None)
+        self.assertTrue(worker.alive)
+        worker.log.info.assert_not_called()
+
+    def test_gunicorn_reads_alive_after_pre_request(self):
+        """The quiet close leans on this order in gunicorn's gthread worker: pre_request, then the keep-alive check."""
+        import importlib.util
+
+        source = Path(importlib.util.find_spec('gunicorn').submodule_search_locations[0], 'workers', 'gthread.py')
+        text = source.read_text(encoding='utf-8')
+        body = text[text.index('def handle_request(self, req, conn):'):]
+        self.assertLess(body.index('self.cfg.pre_request(self, req)'), body.index('if not self.alive or not self.cfg.keepalive:'))
+        for name in ('self.nr_conns', 'self.keepalived_conns', 'self.pending_conns'):
+            self.assertIn(name, text)
 
     def release_lock_only(self):
         import os

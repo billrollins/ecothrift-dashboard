@@ -15,6 +15,14 @@ Web memory (Dash row #283), after each request in a worker:
    wait plus a boot), so the other worker is always accepting. A worker kept waiting logs at most once every
    WAIT_LOG_SECONDS: worker_recycle_wait pid= rss_mb= limit_mb= reason=busy|gap seconds_since_last=
    Over WEB_WORKER_CEILING_MB it retires regardless of the lock and the gap.
+4. Close at a quiet moment: gunicorn decides a response's keep-alive before the app runs, and a worker told to stop
+   (worker.alive = False) closes every connection still serving one with a 2 s linger each, on its main thread. A
+   response that promised keep-alive then has its connection closed under the client, and the requests behind it
+   wait. So a retirement is decided after a request (as above) but the worker is told to stop only when it serves
+   nothing (how=quiet), or at the start of a request when that request is the only one (how=request: its answer says
+   Connection: close), or after WEB_WORKER_CLOSE_WAIT_SECONDS whatever it is doing (how=deadline, as before). One line:
+   worker_recycle_close pid= waited_ms= busy= how=quiet|request|deadline
+   A worker that is not gunicorn's gthread worker is told at once, as before.
 Reading memory costs one small file read (/proc/self/statm). Where there is no /proc, glibc or fcntl (Windows) none of
 this does anything, and importing this file outside gunicorn has no effect.
 """
@@ -41,16 +49,22 @@ MIN_MINUTES = _number('WEB_WORKER_MIN_MINUTES', 5)
 MIN_REQUESTS = _number('WEB_WORKER_MIN_REQUESTS', 100)
 # graceful_timeout (30 s) + a boot (about 2 s) + margin: the replacement is accepting before the next one may go.
 RETIRE_GAP_SECONDS = _number('WEB_WORKER_RETIRE_GAP_SECONDS', 60)
-# While one worker retires (about 490 MB), the waiting one may reach this: 490 + 560 - ~65 counted twice by statm
-# (shared pages; 12-10 live) = ~985 MB of the dyno's 1,024. Past it, two at once beats running out of memory.
+# While one worker retires (about 490 MB), the waiting one may reach this: 490 + 560 + the master (~50) - ~119 counted
+# twice by statm (shared pages; 919 on the dyno vs 1,038 summed, 12-10 live) = ~981 MB of the dyno's 1,024. Past it,
+# two at once beats running out of memory.
 CEILING_MB = _number('WEB_WORKER_CEILING_MB', 560)
+# A retiring worker waits at most this long for a moment with nothing in flight before it is told to stop anyway.
+CLOSE_WAIT_SECONDS = _number('WEB_WORKER_CLOSE_WAIT_SECONDS', 10)
+WATCH_SECONDS = 0.05
 RETIRE_LOCK = '/tmp/ecothrift-web-retire.lock'
 _STATM = '/proc/self/statm'
 _born: dict[int, float] = {}
 _page_mb: list[float] = []
 _held: list[int] = []  # the lock's file descriptor, kept open (and so held) until this worker exits
 _last_wait_log: list[float] = [0.0]
-_decide = threading.Lock()  # one request thread at a time decides; the others see worker.alive already False
+_decide = threading.Lock()  # one request thread at a time decides; the others see the retirement already set
+_retire: dict = {}  # set once a retirement is decided: {'at': monotonic time, 'told': bool}
+_tell = threading.Lock()  # telling the worker to stop, and reading how busy it is, happen under this
 
 
 def rss_mb() -> float:
@@ -120,10 +134,81 @@ def post_worker_init(worker):
     _born[os.getpid()] = time.monotonic()
 
 
+def _busy(worker):
+    """Connections this gthread worker is serving now: accepted or read, not yet back among the idle kept-open ones.
+    None when the worker is not gthread (no such counts)."""
+    try:
+        return int(worker.nr_conns) - len(worker.keepalived_conns) - len(worker.pending_conns)
+    except (AttributeError, TypeError):
+        return None
+
+
+def _tell_stop(worker, how, busy):
+    """Tell the worker to stop (caller holds _tell). Once only. alive goes False before ``told`` is set: pre_request
+    skips the lock once it sees ``told``, so by then gunicorn must already read alive False. The line comes last."""
+    if _retire.get('told'):
+        return
+    worker.alive = False
+    _retire['told'] = True
+    waited = (time.monotonic() - _retire['at']) * 1000
+    worker.log.info('worker_recycle_close pid=%s waited_ms=%.0f busy=%s how=%s',
+                    os.getpid(), waited, '-' if busy is None else busy, how)
+
+
+def _watch(worker):
+    """Waits for a moment with nothing in flight, at most CLOSE_WAIT_SECONDS."""
+    try:
+        deadline = _retire['at'] + CLOSE_WAIT_SECONDS
+        while True:
+            with _tell:
+                if _retire.get('told'):
+                    return
+                if not worker.alive:  # gunicorn stopped it first (--max-requests, a deploy): no line
+                    _retire['told'] = True
+                    return
+                busy = _busy(worker)
+                if busy == 0:
+                    _tell_stop(worker, 'quiet', busy)
+                    return
+                if time.monotonic() >= deadline:
+                    _tell_stop(worker, 'deadline', busy)
+                    return
+            time.sleep(WATCH_SECONDS)
+    except Exception:  # noqa: BLE001 - whatever happens, the worker still retires
+        worker.alive = False
+
+
+def _retire_soon(worker):
+    _retire['at'] = time.monotonic()
+    if _busy(worker) is None:
+        worker.alive = False  # not gthread: as before
+        _retire['told'] = True
+        return
+    try:
+        threading.Thread(target=_watch, args=(worker,), name='retire-watch', daemon=True).start()
+    except Exception:  # noqa: BLE001 - no thread: stop now, as before
+        worker.alive = False
+        _retire['told'] = True
+
+
+def pre_request(worker, req):
+    """A retiring worker whose only request is this one stops now: gunicorn reads worker.alive right after this hook,
+    so this answer says Connection: close and the client closes the connection itself."""
+    if not _retire or _retire.get('told'):
+        return
+    try:
+        with _tell:
+            busy = _busy(worker)
+            if busy is not None and busy <= 1:
+                _tell_stop(worker, 'request', busy)
+    except Exception:  # noqa: BLE001 - never touch a request
+        pass
+
+
 def post_request(worker, req, environ, resp):
     _trim(TRIM_EVERY_SECONDS)
     pid = os.getpid()
-    if not worker.alive or pid not in _born:
+    if not worker.alive or _retire or pid not in _born:
         return
     minutes = (time.monotonic() - _born[pid]) / 60
     served = getattr(worker, 'nr', 0)
@@ -133,7 +218,7 @@ def post_request(worker, req, environ, resp):
         return
     _trim(5)  # over the cap: hand back what is free before deciding
     with _decide:
-        if worker.alive:
+        if worker.alive and not _retire:
             _decide_retirement(worker, pid, served, minutes)
 
 
@@ -156,4 +241,4 @@ def _decide_retirement(worker, pid, served, minutes):
         reason = 'cap'
     worker.log.info('worker_recycle pid=%s rss_mb=%.0f limit_mb=%.0f requests=%s minutes=%.0f reason=%s',
                     pid, mb, MAX_MB, served, minutes, reason)
-    worker.alive = False
+    _retire_soon(worker)
