@@ -6,7 +6,9 @@ Web memory (Dash row #283), after each request in a worker:
    PYTHONMALLOC=malloc joined that line (Python's small objects now live in glibc's heap, so a trim frees them too)
    5 to 15 ms after a burst of big jobs (one-off dyno, 12-10).
 2. Recycle by memory: a worker whose resident memory is still over WEB_WORKER_MAX_MB after a trim finishes the requests
-   it is serving and is replaced by a fresh one (the same path --max-requests uses); the other worker serves meanwhile.
+   it is serving and is replaced by a fresh one; the other worker serves meanwhile. This and Heroku's daily restart are
+   the only replacements: the Procfile has no --max-requests (gunicorn's own count-based recycle stops a worker by
+   itself, outside everything below, and both workers boot together at a deploy, so they would retire together).
    A floor stops a loop of replacements: never before the worker has lived WEB_WORKER_MIN_MINUTES and served
    WEB_WORKER_MIN_REQUESTS requests. Each retirement writes one line:
    worker_recycle pid= rss_mb= limit_mb= requests= minutes= reason=cap|ceiling
@@ -163,7 +165,7 @@ def _watch(worker):
             with _tell:
                 if _retire.get('told'):
                     return
-                if not worker.alive:  # gunicorn stopped it first (--max-requests, a deploy): no line
+                if not worker.alive:  # gunicorn stopped it first (a deploy's SIGTERM): no line
                     _retire['told'] = True
                     return
                 busy = _busy(worker)

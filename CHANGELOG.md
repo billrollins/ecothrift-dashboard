@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.371.1] -->
-<!-- Last reviewed: 2026-12-10 (2.371.1) -->
+<!-- Line 1 release: ## [2.371.2] -->
+<!-- Last reviewed: 2026-12-10 (2.371.2) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,29 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.371.2] - 2026-12-10
+
+User-facing theme: **Web server memory: one photo-storage connection per worker**
+
+> **For Bill:** Each of a web worker's 8 helpers kept its own link to our photo storage, about 12 MB each. That is the size of the memory climb we kept seeing. Now each worker keeps one link: on a test server a worker grew 3 to 6 MB under a burst of photo requests, where it grew 80 before. The web server also no longer restarts its parts after a fixed number of page loads. No screen changes.
+
+### Fixed
+- **Web server memory: one S3 connection per worker, not one per thread** (Dash Update #283). django-storages 1.14.4 keeps a boto3 Session + S3 resource per thread (`threading.local`), so each of a worker's 8 request threads built its own the first time it touched S3 (a photo link, an upload) and kept it: about 12 MB each, +95.2 MB for the 8 on a one-off dyno after gc and trim, and about 0.5 s each when four built at once. That is the size of the climb that took every fresh worker over the 470 MB cap (v2.371.0 live: swaps at minutes 26, 27 and 13). New `apps/core/s3_storage.py` `SharedConnectionS3Storage` is the stock class with `connection`, `unsigned_connection` and `bucket` built once per process under a lock, rebuilt in a forked child and dropped when pickled. `STORAGES['default']` names it when `USE_S3` is on. Every call goes through the one thread-safe client or a new `Object` made for that call; the stock class already shared its `Bucket` across threads.
+- **Web server: no request-count restart** (#283). The Procfile web line loses `--max-requests 2000 --max-requests-jitter 200`. gunicorn's own count-based restart runs outside the one-at-a-time rule, the gap and the quiet close, and both workers start together at every deploy with limits at most 200 requests apart. A worker is now replaced only by memory (the cap or the ceiling, one at a time, at a quiet moment) and by Heroku's daily restart.
+- **Local files: a default storage when `USE_S3` is off.** `STORAGES` replaces Django's own, so the off branch had none (`InvalidStorageError`). It now names `FileSystemStorage`. Production (S3 on) is unchanged.
+- `heroku-memory.md`: the S3 cause, every measurement below, the new worker weight (~403 to 411 MB against the 470 cap) and the reason the count restart went.
+
+### Tests
+- `test_s3_storage.py` (new, 8 tests, real boto3 objects with made-up keys, no network): 8 threads behind a barrier build one connection under a widened race; the stock class builds 8 (pins what this replaces); the unsigned connection and the bucket are shared and use the shared client; 8 threads sign 8 valid, different links at once; a forked child (pid patched) builds its own; pickling drops the shared fields; the S3 branch of settings names the class; the off branch names local files, which save, read and delete.
+- `test_memory_trim.py`: the Procfile web line has no `--max-requests`.
+- Gate: settings.py changed, so every server suite ran: 4,036 passed, 0 new failures (4,028 passed on the same code without the S3 class). The sub's three runs in its own worktree each failed 1 to 5 different tests that pass alone; the main checkout did not reproduce one of them.
+- One-off dyno, the class laid over the deployed code (`s3_class.py`): the 8 threads' first links cost +95.2 MB and 8 connection objects before, +13.1 MB and 1 object after; first link 86 ms, every other thread's 1 ms. 8 threads at once asking S3 whether a made-up name exists (read-only): 8 of 8 right, 255 to 282 ms each and then 20 to 28 ms.
+- One-off dyno, real gunicorn on the Procfile line (`smoke_make8.py photos`): the public stock feed, 8 photo links one at a time, then 16 at once, four times. Over the bursts each worker grew 80 and 81 MB with the stock class (a second run: 79 and 83) and 3 and 6 MB with the class; the first burst's middle link took 0.76 to 1.16 s with the stock class and 0.10 s with the class. 64 of 64 links answered 302 with a signed address, and a signed address opened the photo at S3.
+- Dev folder, real files through the class (`s3_roundtrip.py`, this PC): 7 of 7 checks, the same as the stock class: save, exists, size, read back, signed address opens, list, delete; 24 of 24 round trips from 8 threads at once; two 9 MB multipart files at once; the buffered writer; a pickled copy.
+- One-off dyno, the request-count restart (`smoke_make7.py`, 6 threads asking flat out for 70 s, 4 idle kept connections): with the old flags 22,248 requests, 12 count restarts, 10 worker exits, and 6 new connections waited 32.7 s while both workers were stopping; without them 102,326 requests, no worker replaced, longest wait 0.83 s.
+- One-off dyno, the full smoke test with both changes laid over (`smoke_make8.py full`): 36 of 36 checks. Requests stage: 81,707 requests in 70 s, all 200, no worker replaced, longest wait 0.36 s. Photos stage: the workers grew 6 and 5 MB over the four bursts. Forced cap: 847 requests all 200, longest wait 2.43 s, 4 retirements 60 s apart, every close `how=quiet`. The ceiling stress stage (not a check) showed the full cost of two workers stopping within a second: both stayed their 30 s and new connections waited up to 33.6 s (8.3 and 9.4 s in the two runs before, where the workers left sooner). That emergency path is not changed by this release; it is written up in `heroku-memory.md` as open.
+- Not verified: the live server through a store day without a cap swap (the real measure of this fix), and an upload on production (uploads were tested on the dev folder).
 
 ## [2.371.1] - 2026-12-10
 

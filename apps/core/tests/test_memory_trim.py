@@ -82,3 +82,10 @@ class GunicornHookTests(SimpleTestCase):
         # (one-off dyno, 12-10); with PYTHONMALLOC=malloc the trims hand it back (+6 MB).
         web = [line for line in (Path(settings.BASE_DIR) / 'Procfile').read_text().splitlines() if line.startswith('web:')]
         self.assertTrue(web[0].startswith('web: MALLOC_ARENA_MAX=2 PYTHONMALLOC=malloc gunicorn '))
+
+    def test_the_procfile_web_line_has_no_request_count_recycle(self):
+        # Dash row #283 (12-10): gunicorn's --max-requests stops a worker by itself, outside the lock, the gap and the
+        # quiet close in gunicorn.conf.py, and both workers boot together at a deploy, so they would retire together.
+        # Workers are replaced by memory (the cap) and by Heroku's daily restart.
+        web = [line for line in (Path(settings.BASE_DIR) / 'Procfile').read_text().splitlines() if line.startswith('web:')]
+        self.assertNotIn('--max-requests', web[0])

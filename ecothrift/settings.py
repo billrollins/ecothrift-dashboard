@@ -395,7 +395,8 @@ USE_S3 = config('USE_S3', default=False, cast=bool)
 
 if USE_S3:
     STORAGES['default'] = {
-        'BACKEND': 'storages.backends.s3boto3.S3Boto3Storage',
+        # One boto3 connection per worker, not one per request thread (+12 MB each; Dash row #283, 12-10).
+        'BACKEND': 'apps.core.s3_storage.SharedConnectionS3Storage',
     }
     AWS_ACCESS_KEY_ID = config('AWS_ACCESS_KEY_ID')
     AWS_SECRET_ACCESS_KEY = config('AWS_SECRET_ACCESS_KEY')
@@ -408,6 +409,8 @@ if USE_S3:
     AWS_DEFAULT_ACL = None
     AWS_QUERYSTRING_AUTH = True
 else:
+    # Local files. STORAGES above replaces Django's own, so 'default' must be named here (it was missing until 12-10).
+    STORAGES['default'] = {'BACKEND': 'django.core.files.storage.FileSystemStorage'}
     MEDIA_URL = '/media/'
     MEDIA_ROOT = BASE_DIR / 'media'
 
