@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.368.0] -->
-<!-- Last reviewed: 2026-12-10 (2.368.0) -->
+<!-- Line 1 release: ## [2.368.1] -->
+<!-- Last reviewed: 2026-12-10 (2.368.1) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,28 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.368.1] - 2026-12-10
+
+User-facing theme: **Web server memory: the product-matching AI gives its memory back**
+
+> **For Bill:** The web server kept running past its memory limit, which made pages slow. The product-matching AI kept the most memory it had ever used, and one page loaded a second copy of it. Now it gives memory back and the server keeps one copy. Matching results are the same; no screen changes. The proof is the server's memory through a full store day: I will read it and report.
+
+### Fixed
+- **Web server memory** (Dash Update #283; Bill 12-10: "why would memory be up"). The product-matching AI model (fastembed / ONNX) runs inside each web worker, and ONNX's own memory pool kept the most memory it had ever used: on a test PC one 800-line embed took a process from 214 MB to 1,166 MB for good.
+  - The model now loads with that pool off (`enable_cpu_mem_arena=False`), runs in batches of 32 (was 256) and on 4 ONNX threads.
+  - One copy per process: prep steps **Match products** loaded a second copy (about 125 MB per worker) and now shares the first; a lock makes threads that arrive together load it once. It still loads on first use, not at boot.
+  - The vectors are the same (largest difference 0.0 over 300 titles), so matching results do not change.
+- The live server before the fix, 12-10: 338 MB after a restart; 1,488 MB (145% of the 1 GB limit) at 11:42 AM and 1,380 MB at 12:43 PM, with slow pages and no server errors.
+
+### Changed
+- Docs: `.ai/extended/heroku-memory.md` rewritten (what grew the server, how to read its numbers, which jobs embed a whole truck inside a web request).
+
+### Tests
+- New: `test_product_vectors_memory.py` (5): the pool is off and the threads capped; nothing loads before first use; 8 cold threads load one model; batches of 32; prep steps use the shared model.
+- Measured on a PC with the real model, in the shipped code path: 800 real product titles ended at 283 MB (264 MB with the model just loaded); 8 threads at once ended at 290 MB with 0 errors and the same vectors. The old settings kept 212 MB more after 300 titles.
+- Not verified: the sizes on Linux (no Linux on this PC). The proof is the live server's memory through a full store day with processing running.
+- Not in this release: a per-request memory probe, a memory cap that replaces a web worker, light box cache caps; moving the two whole-truck embeds that run inside a web request (prep steps Match products, Regenerate match candidates) to a background thread.
 
 ## [2.368.0] - 2026-12-10
 

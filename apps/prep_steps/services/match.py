@@ -14,7 +14,6 @@ import re
 import time
 from collections import defaultdict
 from decimal import Decimal
-from functools import lru_cache
 from typing import Any
 
 from django.db import connection
@@ -41,19 +40,11 @@ def line_text(x: PrepLine) -> str:
     return ' | '.join(p.strip() for p in parts if p and p.strip())
 
 
-@lru_cache(maxsize=1)
-def _embedder():
-    from fastembed import TextEmbedding
-
-    from apps.inventory.services.product_vectors import MODEL_NAME
-
-    return TextEmbedding(MODEL_NAME)
-
-
 def embed(texts: list[str]) -> list[list[float]]:
-    if not texts:
-        return []
-    return [v.tolist() for v in _embedder().embed(texts, batch_size=256)]
+    # The process's one copy of the model (a second copy cost every web worker another 125 MB, Dash row #283).
+    from apps.inventory.services.product_vectors import embed_texts
+
+    return embed_texts(texts)
 
 
 def _vec(v) -> str:

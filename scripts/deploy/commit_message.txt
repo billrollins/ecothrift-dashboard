@@ -1,30 +1,23 @@
-v2.368.0 — Receiving: bill of lading pages; Replace deletes the old photo
+v2.368.1 — Web server memory: the matching AI gives its memory back
 
-User-facing theme: **Receiving: bill of lading pages; Replace deletes the old photo**
+User-facing theme: **Web server memory: the product-matching AI gives its memory back**
 
-> **For Bill:** The bill of lading can now have more than one page: + Page on a computer, Add page on a phone. Replace now deletes the old photo on every receiving photo, the truck photo included. Hidden copies left by the earlier Replace are cleared the next time that photo is replaced or rotated. There is no way yet to take a page off. Not yet tried on a real phone.
+> **For Bill:** The web server kept running past its memory limit, which made pages slow. The product-matching AI kept the most memory it had ever used, and one page loaded a second copy of it. Now it gives memory back and the server keeps one copy. Matching results are the same; no screen changes. The proof is the server's memory through a full store day: I will read it and report.
 
-### Added
-- Receiving (Dash Update #281): **bill of lading pages** (Bill 12-10: "add a page should be availible for bill of lading for sure").
-  - Computer: the box shows page 1 with an "N pages" mark, **Replace** (page 1) and **+ Page** (several at once, oldest first). The empty box takes several photos. The photo viewer pages through every page ("Bill of lading · page 2 of 3"), and its Replace swaps the open page.
-  - Phone: one **Page n** button per page (a tap replaces that page) and **Add page**.
-- A pallet pick past pallet 99 now says how many photos were left out.
+### Fixed
+- **Web server memory** (Dash Update #283; Bill 12-10: "why would memory be up"). The product-matching AI model (fastembed / ONNX) runs inside each web worker, and ONNX's own memory pool kept the most memory it had ever used: on a test PC one 800-line embed took a process from 214 MB to 1,166 MB for good.
+  - The model now loads with that pool off (`enable_cpu_mem_arena=False`), runs in batches of 32 (was 256) and on 4 ONNX threads.
+  - One copy per process: prep steps **Match products** loaded a second copy (about 125 MB per worker) and now shares the first; a lock makes threads that arrive together load it once. It still loads on first use, not at boot.
+  - The vectors are the same (largest difference 0.0 over 300 titles), so matching results do not change.
+- The live server before the fix, 12-10: 338 MB after a restart; 1,488 MB (145% of the 1 GB limit) at 11:42 AM and 1,380 MB at 12:43 PM, with slow pages and no server errors.
 
 ### Changed
-- **Replace deletes the old photo, on every receiving photo** (Bill 12-10: "all photos need to be replacable in such the old is deleted"). The truck photo's Replace now replaces; before, it saved a hidden second photo and kept showing the first.
-- A Replace, and a Crop / Rotate save in the viewer, also delete the hidden older copies of that truck photo or pallet side that the old Replace left. This reverses v2.367.1, which kept those copies. A bill of lading keeps all its pages.
-- `POST /inventory/orders/{id}/receiving/photos/`: `replace=1` works for every kind (`slot_photo_to_replace`); `page` picks the bill of lading page (default 1; a page that does not exist is added).
-- The truck box and the viewer show the truck's newest photo. The header photo count counts every bill of lading page.
-- Docs: `.ai/extended/inventory-pipeline.md`.
+- Docs: `.ai/extended/heroku-memory.md` rewritten (what grew the server, how to read its numbers, which jobs embed a whole truck inside a web request).
 
 ### Tests
-- New: four API tests (a pallet side's and the truck's Replace delete old copies; bill of lading pages add and one page is replaced; the viewer's Replace also deletes old copies) and one for the viewer's list (pages in order, the truck's newest).
-- Checked in the browser on a local order.
-  - Computer: two photos into the empty bill of lading box became pages 1 and 2, oldest first; + Page made 3; Replace swapped page 1 and kept its row; the viewer read "page 1 of 3", Next went to page 2, and its Replace swapped page 2.
-  - Truck: Replace kept one row. With a hidden older copy, Replace left only the new photo.
-  - Pallet side with a hidden older copy: Rotate and Save left one photo.
-  - Phone size: Page 2 was replaced in place; Add page with two photos made pages 4 and 5, oldest first; the truck's Replace kept one row; no sideways scroll.
-- Not tried: a real phone.
-- Not built: taking a photo or a page off; an offline pick that needs new pallets; the blank truck slot above a lowered count.
+- New: `test_product_vectors_memory.py` (5): the pool is off and the threads capped; nothing loads before first use; 8 cold threads load one model; batches of 32; prep steps use the shared model.
+- Measured on a PC with the real model, in the shipped code path: 800 real product titles ended at 283 MB (264 MB with the model just loaded); 8 threads at once ended at 290 MB with 0 errors and the same vectors. The old settings kept 212 MB more after 300 titles.
+- Not verified: the sizes on Linux (no Linux on this PC). The proof is the live server's memory through a full store day with processing running.
+- Not in this release: a per-request memory probe, a memory cap that replaces a web worker, light box cache caps; moving the two whole-truck embeds that run inside a web request (prep steps Match products, Regenerate match candidates) to a background thread.
 
 Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>

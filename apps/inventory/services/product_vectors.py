@@ -11,6 +11,7 @@ Vectors from different models are never compared: every query filters on ``model
 from __future__ import annotations
 
 import hashlib
+import threading
 from functools import lru_cache
 from typing import Iterable, Sequence
 
@@ -23,14 +24,35 @@ from apps.inventory.services.product_profile import canonical_brand
 MODEL_NAME = 'BAAI/bge-small-en-v1.5'
 
 
+# Small batches: a batch of 256 pads every title to the longest one, so it is slower and its working memory is large.
+EMBED_BATCH = 32
+# ONNX sizes its thread pool from the machine's cores; two web workers each running 8 request threads gain nothing past 4
+# (an 800-line embed: 22 s on 16 threads, 24 s on 4, 31 s on 2; the memory is the same).
+ONNX_THREADS = 4
+
+_load_lock = threading.Lock()
+_loaded = None
+
+
+def _load():
+    global _loaded
+    with _load_lock:  # two request threads arriving cold load one model, not two
+        if _loaded is None:
+            from fastembed import TextEmbedding
+
+            _loaded = TextEmbedding(MODEL_NAME, threads=ONNX_THREADS, enable_cpu_mem_arena=False)
+        return _loaded
+
+
 @lru_cache(maxsize=1)
 def _model():
-    from fastembed import TextEmbedding
+    """The process's one model, loaded on first use (never at boot). ONNX's own memory pool is off: it kept the largest
+    batch it ever ran and never gave it back (Dash row #283: one 800-line embed left a process 950 MB bigger; with the
+    pool off, 15 MB). Using it from several threads at once is safe (one ONNX session, read-only)."""
+    return _load()
 
-    return TextEmbedding(MODEL_NAME)
 
-
-def embed_texts(texts: Sequence[str], batch_size: int = 256) -> list[list[float]]:
+def embed_texts(texts: Sequence[str], batch_size: int = EMBED_BATCH) -> list[list[float]]:
     """Unit-length vectors for ``texts`` (bge-small output is already normalized)."""
     if not texts:
         return []
@@ -55,7 +77,7 @@ def text_hash(text: str) -> str:
     return hashlib.sha1(f'{MODEL_NAME}\n{text}'.encode('utf-8')).hexdigest()
 
 
-def embed_products(products: Iterable[Product], *, batch_size: int = 256) -> dict[str, int]:
+def embed_products(products: Iterable[Product], *, batch_size: int = EMBED_BATCH) -> dict[str, int]:
     """Create or refresh vectors for ``products``; unchanged text is skipped."""
     products = list(products)
     ids = [p.pk for p in products]
