@@ -89,8 +89,8 @@ interface Props {
     fileList: FileList | File[] | null,
     opts?: BolTruckPickOptions,
   ) => void;
-  /** Deletes one bill of lading page (Bill 12-10). */
-  onDeleteBolPage: (attachmentId: number, page: number) => void | Promise<void>;
+  /** Deletes one photo (Bill 12-10); `what` names it ("Page 2", "Truck photo"). */
+  onDeletePhoto: (attachmentId: number, what: string) => void | Promise<void>;
   onBulkPalletPhotos: (files: File[]) => void | Promise<void>;
   onPalletPick: (pallet: number, side: PalletSideId, fileList: FileList | File[] | null) => void | Promise<void>;
   onDamaged: (palletNumber: number, damaged: boolean) => void;
@@ -736,7 +736,7 @@ export default function ReceivingDesktopWorkspace({
   onIssuesDraftChange,
   onIssuesBlur,
   onBolTruckPick,
-  onDeleteBolPage,
+  onDeletePhoto,
   onBulkPalletPhotos,
   onPalletPick,
   onDamaged,
@@ -765,9 +765,20 @@ export default function ReceivingDesktopWorkspace({
   const photoGallery = useMemo(() => buildReceivingPhotoGallery(m), [m]);
   const viewerIndex =
     viewer != null ? galleryIndexForAttachment(photoGallery, viewer.attachmentId) : -1;
-  // The bill of lading page open in the viewer (1-based), or 0: the viewer offers Delete page for it (Bill 12-10).
-  const viewerBolPage = viewer != null ? bolPageList.findIndex((a) => a.id === viewer.attachmentId) + 1 : 0;
-  const [pageToDelete, setPageToDelete] = useState<{ id: number; page: number } | null>(null);
+  // The photo open in the viewer, for its Delete (Bill 12-10): a bill of lading page, the truck or a pallet side.
+  const viewerAtt = viewer != null ? m.attachments.find((a) => a.id === viewer.attachmentId) : undefined;
+  const viewerBolPage = viewerAtt?.kind === 'bol' ? bolPageList.findIndex((a) => a.id === viewerAtt.id) + 1 : 0;
+  const viewerDeleteWhat = !viewerAtt
+    ? ''
+    : viewerBolPage > 0
+      ? `Page ${viewerBolPage}`
+      : viewerAtt.kind === 'truck'
+        ? 'Truck photo'
+        : viewerAtt.kind === 'pallet_side'
+          ? `Pallet ${viewerAtt.pallet_number} ${SIDE_UI[viewerAtt.side as keyof typeof SIDE_UI] ?? viewerAtt.side} photo`
+          : '';
+  // The photo waiting on the delete confirm; `page` is set for a bill of lading page.
+  const [toDelete, setToDelete] = useState<{ id: number; what: string; page?: number } | null>(null);
 
   const closeViewer = () => {
     setViewer((prev) => {
@@ -1818,31 +1829,41 @@ export default function ReceivingDesktopWorkspace({
             : undefined
         }
         extraActions={
-          viewerBolPage > 0 && viewer && !disabled && !m.completed_at ? (
+          viewerAtt && viewerDeleteWhat && !disabled && !m.completed_at ? (
             <Button
               color="error"
               startIcon={<DeleteOutline />}
-              data-testid="receiving-bol-delete-page"
-              onClick={() => setPageToDelete({ id: viewer.attachmentId, page: viewerBolPage })}
+              data-testid={viewerBolPage > 0 ? 'receiving-bol-delete-page' : 'receiving-delete-photo'}
+              onClick={() =>
+                setToDelete({
+                  id: viewerAtt.id,
+                  what: viewerDeleteWhat,
+                  ...(viewerBolPage > 0 ? { page: viewerBolPage } : {}),
+                })
+              }
             >
-              Delete page
+              {viewerBolPage > 0 ? 'Delete page' : 'Delete photo'}
             </Button>
           ) : null
         }
       />
       <ConfirmDialog
-        open={pageToDelete != null}
-        title={`Delete page ${pageToDelete?.page ?? ''}?`}
-        message="The bill of lading page is deleted for good. The pages after it move up."
-        confirmLabel="Delete page"
+        open={toDelete != null}
+        title={`Delete ${toDelete?.what.toLowerCase() ?? ''}?`}
+        message={
+          toDelete?.page
+            ? 'The bill of lading page is deleted for good. The pages after it move up.'
+            : 'The photo is deleted for good.'
+        }
+        confirmLabel={toDelete?.page ? 'Delete page' : 'Delete photo'}
         severity="error"
-        onCancel={() => setPageToDelete(null)}
+        onCancel={() => setToDelete(null)}
         onConfirm={() => {
-          const target = pageToDelete;
-          setPageToDelete(null);
+          const target = toDelete;
+          setToDelete(null);
           if (!target) return;
           closeViewer();
-          void onDeleteBolPage(target.id, target.page);
+          void onDeletePhoto(target.id, target.what);
         }}
       />
     </Box>

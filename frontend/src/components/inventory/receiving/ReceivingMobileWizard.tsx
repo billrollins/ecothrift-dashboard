@@ -33,7 +33,7 @@ import { manifestHasPallets } from './nextPallet';
 import { ReceivingNextPalletSheet } from './ReceivingNextPalletSheet';
 import { ReceivingPalletLabelField } from './ReceivingPalletLabelField';
 import { rcvSurface } from './receivingTheme';
-import { bolPages, type BolTruckPickOptions } from '../../../utils/receivingPhotoGallery';
+import { bolPages, palletSidePhoto, truckPhoto, type BolTruckPickOptions } from '../../../utils/receivingPhotoGallery';
 
 /** What Next pallet records: `record` marks the pallet arrived on the truck's ledger, with its label when known. */
 export type NextPalletChoice = { record: true; code?: string } | { record: false };
@@ -71,8 +71,8 @@ interface Props {
     fileList: FileList | File[] | null,
     opts?: BolTruckPickOptions,
   ) => void;
-  /** Deletes one bill of lading page (Bill 12-10). */
-  onDeleteBolPage: (attachmentId: number, page: number) => void | Promise<void>;
+  /** Deletes one photo (Bill 12-10); `what` names it ("Page 2", "Truck photo"). */
+  onDeletePhoto: (attachmentId: number, what: string) => void | Promise<void>;
   onPalletPick: (pallet: number, side: PalletSideId, fileList: FileList | File[] | null) => void;
   onDamaged: (palletNumber: number, damaged: boolean) => void;
   onRequestComplete: () => void;
@@ -111,7 +111,7 @@ export default function ReceivingMobileWizard(props: Props) {
     onIssuesDraftChange,
     onIssuesBlur,
     onBolTruckPick,
-    onDeleteBolPage,
+    onDeletePhoto,
     onPalletPick,
     onDamaged,
     onRequestComplete,
@@ -122,7 +122,8 @@ export default function ReceivingMobileWizard(props: Props) {
   const warnBg = alpha(theme.palette.warning.main, 0.14);
   const bolOk = hasBol(m);
   const bolPageList = bolPages(m);
-  const [pageToDelete, setPageToDelete] = useState<{ id: number; page: number } | null>(null);
+  // The photo waiting on the delete confirm; `page` is set for a bill of lading page.
+  const [toDelete, setToDelete] = useState<{ id: number; what: string; page?: number } | null>(null);
   const truckOk = hasTruck(m);
   const cond = (m.condition || '').trim();
   const locked = !!disabled || !!m.completed_at;
@@ -299,7 +300,7 @@ export default function ReceivingMobileWizard(props: Props) {
                         <IconButton
                           aria-label={`Delete page ${i + 1}`}
                           disabled={locked || uploadingKey === 'bol'}
-                          onClick={() => setPageToDelete({ id: page.id, page: i + 1 })}
+                          onClick={() => setToDelete({ id: page.id, what: `Page ${i + 1}`, page: i + 1 })}
                           sx={{ width: 44, flexShrink: 0, borderRadius: 1, border: 1, borderColor: 'divider' }}
                           data-testid={`receiving-bol-delete-page-${i + 1}`}
                         >
@@ -334,14 +335,31 @@ export default function ReceivingMobileWizard(props: Props) {
             <Card variant="outlined" sx={{ bgcolor: truckOk ? undefined : warnBg }}>
               <CardContent>
                 <Typography fontWeight={600}>Truck / trailer {truckOk ? '✓' : ''}</Typography>
-                {/* A photo picked when the truck already has one replaces it (the old one is deleted). */}
-                <AddPhoto
-                  variant="text"
-                  disabled={disabled || !!m.completed_at}
-                  usedWhere="Receiving"
-                  label={truckOk ? 'Replace' : undefined}
-                  onPhotos={(files) => onBolTruckPick('truck', files)}
-                />
+                {/* A photo picked when the truck already has one replaces it (the old one is deleted); the bin
+                    deletes it (Bill 12-10). */}
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <AddPhoto
+                    variant="text"
+                    disabled={disabled || !!m.completed_at}
+                    usedWhere="Receiving"
+                    label={truckOk ? 'Replace' : undefined}
+                    onPhotos={(files) => onBolTruckPick('truck', files)}
+                  />
+                  {truckOk ? (
+                    <IconButton
+                      aria-label="Delete truck photo"
+                      disabled={locked}
+                      onClick={() => {
+                        const t = truckPhoto(m);
+                        if (t) setToDelete({ id: t.id, what: 'Truck photo' });
+                      }}
+                      sx={{ width: 44, height: 40, borderRadius: 1, border: 1, borderColor: 'divider' }}
+                      data-testid="receiving-truck-delete"
+                    >
+                      <DeleteOutline />
+                    </IconButton>
+                  ) : null}
+                </Box>
               </CardContent>
             </Card>
           </Box>
@@ -414,19 +432,38 @@ export default function ReceivingMobileWizard(props: Props) {
                         const pk = `${palletNumber}-${side}`;
                         const filled = palletSideFilled(m, palletNumber, side);
                         const uploading = uploadingKey === pk;
+                        const sidePhoto = filled ? palletSidePhoto(m, palletNumber, side) : undefined;
+                        const sideWord = SIDE_WORD[side] ?? side;
                         return (
-                          <AddPhoto
-                            key={pk}
-                            fullWidth
-                            startIcon={null}
-                            variant={filled ? 'contained' : 'outlined'}
-                            disabled={disabled || uploading || !!m.completed_at}
-                            label={`${SIDE_WORD[side] ?? side}${filled ? ' ✓' : ''}`}
-                            usedWhere="Receiving"
-                            multiple
-                            sx={{ minHeight: 52, fontWeight: 700 }}
-                            onPhotos={(files) => void onPalletPick(palletNumber, side as PalletSideId, files)}
-                          />
+                          // The bin's place is kept when the side is empty, so a photo never moves the buttons.
+                          <Box key={pk} sx={{ display: 'flex', gap: 0.5, minWidth: 0 }}>
+                            <AddPhoto
+                              fullWidth
+                              startIcon={null}
+                              variant={filled ? 'contained' : 'outlined'}
+                              disabled={disabled || uploading || !!m.completed_at}
+                              label={`${sideWord}${filled ? ' ✓' : ''}`}
+                              usedWhere="Receiving"
+                              multiple
+                              sx={{ minHeight: 52, fontWeight: 700, minWidth: 0 }}
+                              onPhotos={(files) => void onPalletPick(palletNumber, side as PalletSideId, files)}
+                            />
+                            <IconButton
+                              aria-label={`Delete pallet ${palletNumber} ${sideWord.toLowerCase()} photo`}
+                              disabled={locked || uploading || !sidePhoto}
+                              onClick={() =>
+                                sidePhoto &&
+                                setToDelete({ id: sidePhoto.id, what: `Pallet ${palletNumber} ${sideWord.toLowerCase()} photo` })
+                              }
+                              sx={{
+                                width: 44, flexShrink: 0, borderRadius: 1, border: 1, borderColor: 'divider',
+                                visibility: sidePhoto ? 'visible' : 'hidden',
+                              }}
+                              data-testid={`receiving-side-delete-${palletNumber}-${side}`}
+                            >
+                              <DeleteOutline />
+                            </IconButton>
+                          </Box>
                         );
                       })}
                     </Box>
@@ -463,16 +500,20 @@ export default function ReceivingMobileWizard(props: Props) {
         )}
       </Box>
       <ConfirmDialog
-        open={pageToDelete != null}
-        title={`Delete page ${pageToDelete?.page ?? ''}?`}
-        message="The bill of lading page is deleted for good. The pages after it move up."
-        confirmLabel="Delete page"
+        open={toDelete != null}
+        title={`Delete ${toDelete?.what.toLowerCase() ?? ''}?`}
+        message={
+          toDelete?.page
+            ? 'The bill of lading page is deleted for good. The pages after it move up.'
+            : 'The photo is deleted for good.'
+        }
+        confirmLabel={toDelete?.page ? 'Delete page' : 'Delete photo'}
         severity="error"
-        onCancel={() => setPageToDelete(null)}
+        onCancel={() => setToDelete(null)}
         onConfirm={() => {
-          const target = pageToDelete;
-          setPageToDelete(null);
-          if (target) void onDeleteBolPage(target.id, target.page);
+          const target = toDelete;
+          setToDelete(null);
+          if (target) void onDeletePhoto(target.id, target.what);
         }}
       />
     </Box>

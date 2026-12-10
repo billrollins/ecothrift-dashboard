@@ -197,6 +197,31 @@ class ReceivingApiTests(TestCase):
         self.assertEqual(r.status_code, 200, r.data)
         self.assertFalse(ReceivingAttachment.objects.filter(pk=older).exists())
 
+    def test_delete_takes_the_slots_hidden_copies_but_not_other_pages(self):
+        """Bill 12-10: a truck or pallet photo can be taken off; no older copy shows up in its place."""
+        self._patch_receiving(pallet_count=2)
+        url = f'/api/inventory/orders/{self.po_eligible.id}/receiving/photos/'
+        t_old = self._upload('truck').data['id']
+        t_new = self._upload('truck').data['id']
+        s_old = self._upload('pallet_side', pallet_number=1, side='front').data['id']
+        s_new = self._upload('pallet_side', pallet_number=1, side='front').data['id']
+        other_side = self._upload('pallet_side', pallet_number=1, side='back').data['id']
+        other_pallet = self._upload('pallet_side', pallet_number=2, side='front').data['id']
+        p1 = self._upload('bol').data['id']
+        p2 = self._upload('bol').data['id']
+        old_key = ReceivingAttachment.objects.get(pk=t_old).s3_file.key
+        self.assertEqual(self.client.delete(f'{url}{t_new}/').status_code, 204)
+        self.assertFalse(ReceivingAttachment.objects.filter(kind='truck').exists())
+        self.assertFalse(default_storage.exists(old_key))
+        self.assertEqual(self.client.delete(f'{url}{s_new}/').status_code, 204)
+        self.assertFalse(ReceivingAttachment.objects.filter(pk=s_old).exists())
+        self.assertEqual(
+            sorted(ReceivingAttachment.objects.filter(kind='pallet_side').values_list('id', flat=True)),
+            sorted([other_side, other_pallet]),
+        )
+        self.assertEqual(self.client.delete(f'{url}{p1}/').status_code, 204)
+        self.assertEqual(list(ReceivingAttachment.objects.filter(kind='bol').values_list('id', flat=True)), [p2])
+
     def test_for_receiving_matches_processing_status_set(self):
         """Same statuses as Processing picker; excludes ordered / cancelled."""
         po_ordered = PurchaseOrder.objects.create(

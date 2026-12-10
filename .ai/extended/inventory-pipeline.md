@@ -1,4 +1,4 @@
-<!-- Last updated: 2026-12-09 (Receiving order list on phones, #281) -->
+<!-- Last updated: 2026-12-10 (Receiving: delete any photo, bill of lading pages, #281) -->
 
 # Inventory Pipeline — Extended Context
 
@@ -95,6 +95,10 @@ Vendor → PurchaseOrder → CSV upload (S3) → Standardize (expression formula
   - Phone: one **Page n** button per page (tap = replace that page) with a bin beside it (asks first, deletes that
     page), and **Add page**. An empty box takes several photos as pages.
   - A deleted page is gone for good (`DELETE receiving/photos/<id>/`); the pages after it move up.
+- **Delete a truck or pallet photo (Bill 12-10):** the computer viewer's **Delete photo** (truck or pallet side open)
+  and, on the phone, a bin beside the truck's Replace and beside each pallet side (its place is kept while the side
+  is empty). Both ask first. The server delete also removes the slot's hidden older copies (`drop_older_copies`), so
+  no old photo shows up in its place. A pallet with no photos left can then be taken off with the phone's Remove.
 - A pallet pick past pallet 99 says how many photos were left out.
 - **Remove asks first:** the phone calls `pallets/take-back` before lowering the count; a refusal (Processing started
   the pallet, units checked in) keeps the pallet and shows why; no answer at all (no signal, or none within 5 s: `TAKE_BACK_TIMEOUT_MS`) still

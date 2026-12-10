@@ -181,6 +181,7 @@ from apps.inventory.services.receiving import (
 from apps.inventory.services.receiving_photos import (
     ReceivingPhotoError,
     delete_attachment_storage,
+    drop_older_copies,
     replace_receiving_photo,
     save_receiving_photo,
     slot_photo_to_replace,
@@ -3374,6 +3375,9 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
                 {'detail': 'Receiving is complete; photos are locked.', 'code': 'receiving_complete'},
                 status=status.HTTP_409_CONFLICT,
             )
+        # A truck or pallet side photo takes its slot's hidden older copies with it, so none shows up in its place
+        # (Bill 12-10). A bill of lading's other rows are pages and stay.
+        drop_older_copies(att)
         delete_attachment_storage(att)
         Receiving.objects.filter(pk=rec.pk).update(
             draft_version=F('draft_version') + 1,

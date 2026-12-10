@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.369.0] -->
-<!-- Last reviewed: 2026-12-10 (2.369.0) -->
+<!-- Line 1 release: ## [2.370.0] -->
+<!-- Last reviewed: 2026-12-10 (2.370.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,26 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.370.0] - 2026-12-10
+
+User-facing theme: **Receiving: delete a truck or pallet photo**
+
+> **For Bill:** You can delete a truck or pallet photo. On a computer, open the photo and press Delete photo. On a phone, tap the bin beside the truck's Replace or beside a pallet side. Both ask first. Once a pallet has no photos left, the phone's Remove takes the pallet off.
+
+### Added
+- **Receiving: delete a truck or pallet photo** (Dash Update #281; Bill 12-10: "removing a single truck or pallet photo").
+  - Computer: the photo viewer shows a red **Delete photo** while a truck or pallet side photo is open (**Delete page** for a bill of lading page, as before).
+  - Phone: a bin beside the truck's **Replace** and beside each pallet side. The bin's place is kept while a side is empty, so adding a photo never moves the side buttons.
+  - Both ask first ("Delete pallet 1 right photo?"). The notice names what was deleted. Off once receiving is complete (the server also refuses with 409).
+  - Server: the existing `DELETE receiving/photos/<id>/` now also removes the slot's hidden older copies (`drop_older_copies`), so no older photo shows up in its place. A bill of lading's other pages stay.
+  - One page handler for every delete (`onDeletePhoto`, was `onDeleteBolPage`).
+
+### Tests
+- New: `test_delete_takes_the_slots_hidden_copies_but_not_other_pages` in `test_receiving_api.py`: the truck's and pallet side's older copies go with the delete (file storage too); the other side, the other pallet and the other bill of lading page stay.
+- Tried in the browser on a local truck. Computer: Delete photo on pallet 1 Front left Right and the truck as they were. Phone size (375 wide): the truck's bin emptied the truck card; the bin on pallet 1 Right emptied it, and Remove then showed for the pallet. The side buttons kept their width.
+- Not verified: a real phone.
+- Not in this release: an offline pick that needs new pallets.
 
 ## [2.369.0] - 2026-12-10
 

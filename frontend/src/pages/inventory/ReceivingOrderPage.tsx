@@ -294,16 +294,17 @@ export default function ReceivingOrderPage() {
     [enqueueSnackbar, m, oid, queryClient, runPhotoPipeline],
   );
 
-  // Bill 12-10: a bill of lading page can be deleted; the pages after it move up.
-  const onDeleteBolPage = useCallback(
-    async (attachmentId: number, page: number) => {
+  // Bill 12-10: any receiving photo can be deleted (`what` names it in the notice: "Page 2", "Truck photo").
+  // A bill of lading's later pages move up; a truck or pallet side's hidden older copies go too (server).
+  const onDeletePhoto = useCallback(
+    async (attachmentId: number, what: string) => {
       if (oid == null) return;
       try {
         await deleteReceivingPhoto(oid, attachmentId);
-        enqueueSnackbar(`Page ${page} deleted.`, { variant: 'success' });
+        enqueueSnackbar(`${what} deleted.`, { variant: 'success' });
       } catch (e) {
         const detail = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
-        enqueueSnackbar(detail || 'Could not delete the page.', { variant: 'error' });
+        enqueueSnackbar(detail || `Could not delete: ${what.toLowerCase()}.`, { variant: 'error' });
       }
       await queryClient.invalidateQueries({ queryKey: receivingDetailQueryKey(oid) });
     },
@@ -598,7 +599,7 @@ export default function ReceivingOrderPage() {
           onIssuesDraftChange={setIssuesDraft}
           onIssuesBlur={() => sendPatch({ issues: issuesDraft })}
           onBolTruckPick={onBolTruckPick}
-          onDeleteBolPage={onDeleteBolPage}
+          onDeletePhoto={onDeletePhoto}
           onPalletPick={onPalletPick}
           onDamaged={onDamaged}
           onRequestComplete={() => void openCompleteDialog()}
@@ -665,7 +666,7 @@ export default function ReceivingOrderPage() {
             onIssuesDraftChange={setIssuesDraft}
             onIssuesBlur={() => sendPatch({ issues: issuesDraft })}
             onBolTruckPick={onBolTruckPick}
-            onDeleteBolPage={onDeleteBolPage}
+            onDeletePhoto={onDeletePhoto}
             onBulkPalletPhotos={onBulkPalletPhotos}
             onPalletPick={onPalletPick}
             onDamaged={onDamaged}

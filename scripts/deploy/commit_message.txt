@@ -1,26 +1,19 @@
-v2.369.0 — Receiving: delete a bill of lading page; a lower count clears blank pallets
+v2.370.0 — Receiving: delete a truck or pallet photo
 
-User-facing theme: **Receiving: delete a bill of lading page; a lower pallet count clears blank pallets**
+User-facing theme: **Receiving: delete a truck or pallet photo**
 
-> **For Bill:** You can delete a bill of lading page. On a computer, open the page and press Delete page. On a phone, tap the bin beside the page. Both ask first, and the pages after it move up. When you lower the pallet count, the extra blank pallets leave the truck list. Pallets from the manifest, pallets Processing started and pallets with units stay.
+> **For Bill:** You can delete a truck or pallet photo. On a computer, open the photo and press Delete photo. On a phone, tap the bin beside the truck's Replace or beside a pallet side. Both ask first. Once a pallet has no photos left, the phone's Remove takes the pallet off.
 
 ### Added
-- **Receiving: delete a bill of lading page** (Dash Update #281; Bill 12-10: "add a way to delete a bol page, and ability to clear a blank truck slot").
-  - Computer: the photo viewer shows a red **Delete page** while a bill of lading page is open. Phone: a bin sits beside each **Page n** button; tapping Page n still replaces that page.
-  - Both ask first ("Delete page 2?"). The page is deleted for good and the pages after it move up. Deleting the last page puts the empty box back.
-  - Off once receiving is complete (the server also refuses with 409). It uses the existing `DELETE receiving/photos/<id>/`; no server change for this part.
-
-### Fixed
-- **Receiving: a lower pallet count leaves no blank pallet on the truck list.** A save that sets the received count, the pallets or the expected count now drops the truck list's top slots above the largest of expected, received and the manifest's pallet ids (`truck_pallets.drop_slots_above_count`, called from `patch_receiving_draft`).
-  - It works from the top down and stops at the first slot that must stay: a manifest pallet, a pallet Processing started, or one with units checked in. The numbers therefore stay 1..N.
-  - A label typed on a dropped slot goes with it. Raising the count again brings a fresh blank slot.
-  - Covers the computer's count field (which never took pallets back) and the phone's Remove.
+- **Receiving: delete a truck or pallet photo** (Dash Update #281; Bill 12-10: "removing a single truck or pallet photo").
+  - Computer: the photo viewer shows a red **Delete photo** while a truck or pallet side photo is open (**Delete page** for a bill of lading page, as before).
+  - Phone: a bin beside the truck's **Replace** and beside each pallet side. The bin's place is kept while a side is empty, so adding a photo never moves the side buttons.
+  - Both ask first ("Delete pallet 1 right photo?"). The notice names what was deleted. Off once receiving is complete (the server also refuses with 409).
+  - Server: the existing `DELETE receiving/photos/<id>/` now also removes the slot's hidden older copies (`drop_older_copies`), so no older photo shows up in its place. A bill of lading's other pages stay.
+  - One page handler for every delete (`onDeletePhoto`, was `onDeleteBolPage`).
 
 ### Tests
-- New: `LowerCountTests` (4) in `test_truck_pallets.py`: blank and labelled slots dropped, then the count raised again; the expected count keeps its slots; manifest pallets stay; a started slot stops the drop.
-- Tried in the browser on a local truck (expected 6 pallets, no manifest pallet ids). Computer: count 8 with a label typed on pallet 8, then count 6, left slots 1 to 6; three pages, Delete page on page 2, left the first and third photos as pages 1 and 2. Phone size (375 wide): Cancel deleted nothing; the bin on page 1 moved the next page up; deleting the last page gave the empty box; Next pallet twice then Remove twice dropped slots 8 and 7; Remove below the expected count kept all 6 slots. No sideways scroll.
+- New: `test_delete_takes_the_slots_hidden_copies_but_not_other_pages` in `test_receiving_api.py`: the truck's and pallet side's older copies go with the delete (file storage too); the other side, the other pallet and the other bill of lading page stay.
+- Tried in the browser on a local truck. Computer: Delete photo on pallet 1 Front left Right and the truck as they were. Phone size (375 wide): the truck's bin emptied the truck card; the bin on pallet 1 Right emptied it, and Remove then showed for the pallet. The side buttons kept their width.
 - Not verified: a real phone.
-- There before this release, not fixed here: at 800 px wide the photo viewer window scrolls sideways by 4 px (the same on a truck photo, which has no Delete page button).
-- Not in this release: taking a single truck or pallet photo off; an offline pick that needs new pallets.
-
-Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+- Not in this release: an offline pick that needs new pallets.
