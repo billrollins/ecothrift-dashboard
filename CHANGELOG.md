@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.370.2] -->
-<!-- Last reviewed: 2026-12-10 (2.370.2) -->
+<!-- Line 1 release: ## [2.370.3] -->
+<!-- Last reviewed: 2026-12-10 (2.370.3) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,21 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.370.3] - 2026-12-10
+
+User-facing theme: **Web server: a fast-growing worker is swapped sooner**
+
+> **For Bill:** A part of the web server that grows fast can now be swapped for a fresh one after 5 minutes instead of 10, so memory stays further from the limit. No screen changes.
+
+### Changed
+- **Web server: a worker over its memory cap may be swapped after 5 minutes and 100 requests** (was 10 and 200; `WEB_WORKER_MIN_MINUTES`, `WEB_WORKER_MIN_REQUESTS` in `gunicorn.conf.py`; Dash Update #283). Measured on v2.370.2, right after its deploy restarted both workers together: one worker loaded the matching model six minutes in and stood at 464 MB (314 before the model), and the dyno reached 930 MB of 1,024 under eight minutes after the restart, with both workers held by the 10-minute floor. The floor still stops a loop of swaps: a worker is never swapped in its first 5 minutes, and swaps stay one at a time, 60 seconds apart.
+
+### Tests
+- The floor test checks that 4.9 minutes or 99 requests keep a worker, and the new defaults.
+- No new server run: the code change is two default numbers, and the one-off dyno run for v2.370.2 set the floor through these same settings.
+- Live on v2.370.2, its first swap (3:54:56 PM, ten minutes after the deploy): the first worker retired at 509 MB the moment the 10-minute floor let it (`worker_recycle ... reason=cap`), and the second, at 479 MB, was told to wait (`worker_recycle_wait ... reason=busy`). The one-at-a-time lock works on the live server; the floor is what held a worker 39 MB over its cap. 0 over-limit warnings, 0 server errors, no request over 5 s; highest 930 MB of 1,024.
+- Not verified: how often workers swap under the new floor on a busy day. Why a worker grows while a truck is processed is still not known. It does not look like the matching model (one worker stood at 314 MB six minutes after it started, before it had loaded the model; a fresh worker is about 260 MB after its first page), and a run of the same pages on the PC (800 requests, one at a time) showed Python's own objects flat. A more detailed memory probe is the next step (Dash row #283 stays open).
 
 ## [2.370.2] - 2026-12-10
 

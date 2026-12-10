@@ -213,7 +213,7 @@ Defined in `.env` (local values) and `.envprod` (mirror of Heroku Config Vars, w
 | `AI_PRICING` | Defined in **`ecothrift/settings.py`** (per-model input/output/cache rates) — not env; costs recorded in the **`AIUsage`** table | — |
 | `VITE_DEV_LOG` | Frontend dev console (`devLog`) for Add Item / suggest | `false` |
 | `WEB_WORKER_MAX_MB` | Web memory cap per gunicorn worker (`gunicorn.conf.py`, Dash row #283): after a request, a worker whose resident memory is over this is replaced once its current requests finish. Optional; not set in `.env` (gunicorn does not run on Windows) | `470` |
-| `WEB_WORKER_MIN_MINUTES`, `WEB_WORKER_MIN_REQUESTS` | The floor for that cap: a worker is never replaced for memory before it has lived this long and served this many requests. Optional | `10`, `200` |
+| `WEB_WORKER_MIN_MINUTES`, `WEB_WORKER_MIN_REQUESTS` | The floor for that cap: a worker is never replaced for memory before it has lived this long and served this many requests. Optional | `5`, `100` |
 | `WEB_WORKER_RETIRE_GAP_SECONDS`, `WEB_WORKER_CEILING_MB` | One worker retires at a time: the next may begin only this many seconds after the last began, and a worker over the ceiling retires regardless. Optional | `60`, `560` |
 | `DASH_CODER_TOKEN` | Dash Updates coder API: a coding session sends it as `X-Coder-Token` (`scripts/dev/dash_update.py` reads it from `.envprod` / `.env`; [`mainline_updates.md`](../protocols/mainline_updates.md)). Blank = only a superuser sign-in works | — |
 | `BSTOCK_AUTH_TOKEN` | Last-resort JWT, after the handed-over `BStockToken` row and `workspace/.bstock_token` (from `python manage.py bstock_token` or DevTools) | — |

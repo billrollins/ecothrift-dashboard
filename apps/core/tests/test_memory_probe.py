@@ -164,8 +164,9 @@ class WorkerRecycleTests(SimpleTestCase):
         self.assertTrue(self.run_hook(rss=460, minutes=30, served=900).alive)
 
     def test_the_floor_keeps_a_young_or_quiet_worker(self):
-        self.assertTrue(self.run_hook(rss=900, minutes=5, served=900).alive)
-        self.assertTrue(self.run_hook(rss=900, minutes=30, served=50).alive)
+        self.assertTrue(self.run_hook(rss=900, minutes=4.9, served=900).alive)
+        self.assertTrue(self.run_hook(rss=900, minutes=30, served=99).alive)
+        self.assertEqual((self.conf['MIN_MINUTES'], self.conf['MIN_REQUESTS']), (5, 100))
 
     def test_a_worker_gunicorn_did_not_start_is_left_alone(self):
         worker = self.worker(900)

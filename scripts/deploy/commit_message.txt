@@ -1,18 +1,16 @@
-v2.370.2 — Web server: one worker retires at a time
+v2.370.3 — Web server: a fast-growing worker is swapped sooner
 
-User-facing theme: **Web server: one worker retires at a time**
+User-facing theme: **Web server: a fast-growing worker is swapped sooner**
 
-> **For Bill:** The two halves of the web server are never refreshed at the same moment, so the register never waits for both. No screen changes.
+> **For Bill:** A part of the web server that grows fast can now be swapped for a fresh one after 5 minutes instead of 10, so memory stays further from the limit. No screen changes.
 
-### Fixed
-- **Web server: one worker retires at a time** (Dash Update #283). On v2.370.1 the two workers were swapped 3.5 minutes apart and their replacements loaded the matching model in step, so both could pass the memory cap inside the same 30 s graceful wait and leave no worker taking new connections. `gunicorn.conf.py` now has a retiring worker hold a lock file until it exits, and the next retirement waits `WEB_WORKER_RETIRE_GAP_SECONDS` (60) after the last began; the waiting worker keeps serving and logs `worker_recycle_wait ... reason=busy|gap` at most every 30 s. Over `WEB_WORKER_CEILING_MB` (560) a worker retires regardless. `worker_recycle` lines end `reason=cap|ceiling`.
+### Changed
+- **Web server: a worker over its memory cap may be swapped after 5 minutes and 100 requests** (was 10 and 200; `WEB_WORKER_MIN_MINUTES`, `WEB_WORKER_MIN_REQUESTS` in `gunicorn.conf.py`; Dash Update #283). Measured on v2.370.2, right after its deploy restarted both workers together: one worker loaded the matching model six minutes in and stood at 464 MB (314 before the model), and the dyno reached 930 MB of 1,024 under eight minutes after the restart, with both workers held by the 10-minute floor. The floor still stops a loop of swaps: a worker is never swapped in its first 5 minutes, and swaps stay one at a time, 60 seconds apart.
 
 ### Tests
-- `test_memory_probe.py` WorkerRecycleTests: 15 tests (two workers over the cap at once, the gap, the ceiling, a missing, garbled or future-dated lock file, no `fcntl`, a lock path that cannot be opened, the wait line's 30 s limit).
-- Tried before the deploy on a one-off Heroku dyno, with this release's `gunicorn.conf.py` laid over the live code: 21 checks, 0 failed. The kernel's lock between two separate processes answered busy, then gap, then go. With the cap forced to 1 MB and two workers, 4 retirements began exactly 60 s apart, each retiring worker was gone and its replacement booted before the next began, and all 844 requests answered 200 (longest 3.5 s, at start-up). With the ceiling forced to 1 MB the workers retired together 38 times in 50 s (`reason=ceiling`) and 51 of 72 requests took over a second: the case the lock prevents.
-- `apps/routines/tests_rotation.py`: `test_a_swap_moves_the_open_run` had failed since 2026-12-08. It ran on the real clock, and Monday 12-07's untouched run turns "missed" when that day ends (a missed run stays with its owner). The clock is now held at that Monday noon, and a second test covers a swap made after the day ended. The Clean Restrooms page was not wrong. Found by a full run of every app's tests (1 failed, 4,914 passed); the release gate runs only the apps a release touches and had not run `apps/routines` since v2.356.0.
-- Live on v2.370.1, 2:00 to 3:40 PM: 0 over-limit warnings (17 earlier in the day), 0 server errors, no request over 5 s; highest 899 MB of 1,024. Workers were swapped 5 times in the log held (40, 25, 13, 23 and 10 minutes after each started) and twice more in a stretch that was not captured; every swap was clean.
-- Known, not changed: in the ceiling case several threads of one worker can each write the `worker_recycle` line (seen in the forced run; log noise only). A worker that starts heavy and grows fast is over the cap before the 10-minute floor lets it retire (one was at 422 MB 38 seconds after it started).
-- Not verified: the live server through a store day. Dash row #283 stays open. What makes a worker grow about 75 MB in 10 minutes while a truck is processed is the next thing to find.
+- The floor test checks that 4.9 minutes or 99 requests keep a worker, and the new defaults.
+- No new server run: the code change is two default numbers, and the one-off dyno run for v2.370.2 set the floor through these same settings.
+- Live on v2.370.2, its first swap (3:54:56 PM, ten minutes after the deploy): the first worker retired at 509 MB the moment the 10-minute floor let it (`worker_recycle ... reason=cap`), and the second, at 479 MB, was told to wait (`worker_recycle_wait ... reason=busy`). The one-at-a-time lock works on the live server; the floor is what held a worker 39 MB over its cap. 0 over-limit warnings, 0 server errors, no request over 5 s; highest 930 MB of 1,024.
+- Not verified: how often workers swap under the new floor on a busy day. Why a worker grows while a truck is processed is still not known. It does not look like the matching model (one worker stood at 314 MB six minutes after it started, before it had loaded the model; a fresh worker is about 260 MB after its first page), and a run of the same pages on the PC (800 requests, one at a time) showed Python's own objects flat. A more detailed memory probe is the next step (Dash row #283 stays open).
 
 Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>

@@ -32,8 +32,10 @@ def _number(name: str, default: float) -> float:
 
 # 2 x 470 + the master (about 50) stays under the dyno's 1,024 MB.
 MAX_MB = _number('WEB_WORKER_MAX_MB', 470)
-MIN_MINUTES = _number('WEB_WORKER_MIN_MINUTES', 10)
-MIN_REQUESTS = _number('WEB_WORKER_MIN_REQUESTS', 200)
+# The floor only has to stop a loop: a fresh worker is ~420 MB once the model is in (12-10 live), under the cap, so it
+# cannot retire straight away. 5 minutes / 100 requests lets a fast grower go near the cap instead of 10 minutes on.
+MIN_MINUTES = _number('WEB_WORKER_MIN_MINUTES', 5)
+MIN_REQUESTS = _number('WEB_WORKER_MIN_REQUESTS', 100)
 # graceful_timeout (30 s) + a boot (about 2 s) + margin: the replacement is accepting before the next one may go.
 RETIRE_GAP_SECONDS = _number('WEB_WORKER_RETIRE_GAP_SECONDS', 60)
 # While one worker retires (about 490 MB), the waiting one may reach this: 490 + 560 - ~65 counted twice by statm
