@@ -1,5 +1,6 @@
 """#256: one person owns the restrooms a week at a time; Mon/Thu pop-up at clock-in; managers' card."""
 from datetime import date, datetime, timedelta
+from unittest.mock import patch
 
 from django.contrib.auth.models import Group
 from django.utils import timezone
@@ -7,6 +8,7 @@ from rest_framework.test import APITestCase
 
 from apps.accounts.models import EmployeeProfile, User
 from apps.hr.models import TimeEntry
+from apps.webstore.services.hours import _local_now
 
 from .models import RoutineRotation, RoutineRun
 from .rotation import board, monday_of, owner_id_for_week
@@ -65,12 +67,29 @@ class RotationTests(APITestCase):
         self.assertEqual(set(runs.values_list('assigned_to_id', flat=True)), {self.carrie.pk})
 
     def test_a_swap_moves_the_open_run(self):
-        materialize_routines(MON)
-        self.rotation.swaps = {MON.isoformat(): self.jess.pk}
-        self.rotation.save()
-        materialize_routines(MON)
+        # The clock is held at that Monday noon. On the real clock the run is "missed" once Monday ends,
+        # a missed run stays with its owner, and this test failed from 2026-12-08 on.
+        with patch('apps.routines.schedule._local_now', return_value=_local_now(datetime(2026, 12, 7, 12))):
+            materialize_routines(MON)
+            self.rotation.swaps = {MON.isoformat(): self.jess.pk}
+            self.rotation.save()
+            materialize_routines(MON)
         runs = RoutineRun.objects.filter(routine=self.routine, period_key=MON.isoformat())
         self.assertEqual(list(runs.values_list('assigned_to_id', flat=True)), [self.jess.pk])
+        self.assertEqual(runs.get().status, RoutineRun.STATUS_OPEN)
+
+    def test_a_swap_after_the_day_ended_leaves_the_missed_run(self):
+        monday_noon = _local_now(datetime(2026, 12, 7, 12))
+        tuesday_noon = _local_now(datetime(2026, 12, 8, 12))
+        with patch('apps.routines.schedule._local_now', return_value=monday_noon):
+            materialize_routines(MON)
+        self.rotation.swaps = {MON.isoformat(): self.jess.pk}
+        self.rotation.save()
+        with patch('apps.routines.schedule._local_now', return_value=tuesday_noon):
+            materialize_routines(MON + timedelta(days=1))
+        runs = RoutineRun.objects.filter(routine=self.routine, period_key=MON.isoformat())
+        self.assertEqual(
+            list(runs.values_list('assigned_to_id', 'status')), [(self.carrie.pk, RoutineRun.STATUS_MISSED)])
 
     def _today_run(self, user):
         self.rotation.order = [user.pk]

@@ -1,6 +1,6 @@
 {
   "name": "ecothrift-dashboard",
-  "version": "2.370.1",
+  "version": "2.370.2",
   "engines": {
     "node": "24.x",
     "npm": "11.x"

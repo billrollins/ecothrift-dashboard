@@ -7,14 +7,20 @@ Web memory (Dash row #283), after each request in a worker:
    it is serving and is replaced by a fresh one (the same path --max-requests uses); the other worker serves meanwhile.
    A floor stops a loop of replacements: never before the worker has lived WEB_WORKER_MIN_MINUTES and served
    WEB_WORKER_MIN_REQUESTS requests. Each retirement writes one line:
-   worker_recycle pid= rss_mb= limit_mb= requests= minutes=
-Reading memory costs one small file read (/proc/self/statm). Where there is no /proc or glibc (Windows) both do nothing,
-and importing this file outside gunicorn has no effect.
+   worker_recycle pid= rss_mb= limit_mb= requests= minutes= reason=cap|ceiling
+3. One at a time: a retiring worker holds an flock on RETIRE_LOCK until it exits (the kernel drops it when the process
+   dies), and a retirement may only begin WEB_WORKER_RETIRE_GAP_SECONDS after the last one began (the 30 s graceful
+   wait plus a boot), so the other worker is always accepting. A worker kept waiting logs at most once every
+   WAIT_LOG_SECONDS: worker_recycle_wait pid= rss_mb= limit_mb= reason=busy|gap seconds_since_last=
+   Over WEB_WORKER_CEILING_MB it retires regardless of the lock and the gap.
+Reading memory costs one small file read (/proc/self/statm). Where there is no /proc, glibc or fcntl (Windows) none of
+this does anything, and importing this file outside gunicorn has no effect.
 """
 import os
 import time
 
 TRIM_EVERY_SECONDS = 30
+WAIT_LOG_SECONDS = 30
 
 
 def _number(name: str, default: float) -> float:
@@ -28,9 +34,17 @@ def _number(name: str, default: float) -> float:
 MAX_MB = _number('WEB_WORKER_MAX_MB', 470)
 MIN_MINUTES = _number('WEB_WORKER_MIN_MINUTES', 10)
 MIN_REQUESTS = _number('WEB_WORKER_MIN_REQUESTS', 200)
+# graceful_timeout (30 s) + a boot (about 2 s) + margin: the replacement is accepting before the next one may go.
+RETIRE_GAP_SECONDS = _number('WEB_WORKER_RETIRE_GAP_SECONDS', 60)
+# While one worker retires (about 490 MB), the waiting one may reach this: 490 + 560 - ~65 counted twice by statm
+# (shared pages; 12-10 live) = ~985 MB of the dyno's 1,024. Past it, two at once beats running out of memory.
+CEILING_MB = _number('WEB_WORKER_CEILING_MB', 560)
+RETIRE_LOCK = '/tmp/ecothrift-web-retire.lock'
 _STATM = '/proc/self/statm'
 _born: dict[int, float] = {}
 _page_mb: list[float] = []
+_held: list[int] = []  # the lock's file descriptor, kept open (and so held) until this worker exits
+_last_wait_log: list[float] = [0.0]
 
 
 def rss_mb() -> float:
@@ -54,6 +68,48 @@ def _trim(every: float) -> None:
         pass
 
 
+def _claim_turn():
+    """(True, None, since) when this worker may retire now: it holds the lock and stamped the start time.
+    (False, 'busy' | 'gap', since) when another worker is retiring or the last retirement began too recently.
+    Anything that goes wrong (no fcntl, no /tmp) answers True: the cap then works as it did before, one worker alone."""
+    try:
+        import fcntl
+    except ImportError:
+        return True, None, None
+    fd = None
+    try:
+        fd = os.open(RETIRE_LOCK, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(fd)
+            return False, 'busy', None
+        now = time.time()
+        try:
+            os.lseek(fd, 0, os.SEEK_SET)
+            last = float(os.read(fd, 64).decode('ascii').strip() or 0)
+        except (OSError, ValueError, UnicodeDecodeError):
+            last = 0.0
+        if last > now + 5:  # a stamp from the future is stale
+            last = 0.0
+        since = now - last if last else None
+        if since is not None and since < RETIRE_GAP_SECONDS:
+            os.close(fd)  # closing drops the lock
+            return False, 'gap', since
+        os.ftruncate(fd, 0)
+        os.lseek(fd, 0, os.SEEK_SET)
+        os.write(fd, f'{now:.3f}'.encode('ascii'))
+        _held.append(fd)  # never closed: the kernel drops the lock when this worker exits
+        return True, None, since
+    except Exception:  # noqa: BLE001 - never let coordination stop a retirement or touch a request
+        if fd is not None and fd not in _held:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        return True, None, None
+
+
 def post_worker_init(worker):
     _born[os.getpid()] = time.monotonic()
 
@@ -71,7 +127,21 @@ def post_request(worker, req, environ, resp):
         return
     _trim(5)  # over the cap: hand back what is free before deciding
     mb = rss_mb()
-    if mb > MAX_MB:
-        worker.log.info('worker_recycle pid=%s rss_mb=%.0f limit_mb=%.0f requests=%s minutes=%.0f',
-                        pid, mb, MAX_MB, served, minutes)
-        worker.alive = False
+    if mb <= MAX_MB:
+        return
+    if mb > CEILING_MB:
+        _claim_turn()  # best effort: if the lock is free, the other worker now waits behind this one
+        reason = 'ceiling'
+    else:
+        ok, why, since = _claim_turn()
+        if not ok:
+            now = time.monotonic()
+            if now - _last_wait_log[0] >= WAIT_LOG_SECONDS:
+                _last_wait_log[0] = now
+                worker.log.info('worker_recycle_wait pid=%s rss_mb=%.0f limit_mb=%.0f reason=%s seconds_since_last=%s',
+                                pid, mb, MAX_MB, why, '-' if since is None else f'{since:.0f}')
+            return
+        reason = 'cap'
+    worker.log.info('worker_recycle pid=%s rss_mb=%.0f limit_mb=%.0f requests=%s minutes=%.0f reason=%s',
+                    pid, mb, MAX_MB, served, minutes, reason)
+    worker.alive = False

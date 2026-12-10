@@ -32,6 +32,8 @@ Newest first. One row per ship (`ship.md`) and per deploy (`deploy.md`). A deplo
 
 | Date | Event | Version | Commit | Heroku release | Machine | Session |
 |---|---|---|---|---|---|---|
+| 2026-12-10 | ship | v2.370.2 | (this version's commit) | — | Bench | Eco-Thrift - Mainline |
+| 2026-12-10 | deploy | v2.370.1 | 68f3d8a5 | v760 | Bench | Eco-Thrift - Mainline |
 | 2026-12-10 | ship | v2.370.1 | (this version's commit) | — | Bench | Eco-Thrift - Mainline |
 | 2026-12-10 | deploy | v2.370.0 | a316c894 | v759 | Bench | └ #281 Fix Receiving on phones |
 | 2026-12-10 | ship | v2.370.0 | (this version's commit) | — | Bench | └ #281 Fix Receiving on phones |
