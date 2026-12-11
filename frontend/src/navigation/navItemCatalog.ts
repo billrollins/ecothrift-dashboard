@@ -118,6 +118,14 @@ export const NAV_ITEM_CATALOG: Record<string, NavItemDef> = {
     keywords: 'photo sheet print photos box picture title template what is inside',
   },
   // The 100-photo test (Dash Updates #264): one item under the camera, the AI picks its manifest line. Every staff login.
+  /** Specials (#285, owner 2026-12-11): every special deal lives here; first the 2026 White Elephant tags and Convert. */
+  specials: {
+    id: 'specials',
+    path: '/processing/specials',
+    label: 'Specials',
+    icon: 'printables',
+    keywords: 'specials white elephant gift wrap convert tags deal x-rated kids generic',
+  },
   lightBox: {
     id: 'lightBox',
     path: '/processing/light-box',

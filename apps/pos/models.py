@@ -532,7 +532,9 @@ class CartLine(models.Model):
 
     @property
     def is_special(self):
-        return bool((self.meta or {}).get('special_item'))
+        # A special rings at exactly its set price; so does a wrapped White Elephant gift (#285).
+        meta = self.meta or {}
+        return bool(meta.get('special_item') or meta.get('wrapped_gift'))
 
     def is_sale_eligible(self):
         # A special item rings at exactly its set price: no store sale, no Black Friday (owner 2026-11-27).
@@ -576,12 +578,37 @@ class SpecialItem(models.Model):
     active = models.BooleanField(default=True)
     sort = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
+    # Specials with a printed tag (owner 2026-12-11, #285 White Elephant): the deal they belong to, the code their tag's
+    # QR carries (HTTPS://ECOTHRIFT.US/I/<code>; the register rings the row when it scans it), what the tag says, and
+    # whether the row is also a button in the Pink tag window.
+    deal = models.CharField(max_length=80, blank=True, default='', help_text='e.g. "2026 White Elephant".')
+    code = models.CharField(max_length=20, unique=True, null=True, blank=True,
+                            help_text="The tag's code (WE-K10). Blank = a Pink tag button only.")
+    tag_band = models.CharField(max_length=40, blank=True, default='', help_text='Tag heading: WHITE ELEPHANT.')
+    tag_type = models.CharField(max_length=40, blank=True, default='', help_text='Tag type line: KIDS.')
+    tag_cheeky = models.BooleanField(default=False, help_text='The X-rated tag: NAUGHTY frame, devil-horn bow.')
+    on_button = models.BooleanField(default=True, help_text='Shown in the Pink tag window.')
 
     class Meta:
         ordering = ['sort', 'id']
 
     def __str__(self):
         return f'{self.name} ${self.price}'
+
+
+class WrappedGift(models.Model):
+    """An item wrapped as a White Elephant gift (owner 2026-12-11, #285 "Convert to WhiteElephant"): it takes the
+    special's price and comes off the website, and its tag's QR is WE-<SKU>. It stays unsold until the register sells
+    it through that tag (then the item is sold as usual, so its order gets the sale). Undo puts the old price back."""
+    item = models.OneToOneField('inventory.Item', on_delete=models.CASCADE, related_name='wrapped_gift')
+    special = models.ForeignKey(SpecialItem, on_delete=models.PROTECT, related_name='wrapped_gifts')
+    old_price = models.DecimalField(max_digits=10, decimal_places=2)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f'{self.item_id} as {self.special}'
 
 
 class BlackFridayPrice(models.Model):

@@ -1,6 +1,6 @@
 from django.urls import path, include
 
-from . import safe_views, report_views, staff_views, window_views
+from . import safe_views, report_views, specials_views, staff_views, window_views
 from rest_framework.routers import DefaultRouter
 from .views import (
     RegisterViewSet, DrawerViewSet, SupplementalViewSet,
@@ -47,6 +47,10 @@ urlpatterns = [
     path('registers/<int:pk>/card/', window_views.register_card_view, name='register-card'),
     path('carts/<int:pk>/card/', window_views.sale_card_view, name='sale-card'),
     path('special-items/', window_views.special_items_view, name='special-items'),
+    path('specials/', specials_views.specials_view, name='specials'),
+    path('specials/item/', specials_views.specials_item_view, name='specials-item'),
+    path('specials/convert/', specials_views.specials_convert_view, name='specials-convert'),
+    path('specials/unwrap/', specials_views.specials_unwrap_view, name='specials-unwrap'),
     path('drawers/<int:pk>/card/', window_views.drawer_card_view, name='drawer-card'),
     path('safe/', safe_views.safe_view, name='safe'),
     path('safe/swap/', safe_views.safe_swap_view, name='safe-swap'),

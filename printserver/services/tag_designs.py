@@ -707,3 +707,142 @@ def draw_pallet_tag(data: dict, w_in: float, h_in: float, dpi: int) -> Image.Ima
         _text_mid(d, x if code else w / 2, body_bottom - small_h / 2, small, size_small, "bold", 0, center=not code)
     d.rectangle([0, 0, w - 1, h - 1], outline=0, width=rule)
     return img.point(lambda v: 0 if v < _SNAP else 255)
+
+
+# ---------------------------------------------------------------------------
+# White Elephant tag (1.12.0, Dash Update #285; owner 2026-12-11: "Generic 1.5x1 tag with QR ... Tag needs to say Type
+# and Cost ... not give anything away ... Festive looking and Advertize Ecothrift a bit"; he picked BC2 that day: the
+# snowflake frame with a ribbon and bow, words left, QR right). X-rated is "cheeky": NAUGHTY in the frame and a bow
+# with devil horns. Made for 1.5 x 1 at 203 dpi; every size is drawn in proportion (s = dots per reference dot).
+# data: band ("WHITE ELEPHANT" / "X-WHITE ELEPHANT"), type ("KIDS"), price ("10"), qr (the link), cheeky (bool).
+# ---------------------------------------------------------------------------
+
+
+def _snowflake(d, cx: float, cy: float, r: float, w: int, fill: int) -> None:
+    for k in range(6):
+        a = math.pi / 3 * k + math.pi / 2
+        d.line([(cx, cy), (cx + r * math.cos(a), cy - r * math.sin(a))], fill=fill, width=w)
+        bx, by = cx + 0.55 * r * math.cos(a), cy - 0.55 * r * math.sin(a)
+        for sgn in (-1, 1):
+            b = a + sgn * math.pi / 4
+            d.line([(bx, by), (bx + 0.35 * r * math.cos(b), by - 0.35 * r * math.sin(b))], fill=fill, width=w)
+
+
+def _bow(d, cx: float, cy: float, s: float, horns: bool) -> None:
+    """Two loops, two tails and a knot; ``s`` = half its width. Horns sit on the loops when ``horns``."""
+    lw = max(2, int(s * 0.16))
+    d.ellipse([cx - s, cy - s * 0.55, cx - s * 0.08, cy + s * 0.25], outline=0, width=lw)
+    d.ellipse([cx + s * 0.08, cy - s * 0.55, cx + s, cy + s * 0.25], outline=0, width=lw)
+    for sgn in (-1, 1):
+        d.polygon([(cx + sgn * s * 0.12, cy), (cx + sgn * s * 0.6, cy + s * 0.85), (cx + sgn * s * 0.35, cy + s * 0.75),
+                   (cx + sgn * s * 0.22, cy + s * 0.95)], fill=0)
+        if horns:
+            d.polygon([(cx + sgn * 0.78 * s, cy - 0.42 * s), (cx + sgn * 0.36 * s, cy - 0.55 * s),
+                       (cx + sgn * 0.98 * s, cy - 1.12 * s)], fill=0)
+    k = s * 0.22
+    d.rounded_rectangle([cx - k, cy - k * 0.9, cx + k, cy + k * 0.9], radius=max(1, int(k * 0.4)), fill=0)
+
+
+def _we_price(d, x_mid: float, y_mid: float, dollars: str, size: int) -> None:
+    """A small raised $ and the dollars big, centred on ``x_mid``."""
+    big, small = _font_black(size), _font_black(max(1, int(size * 0.5)))
+    dw, pw = d.textlength("$", font=small), d.textlength(dollars, font=big)
+    x0 = x_mid - (dw + pw + 1) / 2
+    d.text((x0, y_mid - size * 0.36), "$", font=small, fill=0, anchor="lt")
+    d.text((x0 + dw + 1, y_mid), dollars, font=big, fill=0, anchor="lm")
+
+
+def we_dollars(raw) -> str:
+    """'10', '10.00', '$10' -> '10'; cents stay when they are not zero ('7.50')."""
+    text = str(raw or "").strip().lstrip("$").strip()
+    try:
+        value = float(text)
+    except ValueError:
+        return text
+    return str(int(value)) if value == int(value) else f"{value:.2f}"
+
+
+def draw_white_elephant_tag(data: dict, w_in: float, h_in: float, dpi: int) -> Image.Image:
+    w, h = max(1, round(w_in * dpi)), max(1, round(h_in * dpi))
+    s = h / 203
+    img = Image.new("L", (w, h), 255)
+    d = ImageDraw.Draw(img)
+    cheeky = bool(data.get("cheeky"))
+    band = str(data.get("band") or "WHITE ELEPHANT").strip().upper()
+    kind = str(data.get("type") or "").strip().upper()
+    dollars = we_dollars(data.get("price"))
+    code = str(data.get("qr") or "").strip()
+
+    # The frame: black edge, white inside; snowflakes (or NAUGHTY across the top and bottom) knocked out of it.
+    m = max(6, round(14 * s))
+    d.rectangle([0, 0, w - 1, h - 1], fill=0)
+    d.rounded_rectangle([m, m, w - 1 - m, h - 1 - m], radius=max(2, round(9 * s)), fill=255)
+    flake_r, flake_w = 5 * s, max(1, round(s))
+    if cheeky:
+        f = _font_black(max(6, round(11 * s)))
+        word = "NAUGHTY  •  "
+        ww = d.textlength(word, font=f)
+        x = 4 * s
+        while x < w:
+            d.text((x, m / 2), word, font=f, fill=255, anchor="lm")
+            d.text((x - ww / 2, h - m / 2), word, font=f, fill=255, anchor="lm")
+            x += ww
+    else:
+        step = 30 * s
+        x = m / 2 + 4 * s
+        while x < w:
+            for y in (m / 2, h - m / 2):
+                _snowflake(d, x, y, flake_r, flake_w, 255)
+                d.ellipse([x + step / 2 - 2 * s, y - 2 * s, x + step / 2 + 2 * s, y + 2 * s], fill=255)
+            x += step
+    y = m + 22 * s
+    while y < h - m:
+        _snowflake(d, m / 2, y, flake_r, flake_w, 255)
+        _snowflake(d, w - m / 2, y, flake_r, flake_w, 255)
+        y += 30 * s
+
+    # The QR, bottom right, whole dots a module (4 at 1.5 x 1).
+    pad = 6 * s
+    qpad = 8 * s  # two modules of white before the frame, so the register's scanner reads it
+    qx = w - m - qpad
+    if code:
+        matrix = qr_matrix(code, "M")
+        cell = max(2, round(4 * s))
+        size = cell * len(matrix)
+        qx, qy = round(w - m - qpad - size), round(h - m - qpad - size)
+        for r, row in enumerate(matrix):
+            for c, on in enumerate(row):
+                if on:
+                    d.rectangle([qx + c * cell, qy + r * cell, qx + (c + 1) * cell - 1, qy + (r + 1) * cell - 1], fill=0)
+
+    # The ribbon down the tag left of the QR, the bow on top of it.
+    rib_w = 14 * s
+    rx = qx - 7 * s - rib_w
+    d.rectangle([rx, m, rx + rib_w, h - m], fill=0)
+    for off in (3 * s, rib_w - 3 * s):
+        d.line([(rx + off, m), (rx + off, h - m)], fill=255, width=max(1, round(s)))
+    bs = 27 * s
+    bx, by = rx + rib_w / 2, m + (32 if cheeky else 20) * s
+    d.ellipse([bx - bs - 5 * s, by - bs * (1.15 if cheeky else 0.8), bx + bs + 5 * s, by + bs * 1.05], fill=255)
+    _bow(d, bx, by, bs, cheeky)
+
+    # The words, left: WHITE / ELEPHANT (clear of the bow), the type, the price, ecothrift.us.
+    x0, x1 = m + pad, rx - pad
+    mid = (x0 + x1) / 2
+    t1 = bx - bs - 6 * s
+    lines = band.replace("WHITE ELEPHANT", "WHITE|ELEPHANT").split("|")
+    size = min(_fit(d, ln, t1 - x0, 22 * s, 6, "black") for ln in lines)
+    y = m + 14 * s
+    for ln in lines:
+        _text_mid(d, (x0 + t1) / 2, y, ln, size, "black", 0, center=True)
+        y += size + 2 * s
+    y += 6 * s
+    if kind:
+        _text_mid(d, mid, y, kind, _fit(d, kind, x1 - x0, 19 * s, 6, "bold"), "bold", 0, center=True)
+    if dollars:
+        big = round(54 * s)
+        while big > 10 and d.textlength(dollars, font=_font_black(big)) * 1.3 > x1 - x0:
+            big -= 1
+        _we_price(d, mid, y + 42 * s, dollars, big)
+    _text_mid(d, mid, h - m - 11 * s, "ecothrift.us", max(6, round(14 * s)), "bold", 0, center=True)
+    return img.point(lambda v: 0 if v < _SNAP else 255)

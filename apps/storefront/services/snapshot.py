@@ -48,6 +48,13 @@ def _not_restricted(product_col: str) -> str:
     return f"NOT EXISTS (SELECT 1 FROM {RestrictedProduct._meta.db_table} rp WHERE rp.product_id = {product_col})"
 
 
+def _not_wrapped(item_col: str) -> str:
+    """An item wrapped as a White Elephant gift (#285) is off the website until it is unwrapped or sold."""
+    from apps.pos.models import WrappedGift
+
+    return f"NOT EXISTS (SELECT 1 FROM {WrappedGift._meta.db_table} wg WHERE wg.item_id = {item_col})"
+
+
 def _app_version() -> str:
     """The release of this checkout (root package.json), read once: the page shows an update bar when it differs."""
     import json
@@ -76,7 +83,7 @@ FROM {Item._meta.db_table} i
 JOIN {Product._meta.db_table} p ON p.id = i.product_id
 LEFT JOIN {ManifestRow._meta.db_table} mr ON mr.id = i.manifest_row_id
 LEFT JOIN {ItemReward._meta.db_table} r ON r.item_id = i.id
-WHERE i.status = 'on_shelf' AND i.price > 0 AND {_not_restricted('i.product_id')}"""
+WHERE i.status = 'on_shelf' AND i.price > 0 AND {_not_restricted('i.product_id')} AND {_not_wrapped('i.id')}"""
 
 
 # Owner 2026-11-19: "NEVER EVER EVER use photos you got from us for other purposes. like the add item photos."
@@ -88,7 +95,8 @@ def _products_sql() -> str:
 SELECT p.id, p.title, COALESCE(pp.display_title, '')
 FROM {Product._meta.db_table} p
 LEFT JOIN {ProductProfile._meta.db_table} pp ON pp.product_id = p.id
-WHERE p.id IN (SELECT product_id FROM {Item._meta.db_table} WHERE status = 'on_shelf' AND price > 0)
+WHERE p.id IN (SELECT product_id FROM {Item._meta.db_table} i WHERE status = 'on_shelf' AND price > 0
+                AND {_not_wrapped('i.id')})
   AND {_not_restricted('p.id')}"""
 
 

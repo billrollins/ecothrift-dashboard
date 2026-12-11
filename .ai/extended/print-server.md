@@ -116,6 +116,18 @@ Owner: "our standard tag size as of now is 1.5 x 1 ... we often need to change t
 - **Test prints:** Test label (a frame on the edge, a 1/4 in ruler, the size text), Price tag and Restoration tag (samples
   in this computer's style), **Reprint last** (`localStorage.last_label_printed`), Member / Non-member receipt.
 
+## White Elephant tags (Dash Update #285, print server 1.12.0, prepared 2026-12-11, not distributed)
+
+Owner 2026-12-11: generic 1.5 x 1 tags with a QR, "Type and Cost", festive, a little Eco-Thrift, nothing about the item;
+he picked design BC2 (mockups: `workspace/p285/mockups/`).
+
+- **Where:** Processing > Specials (`pages/processing/specials/SpecialsPage.tsx`). Print tags sends one `white_elephant`
+  job per copy at the computer's label size; Convert prints one for the wrapped item.
+- **Data:** `{band, type, price, qr, cheeky}` from `apps/pos/services/white_elephant.py` `tag_data`. The QR is
+  `HTTPS://ECOTHRIFT.US/I/WE-K10` (generic) or `.../I/WE-<SKU>` (converted); every scan box strips it to the code.
+- **Drawing:** `tag_designs.draw_white_elephant_tag`: snowflake frame, ribbon and bow, words left, QR right (whole 4-dot
+  modules at 1.5 x 1, two modules of white before the frame). `cheeky`: NAUGHTY in the frame, devil horns on the bow.
+
 ## Pallet tags (Dash Update #282, print server 1.11.0)
 
 Owner 2026-12-09: "Our tags to be on pallets too ... printed on 3x2 ... Order number: pallet # or simply pallet 1...2".

@@ -174,3 +174,25 @@ class TagsRouteTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WhiteElephantTagTests(unittest.TestCase):
+    """1.12.0 (Dash Update #285): the White Elephant tag (BC2), whole at every size, black and white only."""
+
+    def test_draws_at_every_size(self):
+        cases = {
+            "kids": {"band": "WHITE ELEPHANT", "type": "KIDS", "price": "10.00", "qr": "HTTPS://ECOTHRIFT.US/I/WE-K10"},
+            "x": {"band": "X-WHITE ELEPHANT", "type": "ADULTS 18+", "price": "5.00",
+                  "qr": "HTTPS://ECOTHRIFT.US/I/WE-X5", "cheeky": True},
+            "convert": {"band": "WHITE ELEPHANT", "type": "FOR ANYONE", "price": "20.00",
+                        "qr": "HTTPS://ECOTHRIFT.US/I/WE-ITM0226342"},
+        }
+        for name, data in cases.items():
+            for w_in, h_in in SIZES:
+                with self.subTest(name=name, size=(w_in, h_in)):
+                    img = td.draw_white_elephant_tag(data, w_in, h_in, 203)
+                    self.assertEqual(img.size, (round(w_in * 203), round(h_in * 203)))
+                    self.assertLessEqual(set(img.getdata()), {0, 255})
+
+    def test_price_words(self):
+        self.assertEqual([td.we_dollars(p) for p in ("10.00", "$5", "7.50", "")], ["10", "5", "7.50", ""])

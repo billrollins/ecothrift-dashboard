@@ -48,5 +48,5 @@ def sale_card_view(request, pk: int):
 @permission_classes([IsAuthenticated, IsEmployee])
 def special_items_view(request):
     """The one-tap buttons in the Pink tag window (active special items, in order)."""
-    rows = SpecialItem.objects.filter(active=True).order_by('sort', 'id')
+    rows = SpecialItem.objects.filter(active=True, on_button=True).order_by('sort', 'id')
     return Response([{'id': r.pk, 'name': r.name, 'price': str(r.price), 'taxable': r.taxable} for r in rows])

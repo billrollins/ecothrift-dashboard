@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.372.0] -->
-<!-- Last reviewed: 2026-12-11 (2.372.0) -->
+<!-- Line 1 release: ## [2.373.0] -->
+<!-- Last reviewed: 2026-12-11 (2.373.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,20 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.373.0] - 2026-12-11
+
+User-facing theme: **White Elephant gifts: Processing > Specials, festive tags, the register rings them**
+
+> **For Bill:** Processing has a new page, Specials, where every special lives; the first is 2026 White Elephant. Print its tags (X-rated $5, Kids $5 / $10 / $20, Generic $5 / $10 / $20), or Convert: scan an item, pick its gift, and its tag prints. The tag is the BC2 design you picked: a snowflake frame, a ribbon and bow, the type and price, ecothrift.us, and a QR; the X tag is cheeky (NAUGHTY frame, devil-horn bow). It never names the item. The register rings a scanned tag at its price; a converted item sells as itself (its order gets the sale) under the gift's name, so the receipt gives nothing away. The X-rated $5 pink button is off; its order moved to the X tag. Tags need print server 1.12.0.
+
+### Added
+- **Processing > Specials** (`/processing/specials`, Dash Update #285): a deal picker, Print tags (copies per type and price), Convert (scan, pick, Wrap + print tag) and the Wrapped list (Reprint, Unwrap). API `GET /api/pos/specials/`, `GET specials/item/`, `POST specials/convert/`, `POST specials/unwrap/`.
+- **Specials with a tag:** `SpecialItem` gains `deal`, `code` (the tag's QR, WE-K10), `tag_band`, `tag_type`, `tag_cheeky`, `on_button` (shown in the Pink tag window). Migration 0057 seeds the seven 2026 White Elephant rows and moves the X-rated $5 pink button's order to WE-X5 (button off).
+- **`WrappedGift`:** a converted item takes the gift's price and leaves the website; it stays unsold until the register sells it through its WE-<SKU> tag. Unwrap puts the old price back.
+- **Register:** a WE- scan rings the special (generic) or the wrapped item at the gift's price with the gift's name; no store sale, Black Friday price or ThriftBucks on either.
+- **Phone scan:** ecothrift.us/i/WE-... opens a festive page with the type and price only.
+- **Print server 1.12.0** (not distributed): `/print/tags` kind `white_elephant`.
 
 ## [2.372.0] - 2026-12-11
 

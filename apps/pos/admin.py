@@ -10,8 +10,8 @@ from .models import (
 
 @admin.register(SpecialItem)
 class SpecialItemAdmin(admin.ModelAdmin):
-    list_display = ('name', 'price', 'taxable', 'purchase_order', 'active', 'sort')
-    list_editable = ('active', 'sort')
+    list_display = ('name', 'price', 'deal', 'code', 'taxable', 'purchase_order', 'on_button', 'active', 'sort')
+    list_editable = ('on_button', 'active', 'sort')
     raw_id_fields = ('purchase_order',)
 
 

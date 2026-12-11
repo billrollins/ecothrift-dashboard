@@ -15,6 +15,7 @@ from services.label_printer import generate_label, generate_test_label
 from services.printer_manager import resolve_printer, send_image
 from services.tag_designs import (
     draw_pallet_tag,
+    draw_white_elephant_tag,
     draw_perks_tag,
     draw_price_tag,
     draw_restoration_tag,
@@ -98,7 +99,7 @@ async def print_test(req: TestPrintRequest | None = None):
 
 @router.post("/tags", response_model=PrintResponse)
 async def print_tags(req: TagsPrintRequest):
-    """Restoration tags, price tags (Classic ``price``, Thrift+ ``perks``; 1.9.12), pallet tags (``pallet``; 1.11.0) and test labels, drawn here at the label size Dash sends, printed one job per tag in order
+    """Restoration tags, price tags (Classic ``price``, Thrift+ ``perks``; 1.9.12), pallet tags (``pallet``; 1.11.0), White Elephant tags (``white_elephant``; 1.12.0) and test labels, drawn here at the label size Dash sends, printed one job per tag in order
     and fitted to the label like the price tag (1.9.10)."""
     printed = 0
     try:
@@ -112,6 +113,8 @@ async def print_tags(req: TagsPrintRequest):
                 image = draw_perks_tag(job.data, req.w_in, req.h_in, req.dpi)
             elif job.kind == "pallet":
                 image = draw_pallet_tag(job.data, req.w_in, req.h_in, req.dpi)
+            elif job.kind == "white_elephant":
+                image = draw_white_elephant_tag(job.data, req.w_in, req.h_in, req.dpi)
             elif job.kind == "test":
                 image = draw_test_label(req.w_in, req.h_in, req.dpi)
             else:

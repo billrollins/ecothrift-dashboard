@@ -43,7 +43,7 @@ export const SLOT_C_NAV_GROUPS: NavGroupDef[] = [
     id: 'processing',
     label: 'Processing',
     // #87: My numbers is every processor's own line; the Command Center sits under the line like Retail's.
-    itemIds: ['receiving', 'processing', 'processingMyNumbers', 'photoDrops', 'photoProjects'],
+    itemIds: ['receiving', 'processing', 'processingMyNumbers', 'photoDrops', 'photoProjects', 'specials'],
     managerItemIds: ['processingCommandCenter'],
     // Processing Enhancements (Bill 2026-11-10): items back in Processing. Under "In progress" until he signs off.
     setupItemIds: ['processingReturns', 'processingFloorIssues', 'processingPhotoSheets', 'lightBox'],

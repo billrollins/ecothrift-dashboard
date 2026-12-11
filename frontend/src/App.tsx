@@ -32,6 +32,7 @@ const ProcessingReturnsPage = lazy(() => import('./pages/inventory/reentry/Proce
 const ProcessingFloorIssuesPage = lazy(() => import('./pages/inventory/reentry/ProcessingFloorIssuesPage'));
 const PhotoSheetsPage = lazy(() => import('./pages/inventory/photoSheets/PhotoSheetsPage'));
 const LightBoxPage = lazy(() => import('./pages/processing/lightBox/LightBoxPage'));
+const SpecialsPage = lazy(() => import('./pages/processing/specials/SpecialsPage'));
 const ApplicantsPage = lazy(() => import('./pages/people/ApplicantsPage'));
 const JobsPage = lazy(() => import('./pages/people/JobsPage'));
 const InterviewsPage = lazy(() => import('./pages/people/InterviewsPage'));
@@ -429,6 +430,15 @@ function AppRoutes() {
           element={
             <Suspense fallback={<LoadingScreen message="Loading…" />}>
               <LightBoxPage />
+            </Suspense>
+          }
+        />
+        {/* Specials (#285): the White Elephant tags and Convert; every staff login in Processing. */}
+        <Route
+          path="/processing/specials"
+          element={
+            <Suspense fallback={<LoadingScreen message="Loading…" />}>
+              <SpecialsPage />
             </Suspense>
           }
         />

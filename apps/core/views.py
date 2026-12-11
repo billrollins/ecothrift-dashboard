@@ -270,9 +270,50 @@ def i_link(request, code: str):
     from apps.hiring.interviews import SHORT_LENGTH
     from apps.hiring.public_views import short_link
 
+    if code.upper().startswith('WE-'):
+        return white_elephant_page(request, code)
     if len(code) == SHORT_LENGTH:
         return short_link(request, code)
     return HttpResponseRedirect(f'/scan?tag={code.upper()}')
+
+
+_WE_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<title>{title} · Eco-Thrift</title>
+<style>
+body{{margin:0;font-family:Arial,Helvetica,sans-serif;background:#f6f4ef;color:#1d1d1b;text-align:center}}
+.card{{max-width:420px;margin:28px auto;background:#fff;border:10px solid #1d1d1b;border-radius:18px;padding:28px 22px}}
+.snow{{font-size:26px;letter-spacing:10px;color:#2e7d4f}}
+h1{{font-size:34px;line-height:1.05;margin:14px 0 6px;font-weight:900}}
+.type{{font-size:22px;font-weight:700;margin:6px 0}}
+.price{{font-size:72px;font-weight:900;margin:10px 0}} .price sup{{font-size:34px}}
+p{{font-size:18px;margin:16px 0}}
+a.btn{{display:inline-block;background:#2e7d4f;color:#fff;font-weight:700;font-size:18px;text-decoration:none;
+padding:14px 26px;border-radius:999px;margin-top:6px}}
+</style></head><body><div class="card">
+<div class="snow">{snow}</div>
+<h1>{band}</h1>
+{type_html}{price_html}
+<p>No peeking! Find it wrapped at Eco-Thrift.</p>
+<a class="btn" href="https://www.ecothrift.us/">www.ecothrift.us</a>
+</div></body></html>"""
+
+
+def white_elephant_page(request, code: str):
+    """A phone scan of a White Elephant tag (#285): a festive page with the type and price only, never the item."""
+    from django.http import HttpResponse
+    from django.utils.html import escape
+
+    from apps.pos.services.white_elephant import landing
+
+    info = landing(code) or {'band': 'WHITE ELEPHANT', 'type': '', 'price': '', 'adult': False}
+    band = info['band'].title()
+    html = _WE_PAGE.format(
+        title=escape(band), band=escape(band), snow='\U0001F608' if info['adult'] else '\u2744 \U0001F381 \u2744',
+        type_html=f'<div class="type">{escape(info["type"].title())}</div>' if info['type'] else '',
+        price_html=f'<div class="price"><sup>$</sup>{escape(info["price"])}</div>' if info['price'] else '',
+    )
+    return HttpResponse(html)
 
 
 def receipt_claim_link(request, token: str):

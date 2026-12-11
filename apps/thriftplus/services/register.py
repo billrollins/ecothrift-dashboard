@@ -310,6 +310,8 @@ def _rewards(item_ids: list[int], *, include_closed: bool = False) -> dict[int, 
     P3a, owner 2026-11-19): the nightly run resets it, and until then the register does. A state that already closed
     (a sold line read again) keeps the reward it left with."""
     qs = ItemReward.objects.filter(item_id__in=item_ids).exclude(status=ItemReward.STATUS_EXCLUDED)
+    # A wrapped White Elephant gift (#285) sells at its set price and collects no ThriftBucks.
+    qs = qs.exclude(item__wrapped_gift__isnull=False)
     if not include_closed:
         qs = qs.exclude(status=ItemReward.STATUS_CLOSED)
     out: dict[int, Decimal] = {}

@@ -1,16 +1,15 @@
-v2.372.0 — Web server: a smaller package, and a check before each release
+v2.373.0 — White Elephant gifts: Specials page, festive tags, the register rings them
 
-User-facing theme: **Web server: a smaller package, and a check before each release**
+User-facing theme: **White Elephant gifts: Processing > Specials, festive tags, the register rings them**
 
-> **For Bill:** Every new copy of the Dash server has to download and unpack its whole package before it can start, and that took about 30 seconds each time: the half-minute freeze at deploys and restarts, and the wait before each scheduled job. Most of that package was tools used only to build the screens. They are now left out after the build, about 1 GB of 1.8 GB. How much faster a start becomes is measured after this deploy. A new check stops any release that could not show the Dash page or the public site, and the old version keeps running. No screen changes.
+> **For Bill:** Processing has a new page, Specials, where every special lives; the first is 2026 White Elephant. Print its tags (X-rated $5, Kids $5 / $10 / $20, Generic $5 / $10 / $20), or Convert: scan an item, pick its gift, and its tag prints. The tag is the BC2 design you picked: a snowflake frame, a ribbon and bow, the type and price, ecothrift.us, and a QR; the X tag is cheeky (NAUGHTY frame, devil-horn bow). It never names the item. The register rings a scanned tag at its price; a converted item sells as itself (its order gets the sale) under the gift's name, so the receipt gives nothing away. The X-rated $5 pink button is off; its order moved to the X tag. Tags need print server 1.12.0.
 
-### Changed
-- **Smaller server package** (Dash Update #283). New `bin/post_compile` (run by Heroku's Python buildpack after collectstatic): removes `frontend/node_modules`, `frontend-public/node_modules` and the Node runtime `.heroku/node` from the slug, about 1,050 MB of 1,828 MB unpacked. Nothing on a dyno runs node. It does nothing outside a Heroku build folder (no `.heroku/python`, or a `.git`), and fails the build if a front end's `dist/index.html` or collectstatic's manifest is missing. New `.slugignore`: `design/` (30 MB, read by nothing at build or run time).
-- **Release check** (#283). The Procfile release line runs `python manage.py release_check` before migrate: the built front ends and collectstatic's manifest are there, the Dash page and the public home page (computer and phone) answer 200 with the built page, and every file they load answers 200, as do the phone and desktop pages' files. No network, no database writes. A failure fails the release: migrate does not run and the old release keeps serving.
-- `heroku-memory.md`: the restart finding with its numbers, preboot on since 12-11, the slim-down and its guard (the start-time gain stated as not yet measured). `ai_cleanup_job.py`'s notes no longer name `--max-requests`.
-
-### Tests
-- `test_release_check.py` (new, 21 tests; a made-up build in a temp folder): a good build passes and checks the Dash page, the public page as a computer and a phone, and the phone and desktop pages' files; each missing piece fails with its name (a Dash file, the Dash index, the public build, a collected file, a phone-page file with the phone site off, the manifest, a page without its script); without public hosts only Dash is checked; the check writes nothing; writes raise and reads go through; the page parser reads scripts and asset links only; the release line runs the check before migrate; `.slugignore` holds only `/design`; the hook keeps Unix line endings (new `.gitattributes`); no Python names a path under `design/`; `bin/post_compile` run with bash on a made-up build folder removes the three folders and keeps the output, removes nothing with a `.git` or without `.heroku/python`, and fails the build when an output is missing.
-- On this PC with both front ends built and collected (production's hosts, DEBUG off): `release_check` passed (Dash 3 files, public 5 and 7, phone 7, desktop 5; 0.3 s); with the Dash script hidden it failed and named it.
+### Added
+- **Processing > Specials** (`/processing/specials`, Dash Update #285): a deal picker, Print tags (copies per type and price), Convert (scan, pick, Wrap + print tag) and the Wrapped list (Reprint, Unwrap). API `GET /api/pos/specials/`, `GET specials/item/`, `POST specials/convert/`, `POST specials/unwrap/`.
+- **Specials with a tag:** `SpecialItem` gains `deal`, `code` (the tag's QR, WE-K10), `tag_band`, `tag_type`, `tag_cheeky`, `on_button` (shown in the Pink tag window). Migration 0057 seeds the seven 2026 White Elephant rows and moves the X-rated $5 pink button's order to WE-X5 (button off).
+- **`WrappedGift`:** a converted item takes the gift's price and leaves the website; it stays unsold until the register sells it through its WE-<SKU> tag. Unwrap puts the old price back.
+- **Register:** a WE- scan rings the special (generic) or the wrapped item at the gift's price with the gift's name; no store sale, Black Friday price or ThriftBucks on either.
+- **Phone scan:** ecothrift.us/i/WE-... opens a festive page with the type and price only.
+- **Print server 1.12.0** (not distributed): `/print/tags` kind `white_elephant`.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

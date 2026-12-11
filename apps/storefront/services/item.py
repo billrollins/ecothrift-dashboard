@@ -14,7 +14,7 @@ from django.db import connection
 from apps.storefront.services import photos
 from apps.storefront.services import rules as R
 from apps.storefront.services.photos import photo_url
-from apps.storefront.services.snapshot import _not_restricted
+from apps.storefront.services.snapshot import _not_restricted, _not_wrapped
 
 TAGS_SHOWN = 5
 
@@ -32,7 +32,7 @@ FROM {Item._meta.db_table} i
 JOIN {Product._meta.db_table} p ON p.id = i.product_id
 LEFT JOIN {ManifestRow._meta.db_table} mr ON mr.id = i.manifest_row_id
 LEFT JOIN {ItemReward._meta.db_table} r ON r.item_id = i.id
-WHERE i.product_id = %s AND i.status = 'on_shelf' AND i.price > 0 AND {_not_restricted('i.product_id')}"""
+WHERE i.product_id = %s AND i.status = 'on_shelf' AND i.price > 0 AND {_not_restricted('i.product_id')} AND {_not_wrapped('i.id')}"""
 
 
 def product_payload(pid: int) -> dict | None:

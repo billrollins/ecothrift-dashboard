@@ -186,6 +186,17 @@ def _finished_sale_response(cart):
     return None
 
 
+def _add_special_line(cart, special) -> None:
+    """A special at its own name, price and tax; nothing is marked sold. Its sale counts toward its order."""
+    CartLine.objects.create(
+        cart=cart, item=None, description=special.name, quantity=1, unit_price=special.price,
+        line_kind=CartLine.LINE_KIND_MANUAL, tax_exempt=not special.taxable,
+        meta={'special_item': special.pk, 'order_id': special.purchase_order_id,
+              **({'deal': special.deal} if special.deal else {})},
+    )
+    cart.recalculate()
+
+
 def _is_training_cart(cart) -> bool:
     """The sale is on a training register (owner, 2026-10-10): practice only, nothing real is written."""
     drawer = getattr(cart, 'drawer', None)
@@ -1244,6 +1255,23 @@ class CartViewSet(viewsets.ModelViewSet):
                 status=400,
             )
 
+        # A White Elephant tag (#285): WE-K10 rings that special at its price; WE-<SKU> sells the wrapped item itself
+        # under the special's name (never the item's title: the receipt must not give the gift away).
+        from apps.pos.services import white_elephant
+
+        wrapped = None
+        if white_elephant.is_special_code(sku):
+            kind, row = white_elephant.find(sku)
+            if kind == 'special':
+                _add_special_line(cart, row)
+                cart = self.get_queryset().get(pk=cart.pk)
+                return Response(CartSerializer(cart).data)
+            if kind is None:
+                return Response({'detail': 'That White Elephant tag is not on file. Ring it from the Pink tag '
+                                           'window or ask a lead.', 'code': 'SPECIAL_NOT_FOUND'}, status=404)
+            wrapped = row
+            sku = row.item.sku
+
         try:
             item = Item.objects.select_related('product').get(sku=sku)
         except Item.DoesNotExist:
@@ -1295,7 +1323,7 @@ class CartViewSet(viewsets.ModelViewSet):
         # check-in instead, never the same item twice. The sold-tag move and the "already sold" stop below only
         # happen when no other unit is left. The training register keeps its own rules (nothing is sold there).
         scanned_item = item
-        if not training:
+        if not training and wrapped is None:  # a wrapped gift is that one item, never another unit
             on_this_sale = cart.lines.filter(item=item).exists()
             if item.status == 'sold' or on_this_sale:
                 from apps.pos.services.next_unit import next_unit
@@ -1443,6 +1471,8 @@ class CartViewSet(viewsets.ModelViewSet):
                 )
 
         existing = cart.lines.filter(item=item).first()
+        if existing and wrapped is not None:
+            return Response({'detail': 'That gift is already on this sale.', 'code': 'ITEM_ALREADY_IN_CART'}, status=400)
         if existing:
             existing.quantity += 1
             if matching_reservation and isinstance(getattr(existing, 'meta', None), dict):
@@ -1454,12 +1484,14 @@ class CartViewSet(viewsets.ModelViewSet):
                 meta['web_reservation_id'] = matching_reservation.pk
             if override and override_reason:
                 meta['hold_override_reason'] = override_reason
+            if wrapped is not None:
+                meta['wrapped_gift'] = wrapped.special_id
             create_kwargs = dict(
                 cart=cart,
                 item=item,
-                description=item.product.title,
+                description=wrapped.special.name if wrapped is not None else item.product.title,
                 quantity=1,
-                unit_price=item.price,
+                unit_price=wrapped.special.price if wrapped is not None else item.price,
                 line_kind=CartLine.LINE_KIND_ITEM,
             )
             if hasattr(CartLine, 'meta'):
@@ -1587,12 +1619,7 @@ class CartViewSet(viewsets.ModelViewSet):
             if special is None:
                 return Response({'detail': 'That special item is not on the list.', 'code': 'SPECIAL_NOT_FOUND'},
                                 status=400)
-            CartLine.objects.create(
-                cart=cart, item=None, description=special.name, quantity=1, unit_price=special.price,
-                line_kind=CartLine.LINE_KIND_MANUAL, tax_exempt=not special.taxable,
-                meta={'special_item': special.pk, 'order_id': special.purchase_order_id},
-            )
-            cart.recalculate()
+            _add_special_line(cart, special)
             cart = self.get_queryset().get(pk=cart.pk)
             return Response(CartSerializer(cart).data)
 
