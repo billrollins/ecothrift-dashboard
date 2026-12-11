@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.371.2] -->
-<!-- Last reviewed: 2026-12-10 (2.371.2) -->
+<!-- Line 1 release: ## [2.372.0] -->
+<!-- Last reviewed: 2026-12-11 (2.372.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,21 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.372.0] - 2026-12-11
+
+User-facing theme: **Web server: a smaller package, and a check before each release**
+
+> **For Bill:** Every new copy of the Dash server has to download and unpack its whole package before it can start, and that took about 30 seconds each time: the half-minute freeze at deploys and restarts, and the wait before each scheduled job. Most of that package was tools used only to build the screens. They are now left out after the build, about 1 GB of 1.8 GB. How much faster a start becomes is measured after this deploy. A new check stops any release that could not show the Dash page or the public site, and the old version keeps running. No screen changes.
+
+### Changed
+- **Smaller server package** (Dash Update #283). New `bin/post_compile` (run by Heroku's Python buildpack after collectstatic): removes `frontend/node_modules`, `frontend-public/node_modules` and the Node runtime `.heroku/node` from the slug, about 1,050 MB of 1,828 MB unpacked. Nothing on a dyno runs node. It does nothing outside a Heroku build folder (no `.heroku/python`, or a `.git`), and fails the build if a front end's `dist/index.html` or collectstatic's manifest is missing. New `.slugignore`: `design/` (30 MB, read by nothing at build or run time).
+- **Release check** (#283). The Procfile release line runs `python manage.py release_check` before migrate: the built front ends and collectstatic's manifest are there, the Dash page and the public home page (computer and phone) answer 200 with the built page, and every file they load answers 200, as do the phone and desktop pages' files. No network, no database writes. A failure fails the release: migrate does not run and the old release keeps serving.
+- `heroku-memory.md`: the restart finding with its numbers, preboot on since 12-11, the slim-down and its guard (the start-time gain stated as not yet measured). `ai_cleanup_job.py`'s notes no longer name `--max-requests`.
+
+### Tests
+- `test_release_check.py` (new, 21 tests; a made-up build in a temp folder): a good build passes and checks the Dash page, the public page as a computer and a phone, and the phone and desktop pages' files; each missing piece fails with its name (a Dash file, the Dash index, the public build, a collected file, a phone-page file with the phone site off, the manifest, a page without its script); without public hosts only Dash is checked; the check writes nothing; writes raise and reads go through; the page parser reads scripts and asset links only; the release line runs the check before migrate; `.slugignore` holds only `/design`; the hook keeps Unix line endings (new `.gitattributes`); no Python names a path under `design/`; `bin/post_compile` run with bash on a made-up build folder removes the three folders and keeps the output, removes nothing with a `.git` or without `.heroku/python`, and fails the build when an output is missing.
+- On this PC with both front ends built and collected (production's hosts, DEBUG off): `release_check` passed (Dash 3 files, public 5 and 7, phone 7, desktop 5; 0.3 s); with the Dash script hidden it failed and named it.
 
 ## [2.371.2] - 2026-12-10
 

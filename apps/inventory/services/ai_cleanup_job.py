@@ -9,8 +9,9 @@ thread inside the web process, with no request waiting on them.
   answer a poll; only the process that owns the thread writes progress.
 - **Progress is the data itself:** a row is cleaned when ``ai_reasoning`` is set, so a job that
   dies loses nothing. Starting again cleans only what is left.
-- **A dead job heals itself:** the thread writes a heartbeat. Gunicorn recycles its processes
-  (``--max-requests``) and a deploy restarts them, which kills the thread. A poll that finds a
+- **A dead job heals itself:** the thread writes a heartbeat. Gunicorn replaces a worker that
+  grows past its memory cap (``gunicorn.conf.py``), and a deploy or Heroku's daily restart stops
+  them all, which kills the thread. A poll that finds a
   running job with a stale heartbeat starts the thread again in the process that got the poll.
 - **Stop** is a flag in the state; the thread checks it between batches. Batches already with the
   model finish and save.

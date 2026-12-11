@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Heroku runs this at the end of the Python buildpack: after collectstatic, before it saves its own cache (only
+# .heroku/python). Dash row #283 (12-11): every fresh dyno unpacks the slug before it starts (27 s or more, 92 of 92
+# on 12-10), and most of the slug was what only the build needed. This takes it out:
+#   frontend/node_modules, frontend-public/node_modules  the two front ends' build tools; their output (dist/) stays
+#   .heroku/node                                         the Node runtime; nothing on a dyno runs node (its
+#                                                        .profile.d scripts only set PATH and env values)
+# Never on a PC: it does nothing unless this is a Heroku build folder (.heroku/python present, no .git), so a
+# worktree's linked node_modules can never be followed. A missing build output fails the build here; the release
+# phase checks again (python manage.py release_check).
+set -euo pipefail
+
+if [ ! -d .heroku/python ] || [ -e .git ]; then
+  echo "post_compile: not a Heroku build folder (no .heroku/python, or a .git): nothing removed"
+  exit 0
+fi
+
+for f in frontend/dist/index.html frontend-public/dist/index.html staticfiles/staticfiles.json; do
+  if [ ! -f "$f" ]; then
+    echo "post_compile: $f is missing: the build did not finish" >&2
+    exit 1
+  fi
+done
+
+for d in frontend/node_modules frontend-public/node_modules .heroku/node; do
+  if [ -d "$d" ] && [ ! -L "$d" ]; then
+    mb=$(du -sm "$d" 2>/dev/null | cut -f1 || true)
+    rm -rf "$d"
+    echo "post_compile: removed $d (${mb:-?} MB)"
+  fi
+done
+echo "post_compile: app folder now $(du -sm . 2>/dev/null | cut -f1 || true) MB"

@@ -1,0 +1,2 @@
+# Run by bash on Heroku's build: LF on every checkout (core.autocrlf would give Windows line endings).
+bin/post_compile text eol=lf

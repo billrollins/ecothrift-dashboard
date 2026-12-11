@@ -1,0 +1,3 @@
+# Left out of the Heroku slug (applied before the build). Only what nothing reads at build or run time.
+# design/: brand masters and sign sources; the front ends name it in comments only (Dash row #283, 12-11).
+/design
