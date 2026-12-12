@@ -126,3 +126,69 @@ class ModelLoadLineTests(SharedModelTests):
         with mock.patch('apps.core.memory_probe.worker_mb', return_value=0.0), mock.patch('builtins.print') as printed:
             product_vectors._model()
         printed.assert_not_called()
+
+
+class GraphLevelTests(SharedModelTests):
+    """Dash row #283 (12-11): the model's ONNX session is built at graph level EXTENDED (-41 MB a model on a PC)."""
+
+    def test_the_session_is_built_at_extended_while_loading_and_onnx_is_restored(self):
+        import onnxruntime as ort
+
+        real = ort.InferenceSession
+        seen = []
+
+        def session(path, sess_options=None, providers=None):
+            seen.append(sess_options.graph_optimization_level)
+            return 'session'
+
+        class BuildsASession(FakeEmbedding):
+            def __init__(self, name, **options):
+                super().__init__(name, **options)
+                so = ort.SessionOptions()
+                so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL  # what fastembed asks for
+                self.session = ort.InferenceSession('model.onnx', sess_options=so, providers=['CPUExecutionProvider'])
+
+        self.fake.TextEmbedding = BuildsASession
+        with mock.patch.object(ort, 'InferenceSession', session):
+            model = product_vectors._model()
+            self.assertIs(ort.InferenceSession, session)  # put back after the load
+        self.assertEqual(model.session, 'session')
+        self.assertEqual(seen, [ort.GraphOptimizationLevel.ORT_ENABLE_EXTENDED])
+        self.assertIs(ort.InferenceSession, real)
+        self.assertEqual(product_vectors.GRAPH_LEVEL, 'extended')
+
+    def test_onnx_is_restored_when_the_load_fails(self):
+        import onnxruntime as ort
+
+        real = ort.InferenceSession
+
+        class Fails(FakeEmbedding):
+            def __init__(self, name, **options):
+                raise RuntimeError('no model file')
+
+        self.fake.TextEmbedding = Fails
+        with self.assertRaises(RuntimeError):
+            product_vectors._model()
+        self.assertIs(ort.InferenceSession, real)
+        self.assertIsNone(product_vectors._loaded)
+
+    def test_the_load_line_names_the_graph_level(self):
+        readings = iter([300.0, 420.0])
+        with mock.patch('apps.core.memory_probe.worker_mb', side_effect=lambda: next(readings)), \
+                mock.patch('builtins.print') as printed:
+            product_vectors._model()
+        self.assertIn(' graph=extended arena_max=', printed.call_args.args[0])
+
+
+class FastembedStillBuildsItsSessionThisWay(SimpleTestCase):
+    """The graph level only works while fastembed builds its session through ``ort.InferenceSession(..., sess_options=)``:
+    a fastembed upgrade that changes this fails here instead of quietly going back to ALL."""
+
+    def test_fastembed_source(self):
+        import inspect
+
+        import fastembed.common.onnx_model as onnx_model
+
+        source = inspect.getsource(onnx_model.OnnxModel._load_onnx_model)
+        self.assertIn('ort.InferenceSession(', source)
+        self.assertIn('sess_options=so', source)

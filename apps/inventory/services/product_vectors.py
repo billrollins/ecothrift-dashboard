@@ -15,6 +15,7 @@ import os
 import sys
 import threading
 import time
+from contextlib import contextmanager
 from functools import lru_cache
 from typing import Iterable, Sequence
 
@@ -33,9 +34,36 @@ EMBED_BATCH = 32
 # ONNX sizes its thread pool from the machine's cores; two web workers each running 8 request threads gain nothing past 4
 # (an 800-line embed: 22 s on 16 threads, 24 s on 4, 31 s on 2; the memory is the same).
 ONNX_THREADS = 4
+# ONNX's graph level (Dash row #283, 12-11). fastembed always asks for ALL, whose layout rewrites keep a second, re-packed
+# copy of the weights: the session took 123 MB at ALL and 82 MB at EXTENDED on a PC. The vectors stay the same (lowest
+# cosine to the stored ALL vectors 0.9999995 on 403 titles, same nearest neighbours); an embed runs about 20% slower.
+GRAPH_LEVEL = 'extended'
 
 _load_lock = threading.Lock()
 _loaded = None
+
+
+@contextmanager
+def _graph_level(level: str):
+    """While inside, ONNX sessions are built at ``level`` (basic, extended or all). fastembed builds its session itself
+    and offers no setting for this. Only used under the load lock; nothing else in the process builds ONNX sessions."""
+    import onnxruntime as ort
+
+    wanted = {'basic': ort.GraphOptimizationLevel.ORT_ENABLE_BASIC,
+              'extended': ort.GraphOptimizationLevel.ORT_ENABLE_EXTENDED,
+              'all': ort.GraphOptimizationLevel.ORT_ENABLE_ALL}.get(level)
+    real = ort.InferenceSession
+
+    def build(*args, sess_options=None, **kwargs):
+        if sess_options is not None and wanted is not None:
+            sess_options.graph_optimization_level = wanted
+        return real(*args, sess_options=sess_options, **kwargs)
+
+    ort.InferenceSession = build
+    try:
+        yield
+    finally:
+        ort.InferenceSession = real
 
 
 def _load():
@@ -48,12 +76,13 @@ def _load():
         before, started = worker_mb(), time.monotonic()
         from fastembed import TextEmbedding
 
-        _loaded = model = TextEmbedding(MODEL_NAME, threads=ONNX_THREADS, enable_cpu_mem_arena=False)
+        with _graph_level(GRAPH_LEVEL):
+            _loaded = model = TextEmbedding(MODEL_NAME, threads=ONNX_THREADS, enable_cpu_mem_arena=False)
     memory_trim.trim(force=True)  # outside the lock: loading leaves freed scratch behind on Linux
     if before:  # one line per worker (Dash row #283): what the model costs on the server, after the trim
         after = worker_mb()
         print(f'embedding_model_loaded pid={os.getpid()} before={before:.0f}MB after={after:.0f}MB '
-              f'grew=+{after - before:.0f}MB seconds={time.monotonic() - started:.1f} '
+              f'grew=+{after - before:.0f}MB seconds={time.monotonic() - started:.1f} graph={GRAPH_LEVEL} '
               f'arena_max={os.environ.get("MALLOC_ARENA_MAX") or "unset"}', file=sys.stderr, flush=True)
     return model
 

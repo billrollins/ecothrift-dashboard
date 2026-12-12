@@ -5,6 +5,16 @@ Ship: `.ai/protocols/ship-print-server.md`. Script: `python printserver/distribu
 
 ---
 
+## [1.12.0] — 2026-12-11 (install on the computers that print price tags)
+
+Owner 2026-12-11 (Dash Update #285): White Elephant gifts. "Generic 1.5x1 tag with QR ... Tag needs to say Type and
+Cost ... not give anything away ... Festive looking and Advertize Ecothrift a bit." He picked design BC2.
+
+- `/print/tags` draws a new kind, `white_elephant`: a snowflake frame, a ribbon and bow, WHITE ELEPHANT, the type
+  (KIDS, FOR ANYONE, ADULTS 18+), the price big, ecothrift.us, and the QR the register scans. Nothing about the item.
+- `cheeky: true` (the X-rated $5 boxes): NAUGHTY across the frame and devil horns on the bow.
+- Made for 1.5 x 1; other sizes are drawn in proportion.
+
 ## [1.11.0] — 2026-12-09 (install on the computer with the 3 x 2 label printer)
 
 Owner 2026-12-09 (Dash Update #282): "I like Our tags to be on pallets too. This will be printed on 3x2 ... Order

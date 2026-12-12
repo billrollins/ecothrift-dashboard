@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.373.0] -->
-<!-- Last reviewed: 2026-12-11 (2.373.0) -->
+<!-- Line 1 release: ## [2.373.1] -->
+<!-- Last reviewed: 2026-12-11 (2.373.1) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,19 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.373.1] - 2026-12-11
+
+User-facing theme: **Web server memory: the product-matching model takes less room**
+
+> **For Bill:** The product-matching tool that every Dash server process keeps in memory now takes about a third less room (about 40 MB less in each of the two), so they are swapped out less often during the day. Regenerating match candidates for a whole truck takes about 3 seconds longer (about 15 seconds on the server). No screen changes.
+
+### Changed
+- **Web server memory** (Dash Update #283). The product-matching model's ONNX session is built at graph level EXTENDED instead of fastembed's ALL (`product_vectors.GRAPH_LEVEL`): 81 MB instead of 123 MB per process on a PC (store day 12-11: +141 to +170 MB a load on the server). Vectors match the stored ones (lowest cosine 0.9999995, same nearest neighbours), so nothing is rebuilt. Slower on a PC, truck 461: prep steps Match products 6.8 to 7.9 s, Regenerate match candidates' vector tier 12.3 to 13.6 s, one text 4 to 20 ms. The load line gains `graph=extended`. `heroku-memory.md` lists every request that embeds, with these times.
+
+### Tests
+- `test_product_vectors_memory.py`: the session is built at EXTENDED while the model loads and ONNX is put back after, also when the load fails; the load line names the level; a fastembed upgrade that stops building its session through `ort.InferenceSession(..., sess_options=)` fails a test.
+- On a Standard-2X one-off dyno (12-11, read only, the new loader patched on that dyno only; truck 461, 1,155 rows): model load 126-146 MB at ALL, 85 MB at EXTENDED; Regenerate match candidates' vector tier 11.8 s best / 20.2 s worst at ALL, 15.1 / 15.9 s at EXTENDED; prep Match (66 lines) 0.6 s both; one short text 6.5 to 35 ms.
 
 ## [2.373.0] - 2026-12-11
 

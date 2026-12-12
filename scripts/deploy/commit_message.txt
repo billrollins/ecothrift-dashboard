@@ -1,15 +1,14 @@
-v2.373.0 — White Elephant gifts: Specials page, festive tags, the register rings them
+v2.373.1 — Web server memory: the product-matching model takes less room
 
-User-facing theme: **White Elephant gifts: Processing > Specials, festive tags, the register rings them**
+User-facing theme: **Web server memory: the product-matching model takes less room**
 
-> **For Bill:** Processing has a new page, Specials, where every special lives; the first is 2026 White Elephant. Print its tags (X-rated $5, Kids $5 / $10 / $20, Generic $5 / $10 / $20), or Convert: scan an item, pick its gift, and its tag prints. The tag is the BC2 design you picked: a snowflake frame, a ribbon and bow, the type and price, ecothrift.us, and a QR; the X tag is cheeky (NAUGHTY frame, devil-horn bow). It never names the item. The register rings a scanned tag at its price; a converted item sells as itself (its order gets the sale) under the gift's name, so the receipt gives nothing away. The X-rated $5 pink button is off; its order moved to the X tag. Tags need print server 1.12.0.
+> **For Bill:** The product-matching tool that every Dash server process keeps in memory now takes about a third less room (about 40 MB less in each of the two), so they are swapped out less often during the day. Regenerating match candidates for a whole truck takes about 3 seconds longer (about 15 seconds on the server). No screen changes.
 
-### Added
-- **Processing > Specials** (`/processing/specials`, Dash Update #285): a deal picker, Print tags (copies per type and price), Convert (scan, pick, Wrap + print tag) and the Wrapped list (Reprint, Unwrap). API `GET /api/pos/specials/`, `GET specials/item/`, `POST specials/convert/`, `POST specials/unwrap/`.
-- **Specials with a tag:** `SpecialItem` gains `deal`, `code` (the tag's QR, WE-K10), `tag_band`, `tag_type`, `tag_cheeky`, `on_button` (shown in the Pink tag window). Migration 0057 seeds the seven 2026 White Elephant rows and moves the X-rated $5 pink button's order to WE-X5 (button off).
-- **`WrappedGift`:** a converted item takes the gift's price and leaves the website; it stays unsold until the register sells it through its WE-<SKU> tag. Unwrap puts the old price back.
-- **Register:** a WE- scan rings the special (generic) or the wrapped item at the gift's price with the gift's name; no store sale, Black Friday price or ThriftBucks on either.
-- **Phone scan:** ecothrift.us/i/WE-... opens a festive page with the type and price only.
-- **Print server 1.12.0** (not distributed): `/print/tags` kind `white_elephant`.
+### Changed
+- **Web server memory** (Dash Update #283). The product-matching model's ONNX session is built at graph level EXTENDED instead of fastembed's ALL (`product_vectors.GRAPH_LEVEL`): 81 MB instead of 123 MB per process on a PC (store day 12-11: +141 to +170 MB a load on the server). Vectors match the stored ones (lowest cosine 0.9999995, same nearest neighbours), so nothing is rebuilt. Slower on a PC, truck 461: prep steps Match products 6.8 to 7.9 s, Regenerate match candidates' vector tier 12.3 to 13.6 s, one text 4 to 20 ms. The load line gains `graph=extended`. `heroku-memory.md` lists every request that embeds, with these times.
+
+### Tests
+- `test_product_vectors_memory.py`: the session is built at EXTENDED while the model loads and ONNX is put back after, also when the load fails; the load line names the level; a fastembed upgrade that stops building its session through `ort.InferenceSession(..., sess_options=)` fails a test.
+- On a Standard-2X one-off dyno (12-11, read only, the new loader patched on that dyno only; truck 461, 1,155 rows): model load 126-146 MB at ALL, 85 MB at EXTENDED; Regenerate match candidates' vector tier 11.8 s best / 20.2 s worst at ALL, 15.1 / 15.9 s at EXTENDED; prep Match (66 lines) 0.6 s both; one short text 6.5 to 35 ms.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

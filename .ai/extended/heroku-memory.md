@@ -1,13 +1,13 @@
-<!-- Last updated: 2026-12-11 (#283: restarts wait on the new dyno's start; preboot on; slug slimmed, release check) -->
+<!-- Last updated: 2026-12-11 (#283: restarts wait on the new dyno's start; preboot on; slug slimmed, release check; model at graph level EXTENDED) -->
 # Heroku memory (web dyno)
 
 The web dyno is Standard-2X (1 GB): the gunicorn master plus 2 workers x 8 threads (`Procfile`). Runtime metrics are on: every ~20 s the log carries `source=web.1 ... sample#memory_total= ... memory_rss= ... memory_swap=`, and `Error R14` when over the limit. Over the limit, rss stays near 950 MB and the rest goes to swap: no errors, only slow pages. Read it with `heroku logs -n 1500 -a ecothrift-dashboard` (about 15 minutes).
 
 ## What grew it (Dash row #283, 2026-12-10)
 
-- **The product-embedding model (fastembed / ONNX, `product_vectors._model`)** loads inside each web worker on first use (a check-in that gives a product its standard, product suggest once loaded, the light box, match candidates, prep steps Match products): about 125 MB per worker, kept for the worker's life. In production a check-in was followed by +202 MB in one reading (12-10, 12:21 PM).
+- **The product-embedding model (fastembed / ONNX, `product_vectors._model`)** loads inside each web worker on first use (a check-in that gives a product its standard, product suggest once loaded, the light box, match candidates, prep steps Match products): about 125 MB per worker, kept for the worker's life. In production a check-in was followed by +202 MB in one reading (12-10, 12:21 PM). On 12-11 (store day, v2.371.2) the load line read +141 to +170 MB, 13 loads; in store hours both workers always hold it (a replacement loaded it 21 s after it started), so loading on first use saves nothing then.
 - **ONNX's own memory pool kept its largest batch forever.** On a PC, one 800-line embed at batch 256 took a process from 214 to 1,166 MB for good; with the pool off, 228 MB.
-- Since #283: pool off (`enable_cpu_mem_arena=False`), batches of 32 (`EMBED_BATCH`), 4 ONNX threads (`ONNX_THREADS`), one copy per process (prep steps share it; a lock stops two cold threads loading two), still loaded on first use, not at boot.
+- Since #283: pool off (`enable_cpu_mem_arena=False`), batches of 32 (`EMBED_BATCH`), 4 ONNX threads (`ONNX_THREADS`), ONNX graph level EXTENDED (`GRAPH_LEVEL`, snapshot 11: fastembed asks for ALL, whose layout rewrites keep a second, re-packed copy of the weights; the session took 123 MB at ALL and 81 MB at EXTENDED through the real loader on a PC; vectors the same, lowest cosine 0.9999995 to ALL's on 403 titles, same nearest neighbours; a test fails if a fastembed upgrade stops building its session the way the switch relies on), one copy per process (prep steps share it; a lock stops two cold threads loading two), still loaded on first use, not at boot.
 - Ordinary pages are small: a full-truck processing workspace (1,620 lines, 492 KB) peaks at about 4 MB of Python objects; 24 of them on 8 threads left a process about 30 MB bigger (the allocator keeps freed memory per thread; see the glibc section below).
 - The light box's in-process caches are capped (3,000 line vectors, about 12 KB each; other trucks' lines dropped after 20 s).
 - `--max-requests 2000` did recycle gthread workers (gunicorn 26 counts each HTTP/1 request), about every 90 minutes at 22 requests a minute per worker. It is off the web line since 12-10: see No request-count recycle under Guards.
@@ -92,7 +92,14 @@ v2.371.0 (`PYTHONMALLOC=malloc`) did not go flat live: both workers reached the 
 
 ## Whole-truck embeds and the 30-second router limit
 
-An 800-line embed takes about 22 to 29 s on the 16-thread dev PC (old settings: 28 s); a dyno is slower. Inside a web request: prep steps **Match products** (`POST /api/prep-steps/orders/<id>/rule/`) and **Regenerate match candidates** (`generate_match_candidates_for_order` from the preprocessing view). In background threads: light box warm-up and tries, AI cleanup completion.
+Inside a web request (12-11 list):
+- Prep steps **Match products**: `POST /api/prep-steps/orders/<id>/rule/` (name `match_products`), and entering the Match step (`step/`: its auto rules run). The whole truck's distinct line texts.
+- **Regenerate match candidates** (`generate_match_candidates_for_order` from the preprocessing view): the vector tier embeds every row that carries a standard (longer texts, about 120 characters).
+- One text each, small: product search by words once the model is loaded (`product_find`), `similar-products/?text=`, and a check-in's product (`intake_standard.apply_to_product`, after the commit, in the request thread).
+
+In background threads: light box warm-up and tries, AI cleanup completion (it also regenerates match candidates), the vector-build approval.
+
+Measured on the 16-thread dev PC (12-11, truck 461, `workspace/p283/snapshot-11/embed_timing.py`, warm, best of 2 fresh processes; ALL before, EXTENDED after): Match products 1,155 lines (1,125 texts) 6.8 s to 7.9 s, its embed 4.1 to 5.2 s; Regenerate's vector tier 1,155 rows (1,153 texts) 12.3 to 13.6 s, its embed 9.8 to 10.9 s; one text 4 to 20 ms. Sorting texts by length before batching gained nothing (the lines are much the same length). The script also runs on a one-off dyno (read-only); the older note of 22 to 29 s for 800 lines came from settings since changed.
 
 ## Guards
 
