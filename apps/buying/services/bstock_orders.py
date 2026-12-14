@@ -596,6 +596,25 @@ def create_po(order: dict[str, Any], *, user) -> dict[str, Any]:
     if existing:
         return {'order_number': number, 'po_id': existing.pk, 'skipped': True, 'manifest_note': ''}
     token = _live_token()
+    po, made = make_po(order, user=user)
+    if not made:
+        return {'order_number': number, 'po_id': po.pk if po else None, 'skipped': True, 'manifest_note': ''}
+    note = _attach_manifest(po, order, token, user)
+    return {'order_number': number, 'po_id': po.pk, 'skipped': False, 'manifest_note': note}
+
+
+def make_po(order: dict[str, Any], *, user, note: str = '') -> tuple[PurchaseOrder | None, bool]:
+    """
+    The PO row (status ordered) for one previewed order: (po, made). No B-Stock call and no
+    manifest here. ``made`` is False when its number is already a PO (that PO is returned).
+    Shared by Load B-Stock orders (#269) and Grok intake (#321).
+    """
+    number = str(order.get('order_number') or '').strip()
+    if not number:
+        raise OrdersError('Order number is missing.', code='bad_order')
+    existing = PurchaseOrder.objects.filter(order_number__iexact=number).first()
+    if existing:
+        return existing, False
     bid = _dec(order.get('bid'), 'Purchase')
     fees = _dec(order.get('fees') or 0, 'Fees')
     shipping = _dec(order.get('shipping') or 0, 'Shipping')
@@ -632,10 +651,8 @@ def create_po(order: dict[str, Any], *, user) -> dict[str, Any]:
                 condition=condition if condition in dict(PurchaseOrder.CONDITION_CHOICES) else 'mixed',
                 description=title[:500],
                 pallet_count=pallets,
-                notes=f'Loaded from B-Stock order {number}.',
+                notes=note or f'Loaded from B-Stock order {number}.',
             )
     except IntegrityError:
-        existing = PurchaseOrder.objects.filter(order_number__iexact=number).first()
-        return {'order_number': number, 'po_id': existing.pk if existing else None, 'skipped': True, 'manifest_note': ''}
-    note = _attach_manifest(po, order, token, user)
-    return {'order_number': number, 'po_id': po.pk, 'skipped': False, 'manifest_note': note}
+        return PurchaseOrder.objects.filter(order_number__iexact=number).first(), False
+    return po, True

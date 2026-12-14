@@ -24,6 +24,9 @@ import type {
   BstockOrder,
   BstockOrderCreated,
   BstockOrdersPreview,
+  IntakeOrders,
+  IntakePoResult,
+  IntakeUploadRow,
   ManifestRequestState,
   ManifestPullState,
   BuyingValuationInputsPatch,
@@ -532,5 +535,29 @@ export async function postEstimateProfit(req: EstimateRequest): Promise<Estimate
       },
     ],
   });
+  return data;
+}
+
+/** Grok intake (Dash #321): B-Stock's orders as Grok Bot sent them, against Dash's POs. */
+export async function fetchIntakeOrders(): Promise<IntakeOrders> {
+  const { data } = await api.get<IntakeOrders>('/buying/intake/orders/');
+  return data;
+}
+
+/** Grok intake: every file Grok Bot sent, newest first. */
+export async function fetchIntakeUploads(): Promise<IntakeUploadRow[]> {
+  const { data } = await api.get<{ uploads: IntakeUploadRow[] }>('/buying/intake/uploads/');
+  return data.uploads;
+}
+
+/** Owner: one order Grok sent becomes a PO with its held manifest (no B-Stock call). */
+export async function createIntakeOrderPo(orderNumber: string): Promise<IntakePoResult> {
+  const { data } = await api.post<IntakePoResult>(`/buying/intake/orders/${encodeURIComponent(orderNumber)}/create-po/`);
+  return data;
+}
+
+/** Owner: the listed date, status and manifest changes go onto the PO. */
+export async function applyIntakeOrder(orderNumber: string): Promise<IntakePoResult> {
+  const { data } = await api.post<IntakePoResult>(`/buying/intake/orders/${encodeURIComponent(orderNumber)}/apply/`);
   return data;
 }

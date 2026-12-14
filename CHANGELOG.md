@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.373.1] -->
-<!-- Last reviewed: 2026-12-11 (2.373.1) -->
+<!-- Line 1 release: ## [2.374.0] -->
+<!-- Last reviewed: 2026-12-14 (2.374.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,19 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.374.0] - 2026-12-14
+
+User-facing theme: **Grok Bot keeps Dash in step with B-Stock: wins first**
+
+> **For Bill:** Grok Bot now has its own door into Dash: a token of its own, never your sign-in, and it cannot open Dash's screens. It first asks Dash what it already holds, then sends only the B-Stock orders and manifest files that are missing or changed. Buying > Grok Bot shows B-Stock against Dash (on B-Stock, in Dash, not in Dash) and every file it sent, with what loaded and what failed. Nothing becomes a purchase order until you click Create PO; dates and status on an order change only when you click Update PO. Dash itself never calls B-Stock for this.
+
+### Added
+- **Grok intake** (Dash Update #321), feed (a) Wins. `GET /api/buying/intake/have/`, `POST /api/buying/intake/orders/` and `POST /api/buying/intake/orders/<order number>/manifest/` take Grok Bot's token (`X-Grok-Token` = the new config var `GROK_INTAKE_TOKEN`; blank = off) and run as Grok's own staff login (`manage.py make_grok_user`: Employee level, Buying only, no employee record; token only, with no password and an address that takes no mail, so it cannot sign in to Dash's screens; never an owner login). Every file is saved and logged (`IntakeUpload`: who, when, kind, size, counts, reasons) before it is read; orders are keyed on B-Stock's order number (`IntakeOrder`), the same file twice changes nothing, and a bad record is refused with its field and reason. Fields not in the shape (payment method, ship-to and so on) are never read into an order; the answer names them so Grok stops sending them. Limits: 2 MB and 500 orders a file, 5 MB and 10,000 lines a manifest, 120 files an hour.
+- **Buying > Grok Bot** (`/buying/grok`): New (not a PO, last 60 days, not cancelled: the Load B-Stock orders rules), Older (the one-time backfill list), Updates (paid, shipped and expected dates, a status that only moves forward, a missing manifest; money that differs is shown, never applied) and Files. Every staff login sees it; Create PO and Update PO are the owner's (`POST intake/orders/<number>/create-po/` and `/apply/`, sign-in only). The PO is made by the same code as Load B-Stock orders (`bstock_orders.make_po`) with the held file attached as B-Stock made it; it starts at the status B-Stock shows (a paid order starts at paid), and fees are total minus bid minus shipping, so a card fee is counted.
+
+### Tests
+- `apps/buying/tests/test_intake.py` (45): the Grok login, the token (wrong, blank, paused after 20 wrong, never an owner, never a click, never the page's reads, header only, the same plain 401 for wrong and missing), stored-before-read, same file twice, refused records with reasons, size and count limits, manifests held and never replacing one a PO has, the read of what Dash holds, the #269 preview rules, PO on the click only, Update PO and what it never changes. Three of them run Grok's own export shape (its first zip of 12-14, trimmed, with made-up order numbers: `tests/fixtures/grok_export/`): the orders file loads as sent, B-Stock's Costco and Target CSVs give the units and retail, and a card convenience fee lands in the PO's fees. `GrokIntakePage.test.tsx` (4). `test_bstock_orders.py` still green after `make_po` was split out of `create_po`.
 
 ## [2.373.1] - 2026-12-11
 

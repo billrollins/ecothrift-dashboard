@@ -35,7 +35,7 @@ export const SLOT_C_NAV_GROUPS: NavGroupDef[] = [
     // ships. Vendors and Orders are intake tools (not part of the auctions rebuild) and stay on top.
     // Bill 2026-11-25: Preprocessing (apps/prep_steps; called Prep Truck until 12-07) is the new preprocessing. The old Preprocessing page sits under
     // Legacy until its Send writes to Processing (it is still the page that hands a truck over).
-    itemIds: ['auctions', 'estimateProfit', 'vendors', 'orders', 'prepSteps'],
+    itemIds: ['auctions', 'estimateProfit', 'vendors', 'orders', 'grokIntake', 'prepSteps'],
     setupItemIds: ['wishlist', 'auctionsOld', 'watchlist', 'reportCards', 'preprocessing'],
     setupLabel: 'Legacy',
   },

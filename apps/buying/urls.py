@@ -22,6 +22,15 @@ from apps.buying.api_views import (
     WishlistView,
 )
 
+from apps.buying.intake_views import (
+    IntakeHaveView,
+    IntakeOrderApplyView,
+    IntakeOrderCreatePoView,
+    IntakeOrderManifestView,
+    IntakeOrdersView,
+    IntakeUploadsView,
+)
+
 router = DefaultRouter()
 router.register(r'auctions', AuctionViewSet, basename='buying-auction')
 router.register(r'watchlist', WatchlistAuctionViewSet, basename='buying-watchlist')
@@ -33,6 +42,13 @@ urlpatterns = [
     path('bstock-login/', BstockLoginView.as_view(), name='buying-bstock-login'),
     path('manifest-pulls/', ManifestPullView.as_view(), name='buying-manifest-pulls'),
     path('bstock-orders/', BstockOrdersView.as_view(), name='buying-bstock-orders'),
+    # Grok intake (Dash #321): Grok Bot's files, and the page that shows them.
+    path('intake/have/', IntakeHaveView.as_view(), name='buying-intake-have'),
+    path('intake/uploads/', IntakeUploadsView.as_view(), name='buying-intake-uploads'),
+    path('intake/orders/', IntakeOrdersView.as_view(), name='buying-intake-orders'),
+    path('intake/orders/<str:order_number>/manifest/', IntakeOrderManifestView.as_view(), name='buying-intake-order-manifest'),
+    path('intake/orders/<str:order_number>/create-po/', IntakeOrderCreatePoView.as_view(), name='buying-intake-order-create-po'),
+    path('intake/orders/<str:order_number>/apply/', IntakeOrderApplyView.as_view(), name='buying-intake-order-apply'),
     path('sweep/', SweepView.as_view(), name='buying-sweep'),
     path('wishlist/', WishlistView.as_view(), name='buying-wishlist'),
     path('nags/', BuyingNagsView.as_view(), name='buying-nags'),

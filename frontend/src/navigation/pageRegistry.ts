@@ -95,7 +95,7 @@ const TEMPLATE: Record<string, PageTemplate> = {
   photoProjects: 'list-detail',
   // Buying
   auctions: 'data-table', estimateProfit: 'form', vendors: 'list-detail', orders: 'data-table', preprocessing: 'command-center', prepSteps: 'data-table',
-  wishlist: 'list-detail', auctionsOld: 'list-detail', watchlist: 'list-detail', reportCards: 'report',
+  wishlist: 'list-detail', auctionsOld: 'list-detail', watchlist: 'list-detail', reportCards: 'report', grokIntake: 'data-table',
   assumptions: 'settings',
   // Processing
   receiving: 'list-detail', processing: 'command-center', processingMyNumbers: 'overview', processingCommandCenter: 'command-center',

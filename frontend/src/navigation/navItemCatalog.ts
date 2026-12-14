@@ -74,6 +74,14 @@ export const NAV_ITEM_CATALOG: Record<string, NavItemDef> = {
     label: 'Preprocessing (old)',
     icon: 'manifest',
   },
+  grokIntake: {
+    id: 'grokIntake',
+    path: '/buying/grok',
+    label: 'Grok Bot',
+    // Dash #321: what Grok Bot sent from B-Stock (orders, manifests) and what loaded; a PO only on the owner's click.
+    icon: 'inbound',
+    keywords: 'grok bot b-stock bstock intake orders wins files uploads',
+  },
   prepSteps: {
     id: 'prepSteps',
     path: '/prep/steps',

@@ -303,6 +303,9 @@ REST_FRAMEWORK = {
         'thriftplus_scan': '240/minute',
         # Screen crash reports (apps/core/views.py app_error_report)
         'app_error_report': '30/hour',
+        # Grok intake (apps/buying/intake_views.py): files sent, and reads of what Dash holds
+        'grok_intake_write': '120/hour',
+        'grok_intake_read': '600/hour',
     },
 }
 
@@ -491,6 +494,11 @@ AI_PRICING = {
 
 # Dash Updates coder API: a coding session sends this in X-Coder-Token. Blank = only a superuser sign-in works.
 DASH_CODER_TOKEN = config('DASH_CODER_TOKEN', default='')
+
+# Grok intake (Dash #321): Grok Bot sends its B-Stock files with this in X-Grok-Token; the request then runs as
+# the staff login named here. Blank = intake by token is off (the owner's sign-in still works).
+GROK_INTAKE_TOKEN = config('GROK_INTAKE_TOKEN', default='')
+GROK_INTAKE_USER = config('GROK_INTAKE_USER', default='grokbot')
 
 # ── Buying / B-Stock (search POST is unauthenticated; other calls need JWT) ─
 BSTOCK_AUTH_TOKEN = config('BSTOCK_AUTH_TOKEN', default='')

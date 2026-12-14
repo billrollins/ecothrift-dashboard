@@ -1102,3 +1102,82 @@ export interface LiveLots {
   lots: LiveLot[];
   contract: LiveLot[];
 }
+
+// ── Grok intake (Dash #321): Grok Bot's B-Stock files and what they hold ──
+
+export type IntakeManifestState = 'on_po' | 'held' | 'wanted';
+
+export interface IntakeOrderChange {
+  field: string;
+  label: string;
+  from: string;
+  to: string;
+}
+
+export interface IntakeOrderRow {
+  order_number: string;
+  seller: string;
+  vendor_code: string;
+  title: string;
+  units: number | null;
+  pallets: number | null;
+  retail: string | null;
+  bid: string | null;
+  fee: string | null;
+  shipping: string | null;
+  total: string | null;
+  ordered_date: string | null;
+  paid: boolean | null;
+  payment_date: string | null;
+  payment_due: string | null;
+  shipment_status: string;
+  carrier: string;
+  shipped_date: string | null;
+  delivery_date: string | null;
+  cancelled: boolean;
+  manifest: IntakeManifestState;
+  manifest_rows: number | null;
+  seen_at: string | null;
+  po_id: number | null;
+  po_status: string;
+  changes: IntakeOrderChange[];
+  differs: Array<{ label: string; bstock: string; dash: string }>;
+}
+
+export interface IntakeOrders {
+  counts: {
+    on_bstock: number;
+    in_dash: number;
+    not_in_dash: number;
+    cancelled: number;
+    dash_only: number;
+    last_file_at: string | null;
+  };
+  new: IntakeOrderRow[];
+  older: IntakeOrderRow[];
+  updates: IntakeOrderRow[];
+  dash_only: string[];
+  can_write: boolean;
+}
+
+export interface IntakeUploadRow {
+  id: number;
+  kind: 'orders' | 'order_manifest' | string;
+  received_at: string;
+  sent_by: string;
+  via: string;
+  subject: string;
+  filename: string;
+  size: number;
+  status: 'received' | 'loaded' | 'partly' | 'rejected' | 'duplicate' | 'skipped';
+  counts: Record<string, number>;
+  errors: Array<{ record: string; reason: string }>;
+}
+
+export interface IntakePoResult {
+  order_number: string;
+  po_id: number | null;
+  skipped?: boolean;
+  applied?: IntakeOrderChange[];
+  manifest_note: string;
+}

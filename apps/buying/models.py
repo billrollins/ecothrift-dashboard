@@ -1195,3 +1195,108 @@ class MissReview(models.Model):
 
     def __str__(self) -> str:
         return f'miss review {self.pk} {self.created_at:%Y-%m-%d}'
+
+
+class IntakeUpload(models.Model):
+    """
+    One file Grok Bot sent (Dash #321). Saved whole before anything is read from it, so the page
+    can always say who sent what, when, what loaded and what failed. Never rendered as HTML.
+    """
+
+    KIND_ORDERS = 'orders'
+    KIND_ORDER_MANIFEST = 'order_manifest'
+    KIND_CHOICES = [
+        (KIND_ORDERS, 'Orders'),
+        (KIND_ORDER_MANIFEST, 'Order manifest'),
+    ]
+    STATUS_RECEIVED = 'received'
+    STATUS_LOADED = 'loaded'
+    STATUS_PARTLY = 'partly'
+    STATUS_REJECTED = 'rejected'
+    STATUS_DUPLICATE = 'duplicate'
+    STATUS_SKIPPED = 'skipped'
+    STATUS_CHOICES = [
+        (STATUS_RECEIVED, 'Received'),
+        (STATUS_LOADED, 'Loaded'),
+        (STATUS_PARTLY, 'Partly loaded'),
+        (STATUS_REJECTED, 'Rejected'),
+        (STATUS_DUPLICATE, 'Same file again'),
+        (STATUS_SKIPPED, 'Not needed'),
+    ]
+    VIA_TOKEN = 'token'
+    VIA_SIGN_IN = 'sign_in'
+
+    kind = models.CharField(max_length=20, choices=KIND_CHOICES, db_index=True)
+    received_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    sent_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+'
+    )
+    via = models.CharField(max_length=10, default=VIA_TOKEN)
+    subject = models.CharField(max_length=100, blank=True, default='', help_text='The order number a manifest is for.')
+    filename = models.CharField(max_length=255, blank=True, default='')
+    size = models.PositiveIntegerField(default=0)
+    sha256 = models.CharField(max_length=64, blank=True, default='', db_index=True)
+    raw = models.TextField(blank=True, default='', help_text='The file as sent (text). Empty on a repeat of a loaded file.')
+    duplicate_of = models.ForeignKey('self', on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default=STATUS_RECEIVED)
+    counts = models.JSONField(default=dict, blank=True)
+    errors = models.JSONField(default=list, blank=True, help_text='[{record, reason}]')
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-received_at', '-pk']
+
+    def __str__(self) -> str:
+        return f'intake {self.pk} {self.kind} {self.status}'
+
+
+class IntakeOrder(models.Model):
+    """
+    One B-Stock order as Grok Bot read it on B-Stock (Dash #321): B-Stock's side of the order.
+    Writing a row never touches a purchase order; a PO is made or changed only on a click.
+    """
+
+    order_number = models.CharField(max_length=40, unique=True, help_text="B-Stock's order number, upper case.")
+    order_id = models.CharField(max_length=64, blank=True, default='')
+    listing_id = models.CharField(max_length=64, blank=True, default='')
+    lot_id = models.CharField(max_length=64, blank=True, default='')
+    seller = models.CharField(max_length=120, blank=True, default='')
+    title = models.CharField(max_length=500, blank=True, default='')
+    condition = models.CharField(max_length=60, blank=True, default='')
+    units = models.PositiveIntegerField(null=True, blank=True)
+    pallets = models.PositiveIntegerField(null=True, blank=True)
+    retail = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    bid = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    fee = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    shipping = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    total = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    ordered_date = models.DateField(null=True, blank=True)
+    paid = models.BooleanField(null=True, blank=True)
+    payment_date = models.DateField(null=True, blank=True)
+    payment_due = models.DateField(null=True, blank=True)
+    shipment_status = models.CharField(max_length=60, blank=True, default='')
+    carrier = models.CharField(max_length=120, blank=True, default='')
+    tracking = models.CharField(max_length=120, blank=True, default='')
+    shipped_date = models.DateField(null=True, blank=True)
+    delivery_date = models.DateField(null=True, blank=True)
+    cancelled = models.BooleanField(default=False)
+    manifest_upload = models.ForeignKey(
+        IntakeUpload, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+        help_text="The held manifest file (B-Stock's Download CSV, unchanged).",
+    )
+    manifest_rows = models.PositiveIntegerField(null=True, blank=True)
+    first_upload = models.ForeignKey(IntakeUpload, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    last_upload = models.ForeignKey(IntakeUpload, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    purchase_order = models.ForeignKey(
+        'inventory.PurchaseOrder', on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+        help_text='The PO made from this order on a click here.',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    changed_at = models.DateTimeField(null=True, blank=True, help_text='Last time a file changed a fact here.')
+    seen_at = models.DateTimeField(null=True, blank=True, help_text='Last time a file carried this order.')
+
+    class Meta:
+        ordering = ['-ordered_date', '-pk']
+
+    def __str__(self) -> str:
+        return f'intake order {self.order_number}'

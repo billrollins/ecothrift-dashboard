@@ -1,4 +1,4 @@
-<!-- Last updated: 2026-12-08 (department projects on the Store cards, #268) -->
+<!-- Last updated: 2026-12-14 (Buying > Grok Bot, #321) -->
 # Eco-Thrift Dashboard — App Map for Navigation Consultation
 
 **Purpose:** Hand this document to a consulting AI (or UX reviewer) to evaluate whether the staff navbar, workspaces, and page grouping can be organized more clearly.
@@ -160,6 +160,7 @@ Time clock and Routines are on the **account menu** (avatar), not the sidebar. T
 | **Auctions** | `/buying/auctions` | B-Stock auction list with valuation, filters, category-need signals for buying decisions. |
 | **Auction detail** | `/buying/auctions/:id` | Deep dive on one auction (not always a top-level nav row; reached from list). |
 | **Watchlist** | `/buying/watchlist` | Saved / watched auctions. |
+| **Grok Bot** | `/buying/grok` | What Grok Bot sent from the owner's B-Stock account (#321): orders against Dash's POs (New, Older, Updates) and every file with what loaded and what failed. Every staff login sees it; Create PO and Update PO are the owner's. |
 | **Vendors** | `/inventory/vendors` | Vendor directory (Amazon, etc.). |
 | **Vendor detail** | `/inventory/vendors/:id` | Vendor profile and related orders. |
 | **Orders** | `/inventory/orders` | Purchase order list with status filters, profitability metrics (Cost / Retail / Priced / Sold / Profit), selection summary, receive shortcut. |
