@@ -1,0 +1,320 @@
+{
+ "costco_465": {
+  "headers": [
+   "Lot ID",
+   "Item Description",
+   "Qty",
+   "Unit Retail",
+   "Ext. Retail",
+   "Item #",
+   "UPC",
+   "Vendor",
+   "Brand",
+   "Category",
+   "Seller Category",
+   "Condition",
+   "Notes/Comments",
+   "Pallet ID",
+   "Warehouse"
+  ],
+  "rows": [
+   {
+    "row": 6,
+    "raw": {
+     "Lot ID": "VAN-7229245",
+     "Item Description": "CONAIR GARMENT STEAMER",
+     "Qty": "4",
+     "Unit Retail": "39.99",
+     "Ext. Retail": "159.96",
+     "Item #": "4543452",
+     "UPC": "074108522832,",
+     "Vendor": "CONAIR LLC",
+     "Brand": "Conair",
+     "Category": "MIXED_SMALL_APPLIANCES",
+     "Seller Category": "Garment Care",
+     "Condition": "USED_GOOD",
+     "Notes/Comments": "",
+     "Pallet ID": "VAN-7229245",
+     "Warehouse": "1989"
+    }
+   },
+   {
+    "row": 20,
+    "raw": {
+     "Lot ID": "VAN-7229245",
+     "Item Description": "SONICARE WATERFLOSSER 2PK",
+     "Qty": "2",
+     "Unit Retail": "129.99",
+     "Ext. Retail": "259.98",
+     "Item #": "1901990",
+     "UPC": "075020116314,",
+     "Vendor": "PHILIPS NORTH AMERICA LLC",
+     "Brand": "Philips Sonicare",
+     "Category": "MIXED_SMALL_APPLIANCES",
+     "Seller Category": "Small Appliances",
+     "Condition": "USED_GOOD",
+     "Notes/Comments": "",
+     "Pallet ID": "VAN-7229245",
+     "Warehouse": "1989"
+    }
+   },
+   {
+    "row": 31,
+    "raw": {
+     "Lot ID": "VAN-7229245",
+     "Item Description": "668 METAL SQUARE  +2.00",
+     "Qty": "2",
+     "Unit Retail": "19.99",
+     "Ext. Retail": "39.98",
+     "Item #": "1908253",
+     "UPC": "193033762301,",
+     "Vendor": "FGX INTERNATIONAL INC",
+     "Brand": "",
+     "Category": "MIXED_BOOKS_MOVIES_AND_MUSIC",
+     "Seller Category": "Media",
+     "Condition": "USED_GOOD",
+     "Notes/Comments": "",
+     "Pallet ID": "VAN-7229245",
+     "Warehouse": "1989"
+    }
+   },
+   {
+    "row": 40,
+    "raw": {
+     "Lot ID": "VAN-7229245",
+     "Item Description": "50PK FLOCKED HANGERS",
+     "Qty": "2",
+     "Unit Retail": "11.79",
+     "Ext. Retail": "23.58",
+     "Item #": "1193759",
+     "UPC": "840679100041,",
+     "Vendor": "DONGGUAN ENSEAT HANGR LTD",
+     "Brand": "",
+     "Category": "HOUSEHOLD_ESSENTIALS",
+     "Seller Category": "Home Organization",
+     "Condition": "USED_GOOD",
+     "Notes/Comments": "",
+     "Pallet ID": "VAN-7229245",
+     "Warehouse": "1989"
+    }
+   },
+   {
+    "row": 79,
+    "raw": {
+     "Lot ID": "VAN-7229245",
+     "Item Description": "NAUTILUS WEIGHTED VEST",
+     "Qty": "1",
+     "Unit Retail": "27.99",
+     "Ext. Retail": "27.99",
+     "Item #": "2011724",
+     "UPC": "850068674121,",
+     "Vendor": "IDEAVILLAGE PRODUCTS CORP",
+     "Brand": "Nautilus",
+     "Category": "MIXED_SPORTS_AND_OUTDOORS",
+     "Seller Category": "Sporting Goods",
+     "Condition": "USED_GOOD",
+     "Notes/Comments": "",
+     "Pallet ID": "VAN-7229245",
+     "Warehouse": "1989"
+    }
+   },
+   {
+    "row": 96,
+    "raw": {
+     "Lot ID": "VAN-7229245",
+     "Item Description": "HEAD MEN'S HYBRID MD",
+     "Qty": "1",
+     "Unit Retail": "16.99",
+     "Ext. Retail": "16.99",
+     "Item #": "1819380",
+     "UPC": "718976073255,",
+     "Vendor": "THE GLOVE SOURCE",
+     "Brand": "HEAD",
+     "Category": "MIXED_APPAREL",
+     "Seller Category": "Apparel",
+     "Condition": "USED_GOOD",
+     "Notes/Comments": "",
+     "Pallet ID": "VAN-7229245",
+     "Warehouse": "1989"
+    }
+   },
+   {
+    "row": 105,
+    "raw": {
+     "Lot ID": "VAN-7229245",
+     "Item Description": "HEAD KIDS TOUCHSCREEN S",
+     "Qty": "1",
+     "Unit Retail": "9.99",
+     "Ext. Retail": "9.99",
+     "Item #": "1819376",
+     "UPC": "718976070704,",
+     "Vendor": "THE GLOVE SOURCE",
+     "Brand": "HEAD",
+     "Category": "MIXED_APPAREL",
+     "Seller Category": "Apparel",
+     "Condition": "USED_GOOD",
+     "Notes/Comments": "",
+     "Pallet ID": "VAN-7229245",
+     "Warehouse": "1989"
+    }
+   }
+  ]
+ },
+ "target_oa6": {
+  "headers": [
+   "Item #",
+   "Seller Category",
+   "Item Description",
+   "Qty",
+   "Unit Retail",
+   "Ext. Retail",
+   "Brand",
+   "UPC",
+   "TCIN",
+   "Origin",
+   "Category",
+   "Condition",
+   "Product Class",
+   "Category Code",
+   "Division",
+   "Department",
+   "Optoro Condition",
+   "Pallet ID",
+   "Subcategory",
+   "Model",
+   "Lot ID"
+  ],
+  "rows": [
+   {
+    "row": 1,
+    "raw": {
+     "Item #": "LPLJ458897",
+     "Seller Category": "COLLECTION BEDDING",
+     "Item Description": "King TENCEL Duvet Cover and Sham Set Wine Red - Threshold: OEKO-TEX Certified, 320 Thread Count, Cooling Satin Weave (Please be advised that sets may be missing pieces or otherwise incomplete.)",
+     "Qty": "4",
+     "Unit Retail": "89.00",
+     "Ext. Retail": "356.00",
+     "Brand": "Threshold",
+     "UPC": "197543809754",
+     "TCIN": "89208682",
+     "Origin": "India",
+     "Category": "BEDDING",
+     "Condition": "USED_GOOD",
+     "Product Class": "BEDDING QSR326 - O",
+     "Category Code": "60",
+     "Division": "DOMESTICS",
+     "Department": "HOME",
+     "Optoro Condition": "TT",
+     "Pallet ID": "PTBM78919",
+     "Subcategory": "THR Tencel",
+     "Model": "",
+     "Lot ID": "irc_bedding_qsr326_-_o_20261204_116_p"
+    }
+   },
+   {
+    "row": 69,
+    "raw": {
+     "Item #": "LPLJ955207",
+     "Seller Category": "BASIC BEDDING",
+     "Item Description": "Allerease Platinum Queen Zip-Off Plush Top Waterproof Allergen and Bedbug Barrier Mattress Protector: Hypoallergenic, Fits 15\" Depth",
+     "Qty": "2",
+     "Unit Retail": "52.99",
+     "Ext. Retail": "105.98",
+     "Brand": "Allerease",
+     "UPC": "022415608145",
+     "TCIN": "89386235",
+     "Origin": "El Salvador",
+     "Category": "BEDDING",
+     "Condition": "USED_GOOD",
+     "Product Class": "BEDDING QSR326 - O",
+     "Category Code": "62",
+     "Division": "DOMESTICS",
+     "Department": "HOME",
+     "Optoro Condition": "TT",
+     "Pallet ID": "PTBN00184",
+     "Subcategory": "NB DVS MATT PRTCT",
+     "Model": "",
+     "Lot ID": "irc_bedding_qsr326_-_o_20261204_116_p"
+    }
+   },
+   {
+    "row": 305,
+    "raw": {
+     "Item #": "LPLP429912",
+     "Seller Category": "KIDS HOME",
+     "Item Description": "Disney Mickey Gingerbread 10\" Blow Mold",
+     "Qty": "2",
+     "Unit Retail": "29.99",
+     "Ext. Retail": "59.98",
+     "Brand": "Disney",
+     "UPC": "841887143516",
+     "TCIN": "95292893",
+     "Origin": "China",
+     "Category": "KIDS_FURNITURE",
+     "Condition": "USED_GOOD",
+     "Product Class": "BEDDING QSR326 - O",
+     "Category Code": "97",
+     "Division": "DOMESTICS",
+     "Department": "HOME",
+     "Optoro Condition": "TT",
+     "Pallet ID": "PTBM79035",
+     "Subcategory": "ACCESSORIES",
+     "Model": "",
+     "Lot ID": "irc_bedding_qsr326_-_o_20261204_116_p"
+    }
+   },
+   {
+    "row": 784,
+    "raw": {
+     "Item #": "LPLJ391605",
+     "Seller Category": "NO-CONTRACT MOBILE-ACCESSORIES",
+     "Item Description": "GEMS Light up USB-C Cable - Purple and Orange",
+     "Qty": "1",
+     "Unit Retail": "5.00",
+     "Ext. Retail": "5.00",
+     "Brand": "GEMS",
+     "UPC": "810212670874",
+     "TCIN": "95075732",
+     "Origin": "Viet Nam",
+     "Category": "MIXED_ELECTRONICS",
+     "Condition": "USED_GOOD",
+     "Product Class": "BEDDING QSR326 - O",
+     "Category Code": "80",
+     "Division": "GADGET",
+     "Department": "ELECTRONICS",
+     "Optoro Condition": "TT",
+     "Pallet ID": "PTBM79035",
+     "Subcategory": "CABLES",
+     "Model": "",
+     "Lot ID": "irc_bedding_qsr326_-_o_20261204_116_p"
+    }
+   },
+   {
+    "row": 798,
+    "raw": {
+     "Item #": "LPLJ863996",
+     "Seller Category": "COSMETICS-NAIL CARE",
+     "Item Description": "Morphe Liplock Glossy Lipstick - Caught Rose - 4g",
+     "Qty": "1",
+     "Unit Retail": "15.00",
+     "Ext. Retail": "15.00",
+     "Brand": "Morphe",
+     "UPC": "192608262079",
+     "TCIN": "95270596",
+     "Origin": "India",
+     "Category": "MIXED_HEALTH_AND_BEAUTY",
+     "Condition": "USED_GOOD",
+     "Product Class": "BEDDING QSR326 - O",
+     "Category Code": "52",
+     "Division": "BEAUTY",
+     "Department": "HEALTH AND BEAUTY",
+     "Optoro Condition": "TT",
+     "Pallet ID": "PTBP91247",
+     "Subcategory": "MORPHE",
+     "Model": "",
+     "Lot ID": "irc_bedding_qsr326_-_o_20261204_116_p"
+    }
+   }
+  ]
+ }
+}

@@ -593,7 +593,15 @@ SELLER_WORDS: dict[str, tuple[str, str]] = {
     'building supply': ('Tools & hardware', ''), 'tools': ('Tools & hardware', ''),
     'office': ('Office & school supplies', ''), 'baby': ('Baby & kids', ''), 'books': ('Books & media', ''),
     'video games': ('Books & media', 'Video games'), 'kitchen & dining': ('Kitchen & dining', ''),
+    # Costco's Seller Category beside a MIXED_... Category (12-14 dry run: these lines fell to Not sure)
+    'garment care': ('Appliances', 'Laundry'), 'sporting goods': ('Sports & outdoors', ''),
+    'apparel': ('Apparel & accessories', ''), 'ice makers': ('Kitchen & dining', 'Small appliances'),
+    'small appliances': ('Kitchen & dining', 'Small appliances'), 'media': ('Books & media', ''),
+    'fishing/hunting': ('Sports & outdoors', 'Hunting & fishing'), 'trash cans': ('Household & cleaning', 'Trash cans'),
+    'indoor games': ('Toys & games', 'Board games & puzzles'),
 }
+# Reading glasses: Costco files them as Media; the title is just a frame and a strength ("668 METAL SQUARE +2.00").
+READERS = re.compile(r'(?:^|\s)\+[0-4]\.\d{2}\b|reading glass|\breaders\b', re.I)
 # Item-level columns some sellers add beside a broad pallet Category (Target: "Seller Category", "Department"; its
 # Category says SEASONAL for a whole pallet of office goods, balloons and Christmas trees). A specific Department
 # wins, then the Seller Category; "HOME", "SEASONAL" and "STATIONERY" alone say too little (a Halloween party kit is
@@ -606,6 +614,8 @@ ITEM_DEPARTMENTS: dict[str, tuple[str, str]] = {
 ITEM_GROUPS: dict[str, tuple[str, str]] = {
     'school-office supplies': ('Office & school supplies', ''), 'cards-party': ('Party, seasonal & novelty', ''),
     'trim a tree': ('Party, seasonal & novelty', 'Holiday'),
+    'cosmetics-nail care': ('Health, beauty & personal care', 'Makeup'),
+    'no-contract mobile-accessories': ('Electronics', ''),
 }
 
 
@@ -628,6 +638,8 @@ def item_group(x: PrepLine) -> tuple[str, str, str]:
 # Words in a title that name the item so plainly they beat the seller's category: Walmart files a toaster under
 # "Large Appliances", a space heater under "Plumbing & HVAC" and paper cups under "Household Cleaning".
 STRONG_CATS: list[tuple[str, str, str]] = [
+    (r'water ?flossers?|sonicare', 'Health, beauty & personal care', 'Oral care'),
+    (r'mattress (protector|pad|topper|encasement|cover)', 'Bedding & bath', 'Mattresses & toppers'),
     (r'espresso|coffee maker|blender|air fryer|deep fryer|toaster|stand mixer|hand mixer|kettle|microwave|slow cooker|'
      r'instant pot|pressure cooker|food processor|juicer|rice cooker|waffle maker|bread maker|chocolate fountain|'
      r'warming tray|griddle|popcorn (maker|machine)|ice cream maker|sandwich maker|hot plate|food dehydrator|'
@@ -639,7 +651,7 @@ STRONG_CATS: list[tuple[str, str, str]] = [
     (r'balloons?', 'Party, seasonal & novelty', 'Balloons & banners'),  # a balloon garland is not Christmas
     (r'christmas trees?|artificial tree|ornaments?|wreaths?|garlands?|nutcracker|advent calendar|nativity|'
      r'christmas (swag|stems?|picks?|decor\w*|village|stockings?|inflatable)|tree (skirt|topper)|'
-     r'halloween (inflatable|decor\w*|prop|animatronic)|thanksgiving inflatable|skeleton|animatronic',
+     r'halloween (inflatable|decor\w*|prop|animatronic)|thanksgiving inflatable|skeleton|animatronic|blow molds?',
      'Party, seasonal & novelty', 'Holiday'),
     (r'costumes?', 'Party, seasonal & novelty', 'Costumes'),
     (r'(solar|string|fairy|rope|strip|curtain) lights?|led strip|light strips?', 'Home décor & lighting', 'String & LED lights'),
@@ -757,6 +769,9 @@ def category_by_rule(x: PrepLine, product_cat: dict[int, tuple[str, str]]) -> tu
             return cat, sub or subcategory_for(cat, x.title), 'Same as the matched product'
     title = x.title or x.src_title
     text = _sub_text(x)
+    if READERS.search(title):
+        cat = 'Health, beauty & personal care'
+        return cat, subcategory_for(cat, text), 'Reading glasses'
     scat, ssub = strong_category(title)
     if scat:
         return scat, ssub or subcategory_for(scat, text), 'Words in the title name it'
@@ -767,6 +782,10 @@ def category_by_rule(x: PrepLine, product_cat: dict[int, tuple[str, str]]) -> tu
     icat, isub, iwhy = item_group(x)
     if icat:
         return icat, isub or subcategory_for(icat, text), iwhy
+    if x.src_title and x.src_title != title:  # a cleaned title can lose the plain word past 60 letters
+        scat, ssub = strong_category(x.src_title)
+        if scat:
+            return scat, ssub or subcategory_for(scat, text), 'Words in the manifest title name it'
     kcat, ksub = keyword_category(title)
     if kcat:
         return kcat, ksub or subcategory_for(kcat, text), 'Words in the title settle it'
@@ -907,10 +926,11 @@ DEEP_QTY = 24
 _XMAS = re.compile(r'christmas|xmas|santa|ornament|nutcracker|wreath|garland|grinch|gingerbread|advent|stocking', re.I)
 # Christmas goods that never say so (a pre-lit flocked tree, a pop-up snowman, a porch pot), and words that make a
 # wreath or garland something else (a Halloween wreath, a balloon garland).
-_XMAS_MORE = re.compile(r'\bpre-?lit\b|\bflocked\b|\bsnowm[ae]n\b|porch pot|poinsettia|reindeer|nativity|mistletoe|'
+_XMAS_MORE = re.compile(r'\bpre-?lit\b|\bflocked\b(?=.*\b(?:tree|pine|fir|spruce|wreath|garland|swag)s?\b)|'
+                        r'\bsnowm[ae]n\b|porch pot|poinsettia|reindeer|nativity|mistletoe|'
                         r'candy cane|tree skirt|tree topper', re.I)
 _NOT_XMAS = re.compile(r'halloween|spooky|\bwitch|skeleton|\bghost|pumpkin|\bbat\b|easter|valentine|thanksgiving|'
-                       r'balloon|st\.? patrick|tombstone|stocking stuffer', re.I)
+                       r'balloon|st\.? patrick|tombstone|stocking stuffer|sprinkler', re.I)
 
 
 def is_christmas(x: PrepLine) -> bool:

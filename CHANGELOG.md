@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.374.1] -->
-<!-- Last reviewed: 2026-12-14 (2.374.1) -->
+<!-- Line 1 release: ## [2.374.2] -->
+<!-- Last reviewed: 2026-12-14 (2.374.2) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,18 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.374.2] - 2026-12-14
+
+User-facing theme: **Preprocessing: price rules ready for the next five trucks**
+
+> **For Bill:** The price rules were run on the five trucks on the way (two Costco from 12-08, two Costco and one Target from 12-09) and fixed where they misread a line: Costco's mixed pallets no longer leave lines as Not sure, reading glasses price as Health and beauty, a mattress protector is bedding (not a toy), and flocked hangers are not Christmas. All five now price at 53% to 55% of retail with no line left as Not sure.
+
+### Fixed
+- **Preprocessing: rules ready for the next five trucks** (dry run on Costco 464, 465, OLN-LU2V, OTP-AD5M and Target OA6-6QCP): Costco lines with a MIXED_... category now read their Seller Category (Garment Care, Sporting Goods, Apparel, Ice Makers...), so 31 lines leave "Not sure what it is"; reading glasses filed as Media price as Beauty; a title cut at 60 letters is checked against the manifest's full title for plain words (a mattress protector is no longer a plush toy); flocked hangers and a garland sprinkler are not Christmas; blow molds are Holiday. Dash Update #242.
+
+### Tests
+- `apps/prep_steps/tests/test_target_rules.py` (+6) on real lines of Costco 465 and Target OA6-6QCP (`tests/fixtures/trucks_1214.json`).
 
 ## [2.374.1] - 2026-12-14
 
