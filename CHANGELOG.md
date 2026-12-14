@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.375.0] -->
-<!-- Last reviewed: 2026-12-14 (2.375.0) -->
+<!-- Line 1 release: ## [2.375.1] -->
+<!-- Last reviewed: 2026-12-14 (2.375.1) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,22 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.375.1] - 2026-12-14
+
+User-facing theme: **Grok Bot: a manifest never touches a finished lot; clean UPCs**
+
+> **For Bill:** Three small fixes after the Grok Bot release. A manifest file sent for a lot that is closed, won, lost, archived or on a PO is now refused. Costco writes its UPCs with a stray comma; Dash now stores the clean code. And when Dash tells Grok whether it holds freight for a lot, it now means its own freight only.
+
+### Fixed
+
+- **Grok intake: a manifest never touches a finished lot** (Dash Update #321). A lot's manifest sent by Grok, and the owner's Learn layout click on a held one, now use the same lock as a lots file: a lot Dash holds as closed, cancelled, archived, with a result (won or lost) or linked to a PO is refused with the reason ("Nothing changed") and the file's text is let go.
+- **Manifest UPCs are stored clean.** Costco's CSV writes the UPC column as `"829486354809,"` (a trailing comma, sometimes several codes). The manifest loader now stores the first all-digit code (`manifest_template.first_upc`); a cell with no such code is kept as it reads. Lines already stored are not changed.
+- **Grok intake: "freight yes/no" comes from Dash's own freight only.** In `GET intake/have/` and a lots file's answer, the shipping figure a file showed no longer counts as freight held (it did in 2.375.0; the figure itself was never written to the lot's freight).
+
+### Tests
+
+- `apps/buying/tests/test_intake_feeds.py` (38): a manifest for a closed, cancelled, archived, won, lost or PO-linked lot is refused and the loader never runs; the owner's click on a held file for a lot that has since closed loads nothing and makes no AI call; the UPCs of Costco's real lines are stored without the comma; a freight value in a lots file leaves the lot's three freight fields as they were.
 
 ## [2.375.0] - 2026-12-14
 

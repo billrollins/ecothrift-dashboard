@@ -206,22 +206,29 @@ def _side(a: Auction) -> IntakeLot | None:
 
 
 def _has_freight(a: Auction) -> bool:
-    """A freight figure is held for the lot: Dash's own, or the shipping figure Grok read off the listing."""
-    side = _side(a)
-    return a.shipping_quote is not None or a.shipping_override is not None or (
-        side is not None and side.shown_shipping is not None
-    )
+    """Dash holds freight for the lot in its own fields. What a file showed for shipping never counts."""
+    return a.shipping_quote is not None or a.shipping_override is not None
+
+
+def _has_result(a: Auction) -> bool:
+    """Dash holds a result for the lot: an outcome, or the watchlist says won or lost."""
+    flag = getattr(a, 'has_result', None)
+    if flag is None:  # not read with `_lots_held`: look it up
+        flag = Outcome.objects.filter(auction_id=a.pk).exists() or WatchlistEntry.objects.filter(
+            auction_id=a.pk, status__in=[WatchlistEntry.STATUS_WON, WatchlistEntry.STATUS_LOST],
+        ).exists()
+    return bool(flag)
 
 
 def _locked(a: Auction) -> str:
-    """Why a lots file may not touch this lot ('' when it may): Dash's own state of it stands."""
+    """Why no file may touch this lot ('' when it may): Dash's own state of it stands."""
     if a.status in (Auction.STATUS_CLOSED, Auction.STATUS_CANCELLED):
         return 'Dash holds this lot as closed. Nothing changed.'
     if a.archived_at is not None:
         return 'This lot is archived in Dash. Nothing changed.'
     if a.purchase_order_id is not None:
         return 'This lot is linked to a purchase order in Dash. Nothing changed.'
-    if getattr(a, 'has_result', False):
+    if _has_result(a):
         return 'Dash holds a result (won or lost) for this lot. Nothing changed.'
     return ''
 
@@ -447,7 +454,8 @@ def _run_manifest(upload: IntakeUpload, auction: Auction, text: str, counts: dic
 def load_lot_manifest(*, listing_id: str, raw: bytes, user, via: str, filename: str = '') -> dict[str, Any]:
     """
     One lot's manifest file (B-Stock's Download CSV, unchanged): logged, checked, then loaded by
-    the same code as a staff upload on the lot's page. Never replaces manifest lines a lot has.
+    the same code as a staff upload on the lot's page. Never replaces manifest lines a lot has,
+    and never touches a lot Dash holds as finished (the same lock as a lots file).
 
     A file never starts the AI layout step: when Dash does not know the CSV's layout the file is
     logged and held ("Layout not known") until the owner clicks Learn layout on the Files view.
@@ -467,6 +475,11 @@ def load_lot_manifest(*, listing_id: str, raw: bytes, user, via: str, filename: 
     auction = _lot_for(lid)
     if auction is None:
         intake._reject(upload, f'Dash does not know listing {lid}. Send the lot first.', code='unknown_lot', status=404)
+    finished = _locked(auction)
+    if finished:
+        upload.raw = ''
+        upload.save(update_fields=['raw'])
+        intake._reject(upload, finished, code='lot_finished')
     try:
         header, rows = intake.parse_manifest(text)
     except IntakeError as exc:
@@ -518,6 +531,11 @@ def learn_layout(upload_id: int) -> dict[str, Any]:
     auction = _lot_for(upload.subject)
     if auction is None:
         raise IntakeError(f'Dash does not know listing {upload.subject}.', code='unknown_lot', status=404)
+    finished = _locked(auction)
+    if finished:  # the lot closed, was won or went onto a PO while the file waited: the file is let go
+        upload.raw = ''
+        upload.save(update_fields=['raw'])
+        intake._reject(upload, finished, code='lot_finished')
     counts = dict(upload.counts or {})
     if auction.manifest_rows.exists():
         upload.raw = ''

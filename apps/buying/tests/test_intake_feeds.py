@@ -15,7 +15,7 @@ from apps.buying.models import (
     ManifestTemplate, Marketplace, Outcome, WatchlistEntry,
 )
 from apps.buying.services import intake_feeds
-from apps.buying.services.manifest_template import compute_header_signature, detect_template
+from apps.buying.services.manifest_template import compute_header_signature, detect_template, first_upc
 from apps.buying.tests.test_intake import EXPORT, MANIFEST, IntakeBase, _order, _staff
 from apps.inventory.models import PurchaseOrder
 
@@ -166,7 +166,6 @@ class LotsFileTests(FeedBase):
         # The shipping figure is shown, never applied; the file is on the trail with old and new.
         side = IntakeLot.objects.get(auction=a)
         self.assertEqual(side.shown_shipping, Decimal('812.40'))
-        self.assertTrue(self.grok.get('/api/buying/intake/have/').data['lots_in_dash'][0]['freight'])
         trail = IntakeLotChange.objects.filter(lot=side).order_by('-pk').first()
         self.assertEqual((trail.upload_id, trail.made), (r.data['upload_id'], False))
         self.assertEqual(trail.fields, {
@@ -177,6 +176,27 @@ class LotsFileTests(FeedBase):
         same = self.send('lots', {'lots': [_lot(current_bid=1500, buy_now_price=4000, shipping_quote=812.4, units=289)]})
         self.assertEqual(same.data['counts']['same'], 1, same.data)
         self.assertEqual((AuctionSnapshot.objects.count(), IntakeLotChange.objects.count()), (2, 2))
+
+    def test_a_freight_value_in_a_file_leaves_the_lots_three_freight_fields_as_they_were(self):
+        quoted_at = timezone.now() - timedelta(hours=3)
+        info = {'carrier': 'XPO', 'source': 'dash'}
+        quoted = self.dash_lot('lotquoted', shipping_quote=Decimal('1206.00'), shipping_quote_at=quoted_at,
+                               shipping_quote_info=info)
+        bare = self.dash_lot('lotbare')
+        for value in ('$35.00', 'Free shipping', 0, 35, '812.40', '$1,237.00', 'not captured on the page'):
+            r = self.send('lots', [_lot('lotquoted', shipping_quote=value, current_bid=600),
+                                   _lot('lotbare', shipping_quote=value, current_bid=600),
+                                   _lot('lotnew', shipping_quote=value)])
+            self.assertEqual(r.status_code, 200, (value, r.data))
+            quoted.refresh_from_db()
+            self.assertEqual((quoted.shipping_quote, quoted.shipping_quote_at, quoted.shipping_quote_info),
+                             (Decimal('1206.00'), quoted_at, info), value)
+            for a in (bare, Auction.objects.get(external_id='lotnew')):
+                a.refresh_from_db()
+                self.assertEqual((a.shipping_quote, a.shipping_quote_at, a.shipping_quote_info), (None, None, None), value)
+        flags = {x['listing_id']: x['freight'] for x in self.grok.get('/api/buying/intake/have/').data['lots_in_dash']}
+        self.assertEqual(flags, {'lotquoted': True, 'lotbare': False, 'lotnew': False})
+        self.assertEqual(IntakeLot.objects.exclude(shown_shipping=None).count(), 3)  # kept on Grok's side, with the upload
 
     def test_a_field_left_out_or_null_keeps_what_dash_holds(self):
         self.send('lots', [_lot(shipping_quote=35)])
@@ -363,6 +383,10 @@ class LotManifestTests(FeedBase):
         self.assertEqual((r.data['status'], r.data['counts']['lines']), ('loaded', 3))
         first = ManifestRow.objects.filter(auction=self.lot).order_by('row_number').first()
         self.assertEqual((first.title, first.quantity, first.retail_value), ('BELLA 10-IN-1 8.5QT MULTI', 6, Decimal('79.99')))
+        # Costco writes the UPC column as "829486354809," : the clean code is stored.
+        self.assertIn(b',"829486354809,",', self.csv)
+        self.assertEqual(list(ManifestRow.objects.filter(auction=self.lot).order_by('row_number').values_list('upc', flat=True)),
+                         ['829486354809', '063562700993', '086279275196'])
         self.lot.refresh_from_db()
         self.assertTrue(self.lot.has_manifest)
         have = self.grok.get('/api/buying/intake/have/').data
@@ -370,6 +394,60 @@ class LotManifestTests(FeedBase):
         self.assertEqual(have['lots_wanted'], [])
         up = IntakeUpload.objects.filter(kind='lot_manifest').get()
         self.assertEqual((up.subject, up.sent_by_id, up.via), ('00000000000000000000a001', self.grok_user.pk, 'token'))
+
+    def test_the_first_clean_upc_of_a_cell_is_the_one_stored(self):
+        self.assertEqual(first_upc('829486354809,'), '829486354809')
+        self.assertEqual(first_upc('063562700993, 063562700994,'), '063562700993')
+        self.assertEqual(first_upc(' ,829486354809;829486354810 '), '829486354809')
+        self.assertEqual(first_upc('0829486354809'), '0829486354809')
+        self.assertEqual(first_upc('N/A, 829486354809'), '829486354809')
+        self.assertEqual(first_upc('8.29486E+11,'), '8.29486E+11')  # no clean code: kept as it reads
+        self.assertEqual(first_upc('B00ABC1234'), 'B00ABC1234')
+        self.assertEqual(first_upc(''), '')
+        self.assertEqual(first_upc(',,'), '')
+
+    def test_a_manifest_never_touches_a_lot_dash_holds_as_finished(self):
+        po = PurchaseOrder.objects.create(vendor=self.cst, order_number='C5TC0-AAA-0002', ordered_date=timezone.localdate())
+        won = self.dash_lot('mwon')
+        Outcome.objects.create(auction=won, win=True, hammer_price=Decimal('700'))
+        lost = self.dash_lot('mlost')
+        WatchlistEntry.objects.create(auction=lost, status=WatchlistEntry.STATUS_LOST)
+        finished = {
+            'mclosed': self.dash_lot('mclosed', status='closed'),
+            'mcancelled': self.dash_lot('mcancelled', status='cancelled'),
+            'marchived': self.dash_lot('marchived', archived_at=timezone.now()),
+            'monpo': self.dash_lot('monpo', purchase_order=po),
+            'mwon': won,
+            'mlost': lost,
+        }
+        with patch('apps.buying.services.manifest_upload.process_manifest_upload') as loader:
+            for lid in finished:
+                r = self.send_lot_manifest(lid, self.csv)
+                self.assertEqual((r.status_code, r.data['code']), (400, 'lot_finished'), lid)
+                self.assertIn('Nothing changed', r.data['detail'], lid)
+                up = IntakeUpload.objects.filter(kind='lot_manifest', subject=lid).get()
+                self.assertEqual((up.status, up.raw), ('rejected', ''), lid)
+        loader.assert_not_called()
+        self.assertEqual(ManifestRow.objects.count(), 0)
+        self.assertFalse(Auction.objects.filter(pk__in=[a.pk for a in finished.values()], has_manifest=True).exists())
+        # A watched lot with no result is not finished.
+        watched = self.dash_lot('mwatched')
+        WatchlistEntry.objects.create(auction=watched, status=WatchlistEntry.STATUS_WATCHING)
+        self.assertEqual(self.send_lot_manifest('mwatched', self.csv).data['status'], 'loaded')
+
+    def test_the_owners_click_never_loads_a_held_file_onto_a_finished_lot(self):
+        held_id = self.send_lot_manifest('00000000000000000000a001', self.other).data['upload_id']
+        Auction.objects.filter(pk=self.lot.pk).update(status='closed')
+        with patch('apps.buying.services.manifest_upload.propose_manifest_template_with_ai') as ai, \
+                patch('apps.buying.services.manifest_upload.process_manifest_upload') as loader:
+            r = self.boss.post(f'/api/buying/intake/uploads/{held_id}/learn-layout/')
+        ai.assert_not_called()
+        loader.assert_not_called()
+        self.assertEqual((r.status_code, r.data['code']), (400, 'lot_finished'))
+        self.assertIn('Nothing changed', r.data['detail'])
+        held = IntakeUpload.objects.get(pk=held_id)
+        self.assertEqual((held.status, held.raw), ('rejected', ''))
+        self.assertEqual(ManifestRow.objects.count(), 0)
 
     def test_a_manifest_never_replaces_one_the_lot_has(self):
         self.send_lot_manifest('00000000000000000000a001', self.csv)

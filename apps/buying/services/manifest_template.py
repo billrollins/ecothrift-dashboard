@@ -194,6 +194,23 @@ def _first_non_empty(raw_row: dict[str, Any], column_names: list[str]) -> str:
     return ''
 
 
+_UPC_SEPARATORS = re.compile(r'[,;|/\s]+')
+
+
+def first_upc(value: str) -> str:
+    """
+    The first UPC of a manifest cell. Costco's CSV writes the column as "829486354809," (a
+    trailing comma, sometimes several codes): the first all-digit code is stored. A cell with no
+    such code is kept as it reads, less the separators at its ends.
+    """
+    s = (value or '').strip()
+    parts = [p for p in _UPC_SEPARATORS.split(s) if p]
+    for part in parts:
+        if part.isdigit() and 6 <= len(part) <= 14:
+            return part
+    return s.strip(' ,;|/')
+
+
 def standardize_row(template: ManifestTemplate, raw_row: dict[str, Any]) -> dict[str, Any]:
     """
     Apply column_map to raw CSV row. Keys: title, brand, model, sku, upc, quantity,
@@ -219,7 +236,7 @@ def standardize_row(template: ManifestTemplate, raw_row: dict[str, Any]) -> dict
     brand = pick('brand')[:300]
     model = pick('model')[:300]
     sku = pick('sku')[:200]
-    upc = pick('upc')[:64]
+    upc = first_upc(pick('upc'))[:64]
 
     qty_spec = cm.get('quantity')
     qty_names = [x for x in qty_spec] if isinstance(qty_spec, list) else []
