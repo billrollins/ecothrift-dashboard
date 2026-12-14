@@ -25,8 +25,12 @@ OWNER_SIDE = ('max_bid', 'buyer_notes', 'shipping_override', 'revenue_override',
               'shipping_quote', 'archived_at', 'purchase_order_id', 'status')
 
 
+# One clock for the whole run: two files built a second apart must read the same end time.
+RUN_START = timezone.now().replace(microsecond=0)
+
+
 def _at(hours: float = 2) -> str:
-    return (timezone.now() + timedelta(hours=hours)).strftime('%Y-%m-%dT%H:%M:%SZ')
+    return (RUN_START + timedelta(hours=hours)).strftime('%Y-%m-%dT%H:%M:%SZ')
 
 
 def _lot(listing_id='6b1ae59b64d0c4e6e2a5493a', **over) -> dict:
@@ -197,6 +201,20 @@ class LotsFileTests(FeedBase):
         flags = {x['listing_id']: x['freight'] for x in self.grok.get('/api/buying/intake/have/').data['lots_in_dash']}
         self.assertEqual(flags, {'lotquoted': True, 'lotbare': False, 'lotnew': False})
         self.assertEqual(IntakeLot.objects.exclude(shown_shipping=None).count(), 3)  # kept on Grok's side, with the upload
+
+    def test_dash_never_asks_grok_for_freight(self):
+        """No file can give pallet freight, so `lots_wanted` asks for manifests only, run after run."""
+        self.send('lots', [_lot('lotshown', shipping_quote='$35.00'), _lot('lotplain')])
+        public = Auction.objects.create(
+            marketplace=self.target, external_id='tgtwatched', title='Target lot', status='open',
+            end_time=timezone.now() + timedelta(hours=4),
+        )
+        for a in [*Auction.objects.filter(marketplace=self.costco), public]:
+            WatchlistEntry.objects.create(auction=a, status=WatchlistEntry.STATUS_WATCHING)
+        for _ in range(2):
+            wanted = self.grok.get('/api/buying/intake/have/').data['lots_wanted']
+            self.assertEqual({w['listing_id']: w['needs'] for w in wanted},
+                             {'lotshown': ['manifest'], 'lotplain': ['manifest']})
 
     def test_a_field_left_out_or_null_keeps_what_dash_holds(self):
         self.send('lots', [_lot(shipping_quote=35)])

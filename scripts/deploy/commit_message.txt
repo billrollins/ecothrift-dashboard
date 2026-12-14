@@ -1,17 +1,15 @@
-v2.375.1 — Grok Bot: a manifest never touches a finished lot; clean UPCs
+v2.375.2 — Grok Bot: Dash asks only for manifests
 
-User-facing theme: **Grok Bot: a manifest never touches a finished lot; clean UPCs**
+User-facing theme: **Grok Bot: Dash asks only for manifests**
 
-> **For Bill:** Three small fixes after the Grok Bot release. A manifest file sent for a lot that is closed, won, lost, archived or on a PO is now refused. Costco writes its UPCs with a stray comma; Dash now stores the clean code. And when Dash tells Grok whether it holds freight for a lot, it now means its own freight only.
+> **For Bill:** Dash no longer asks Grok Bot for freight on a lot, because nothing Grok can read is real pallet freight. It asks only for the manifests it is missing. One test that could fail by chance is fixed.
 
 ### Fixed
 
-- **Grok intake: a manifest never touches a finished lot** (Dash Update #321). A lot's manifest sent by Grok, and the owner's Learn layout click on a held one, now use the same lock as a lots file: a lot Dash holds as closed, cancelled, archived, with a result (won or lost) or linked to a PO is refused with the reason ("Nothing changed") and the file's text is let go.
-- **Manifest UPCs are stored clean.** Costco's CSV writes the UPC column as `"829486354809,"` (a trailing comma, sometimes several codes). The manifest loader now stores the first all-digit code (`manifest_template.first_upc`); a cell with no such code is kept as it reads. Lines already stored are not changed.
-- **Grok intake: "freight yes/no" comes from Dash's own freight only.** In `GET intake/have/` and a lots file's answer, the shipping figure a file showed no longer counts as freight held (it did in 2.375.0; the figure itself was never written to the lot's freight).
+- **Grok intake: Dash no longer asks Grok for freight** (Dash Update #321). `lots_wanted` in `GET intake/have/` named watched lots with no freight and asked for "freight". No file can give pallet freight (a lots file's shipping figure is shown only, and a lots file takes Costco lots only), so the ask would have repeated run after run. `lots_wanted` now names lots that need a manifest only; `needs` is always `["manifest"]`.
 
 ### Tests
 
-- `apps/buying/tests/test_intake_feeds.py` (38): a manifest for a closed, cancelled, archived, won, lost or PO-linked lot is refused and the loader never runs; the owner's click on a held file for a lot that has since closed loads nothing and makes no AI call; the UPCs of Costco's real lines are stored without the comma; a freight value in a lots file leaves the lot's three freight fields as they were.
+- `apps/buying/tests/test_intake_feeds.py` (39): `lots_wanted` never asks for freight, for a watched Costco lot with or without a shown shipping figure and for a watched lot of a public seller. The file's lots now share one clock for the run: a test could fail when a second ticked between two files it built.
 
 Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>

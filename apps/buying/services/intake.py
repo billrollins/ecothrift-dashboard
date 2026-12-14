@@ -27,7 +27,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from django.db import transaction
-from django.db.models import Exists, F, OuterRef, Q
+from django.db.models import Exists, F, OuterRef
 from django.db.models.functions import Lower
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
@@ -652,7 +652,12 @@ def bstock_pos() -> list[PurchaseOrder]:
 
 
 def lots_wanted(limit: int = 40) -> list[dict[str, Any]]:
-    """Live lots Dash would like a manifest or a freight quote for (the lots its own pull would pick)."""
+    """
+    Live lots Dash would like a manifest for (the lots its own pull would pick, and every live lot
+    of a signed-in seller). `needs` is always ["manifest"]: Dash never asks Grok for freight,
+    because no file can give it (a lots file's shipping figure is shown only, never the lot's
+    pallet freight).
+    """
     from apps.buying.models import ManifestRow, WatchlistEntry
     from apps.buying.services.manifest_pull import shortlist_queryset
 
@@ -694,22 +699,6 @@ def lots_wanted(limit: int = 40) -> list[dict[str, Any]]:
         needs = row(a)['needs']
         if 'manifest' not in needs:
             needs.append('manifest')
-    watched = (
-        Auction.objects.filter(
-            pk__in=WatchlistEntry.objects.values('auction_id'),
-            status__in=[Auction.STATUS_OPEN, Auction.STATUS_CLOSING],
-            end_time__gt=now,
-            archived_at__isnull=True,
-            shipping_quote__isnull=True,
-            shipping_override__isnull=True,
-        )
-        # A shipping figure Grok already read off the listing (kept on its side) is not asked for again.
-        .filter(Q(intake_lot__isnull=True) | Q(intake_lot__shown_shipping__isnull=True))
-        .select_related('marketplace')
-        .order_by('end_time')[:limit]
-    )
-    for a in watched:
-        row(a)['needs'].append('freight')
     return list(out.values())
 
 

@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.375.1] -->
-<!-- Last reviewed: 2026-12-14 (2.375.1) -->
+<!-- Line 1 release: ## [2.375.2] -->
+<!-- Last reviewed: 2026-12-14 (2.375.2) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,20 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.375.2] - 2026-12-14
+
+User-facing theme: **Grok Bot: Dash asks only for manifests**
+
+> **For Bill:** Dash no longer asks Grok Bot for freight on a lot, because nothing Grok can read is real pallet freight. It asks only for the manifests it is missing. One test that could fail by chance is fixed.
+
+### Fixed
+
+- **Grok intake: Dash no longer asks Grok for freight** (Dash Update #321). `lots_wanted` in `GET intake/have/` named watched lots with no freight and asked for "freight". No file can give pallet freight (a lots file's shipping figure is shown only, and a lots file takes Costco lots only), so the ask would have repeated run after run. `lots_wanted` now names lots that need a manifest only; `needs` is always `["manifest"]`.
+
+### Tests
+
+- `apps/buying/tests/test_intake_feeds.py` (39): `lots_wanted` never asks for freight, for a watched Costco lot with or without a shown shipping figure and for a watched lot of a public seller. The file's lots now share one clock for the run: a test could fail when a second ticked between two files it built.
 
 ## [2.375.1] - 2026-12-14
 
