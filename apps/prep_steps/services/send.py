@@ -111,6 +111,13 @@ def state(run: PrepRun) -> dict:
     }
 
 
+def unpriced_rows(lines) -> list[dict]:
+    """Lines that go to Processing with no Price (no retail for the rule to work from), by row: listed, not just
+    counted, so whoever sends sees which tags to price at check-in."""
+    return [{'row': x.row_number, 'title': (x.title or x.src_title or '')[:80]}
+            for x in sorted(lines, key=lambda x: x.row_number) if not x.price]
+
+
 def open_counts(run: PrepRun, lines: list[PrepLine], stats: dict | None = None) -> dict:
     """How many lines are still open, and what Send does with them (they never block)."""
     share, band = S.target_of(run)
@@ -120,6 +127,7 @@ def open_counts(run: PrepRun, lines: list[PrepLine], stats: dict | None = None) 
         'no_product': sum(1 for x in lines if x.match_kind != 'is' or not x.match_product_id),
         'no_price': sum(1 for x in lines if not x.price and (x.retail or x.src_retail)),
         'no_retail': sum(1 for x in lines if not x.price and not x.retail and not x.src_retail),
+        'no_retail_rows': unpriced_rows([x for x in lines if not x.retail and not x.src_retail]),
     }
 
 
@@ -496,7 +504,8 @@ def send(run: PrepRun, *, user=None) -> dict:
         created_by=user if getattr(user, 'pk', None) else None, finished_at=timezone.now(),
     )
     return {'written': written, 'again': again, 'priced_by_rule': priced_by_rule, 'by_unit': len(by_unit),
-            'products': sum(1 for sr in rows if sr.final_matched_product_id)}
+            'products': sum(1 for sr in rows if sr.final_matched_product_id),
+            'no_price_rows': unpriced_rows(PrepLine.objects.filter(run=run).only('row_number', 'title', 'src_title', 'price'))}
 
 
 # -- Undo send ------------------------------------------------------------------------------------------------------

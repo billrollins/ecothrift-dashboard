@@ -594,6 +594,37 @@ SELLER_WORDS: dict[str, tuple[str, str]] = {
     'office': ('Office & school supplies', ''), 'baby': ('Baby & kids', ''), 'books': ('Books & media', ''),
     'video games': ('Books & media', 'Video games'), 'kitchen & dining': ('Kitchen & dining', ''),
 }
+# Item-level columns some sellers add beside a broad pallet Category (Target: "Seller Category", "Department"; its
+# Category says SEASONAL for a whole pallet of office goods, balloons and Christmas trees). A specific Department
+# wins, then the Seller Category; "HOME", "SEASONAL" and "STATIONERY" alone say too little (a Halloween party kit is
+# filed SEASONAL / STATIONERY; Target files crayons under ELECTRONICS). TRIM A TREE holds olive trees and platters
+# too, so it names Christmas only for an item whose words say Christmas.
+ITEM_DEPARTMENTS: dict[str, tuple[str, str]] = {
+    'sporting goods': ('Sports & outdoors', ''), 'toys': ('Toys & games', ''),
+    'garage & hardware': ('Tools & hardware', ''), 'furniture': ('Furniture', ''),
+}
+ITEM_GROUPS: dict[str, tuple[str, str]] = {
+    'school-office supplies': ('Office & school supplies', ''), 'cards-party': ('Party, seasonal & novelty', ''),
+    'trim a tree': ('Party, seasonal & novelty', 'Holiday'),
+}
+
+
+def item_group(x: PrepLine) -> tuple[str, str, str]:
+    """(category, subcategory, why) from the seller's item-level Department / Seller Category columns, or blanks."""
+    raw = x.raw if isinstance(x.raw, dict) else {}
+    dept = str(raw.get('Department') or '').strip()
+    group = str(raw.get('Seller Category') or '').strip()
+    hit = ITEM_DEPARTMENTS.get(dept.lower())
+    if hit:
+        return hit[0], hit[1], f'From the seller department ({dept[:40]})'
+    hit = ITEM_GROUPS.get(group.lower())
+    if hit and group.lower() == 'trim a tree' and not is_christmas(x):
+        hit = None
+    if hit:
+        return hit[0], hit[1], f'From the seller category ({group[:40]})'
+    return '', '', ''
+
+
 # Words in a title that name the item so plainly they beat the seller's category: Walmart files a toaster under
 # "Large Appliances", a space heater under "Plumbing & HVAC" and paper cups under "Household Cleaning".
 STRONG_CATS: list[tuple[str, str, str]] = [
@@ -605,6 +636,7 @@ STRONG_CATS: list[tuple[str, str, str]] = [
     (r'pressure washer|power washer', 'Tools & hardware', 'Pressure washers'),
     (r'(space|wall|radiator|tower|ceramic|infrared|garage|water|oil filled|electric) heaters?|fireplace heater',
      'Appliances', 'Heaters'),
+    (r'balloons?', 'Party, seasonal & novelty', 'Balloons & banners'),  # a balloon garland is not Christmas
     (r'christmas trees?|artificial tree|ornaments?|wreaths?|garlands?|nutcracker|advent calendar|nativity|'
      r'christmas (swag|stems?|picks?|decor\w*|village|stockings?|inflatable)|tree (skirt|topper)|'
      r'halloween (inflatable|decor\w*|prop|animatronic)|thanksgiving inflatable|skeleton|animatronic',
@@ -732,6 +764,9 @@ def category_by_rule(x: PrepLine, product_cat: dict[int, tuple[str, str]]) -> tu
     vague = bool(VAGUE.search(x.src_subcategory or ''))
     if seller and not vague:
         return seller[0], seller[1] or subcategory_for(seller[0], text),             f'From the seller category ({x.src_subcategory[:40]})'
+    icat, isub, iwhy = item_group(x)
+    if icat:
+        return icat, isub or subcategory_for(icat, text), iwhy
     kcat, ksub = keyword_category(title)
     if kcat:
         return kcat, ksub or subcategory_for(kcat, text), 'Words in the title settle it'
@@ -870,6 +905,21 @@ COMMODITY_CATS = {'Household & cleaning', 'Health, beauty & personal care', 'Bab
                   'Automotive', 'Office & school supplies', 'Kitchen & dining', 'Electronics'}
 DEEP_QTY = 24
 _XMAS = re.compile(r'christmas|xmas|santa|ornament|nutcracker|wreath|garland|grinch|gingerbread|advent|stocking', re.I)
+# Christmas goods that never say so (a pre-lit flocked tree, a pop-up snowman, a porch pot), and words that make a
+# wreath or garland something else (a Halloween wreath, a balloon garland).
+_XMAS_MORE = re.compile(r'\bpre-?lit\b|\bflocked\b|\bsnowm[ae]n\b|porch pot|poinsettia|reindeer|nativity|mistletoe|'
+                        r'candy cane|tree skirt|tree topper', re.I)
+_NOT_XMAS = re.compile(r'halloween|spooky|\bwitch|skeleton|\bghost|pumpkin|\bbat\b|easter|valentine|thanksgiving|'
+                       r'balloon|st\.? patrick|tombstone|stocking stuffer', re.I)
+
+
+def is_christmas(x: PrepLine) -> bool:
+    """A Christmas item: its words say so (the manifest's own title too: a cleaned title can lose "Christmas" past
+    60 letters), and no other holiday's words do."""
+    text = f'{x.title} {x.src_title} {x.src_subcategory}'
+    if _NOT_XMAS.search(text):
+        return False
+    return bool(_XMAS.search(text) or _XMAS_MORE.search(text))
 _OFF = re.compile(r'\bpool\b|swim|sunscreen|beach|kiddie pool|water gun|sprinkler|patio umbrella|halloween|easter', re.I)
 
 
@@ -887,7 +937,7 @@ def class_for(x: PrepLine) -> tuple[str, str]:
         return 'UNK', 'No real title'
     text = f'{x.title} {x.src_subcategory}'
     cat = x.category or ''
-    if _XMAS.search(text):
+    if is_christmas(x):
         return 'XMAS', 'Christmas item'
     if _OFF.search(text):
         return 'HOLD', 'Off season'
@@ -1009,7 +1059,7 @@ def type_code_for(x: PrepLine) -> tuple[str, str]:
     text = f'{x.title} {x.src_subcategory}'
     if is_junk_title(x.title):
         return 'UNSR', 'No real title'
-    if _XMAS.search(text):
+    if is_christmas(x):
         return 'XMS', 'Christmas item'
     if _OFF.search(text):
         return 'SEAS', 'Seasonal item'

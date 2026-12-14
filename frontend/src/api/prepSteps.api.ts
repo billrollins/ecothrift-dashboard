@@ -232,7 +232,7 @@ export interface SendPreview {
   drafts: number;
   priced: number;
   written: number;
-  open: { lines: number; no_product: number; no_price: number; no_retail: number };
+  open: { lines: number; no_product: number; no_price: number; no_retail: number; no_retail_rows?: { row: number; title: string }[] };
   state: SendState;
 }
 
@@ -242,6 +242,7 @@ export interface SendResult {
   priced_by_rule: number;
   by_unit: number;
   products: number;
+  no_price_rows?: { row: number; title: string }[];
 }
 
 export interface LineChange {

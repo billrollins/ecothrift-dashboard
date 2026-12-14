@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.374.0] -->
-<!-- Last reviewed: 2026-12-14 (2.374.0) -->
+<!-- Line 1 release: ## [2.374.1] -->
+<!-- Last reviewed: 2026-12-14 (2.374.1) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,18 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.374.1] - 2026-12-14
+
+User-facing theme: **Preprocessing: price rules fixed after the Target truck**
+
+> **For Bill:** Preprocessing now reads a Target line's own Department and Seller Category, so office goods on a "Seasonal" pallet price as Everyday (60%) instead of Seasonal (45%). Pre-lit trees, porch pots and pop-up snowmen count as Christmas; balloon garlands and Halloween wreaths do not. Send names any row that goes without a Price. Truck 463 is already sent and is not changed.
+
+### Fixed
+- **Preprocessing: rule fixes from the first Type and Few/Deep truck** (Target 463): a Target line's category reads its Department and Seller Category before the pallet's blanket SEASONAL, so office goods (Cricut, trimmer, shredder, calendars) price as Everyday and outdoor games as Sports & outdoors, not Not sure. Christmas reads the manifest's full title (a cleaned title can drop "Christmas"), so pre-lit trees, porch pots and pop-up snowmen and penguins are Christmas; balloon garlands, Halloween wreaths and "stocking stuffers" are not. Send lists, by row, any line that goes without a Price. Dash Update #242.
+
+### Tests
+- `apps/prep_steps/tests/test_target_rules.py` (6) on 16 real lines of truck 463 (`tests/fixtures/target_463.json`); `test_send.py` reads the new row lists.
 
 ## [2.374.0] - 2026-12-14
 

@@ -68,7 +68,9 @@ export default function SendBar({ run, onState }: { run: PrepRun; onState: (s: P
       onState(s);
       setDialog(null);
       const ruled = s.send.priced_by_rule ? ` ${lines(s.send.priced_by_rule)} priced by the truck rule.` : '';
-      enqueueSnackbar(`${s.send.again ? 'Sent again' : 'Sent'}: ${lines(s.send.written)} in Processing.${ruled}`, { variant: 'success' });
+      const bare = (s.send.no_price_rows || []).map((r) => r.row);
+      const unpriced = bare.length ? ` No Price on row ${bare.join(', ')}: price at check-in.` : '';
+      enqueueSnackbar(`${s.send.again ? 'Sent again' : 'Sent'}: ${lines(s.send.written)} in Processing.${ruled}${unpriced}`, { variant: 'success' });
     } catch (err) {
       setError(failure(err, 'Send'));
     } finally {
@@ -175,7 +177,11 @@ export default function SendBar({ run, onState }: { run: PrepRun; onState: (s: P
                 <b>{n(Math.max(0, total - preview.matched))}</b>
                 <span>new products, made at check-in ({n(preview.like)} look like a product we have)</span>
                 <b>{n(preview.open.no_price)}</b><span>with no price: the truck rule prices them</span>
-                <b>{n(preview.open.no_retail)}</b><span>with no price or retail: priced at check-in</span>
+                <b>{n(preview.open.no_retail)}</b>
+                <span>
+                  with no price or retail: priced at check-in
+                  {(preview.open.no_retail_rows || []).length > 0 && `: row ${(preview.open.no_retail_rows || []).map((r) => r.row).join(', ')}`}
+                </span>
                 <b>{n(preview.open.lines)}</b><span>still open in a step: they go as they are</span>
               </Box>
               <Box sx={{ border: `1px solid ${tone.line}`, borderRadius: 1, maxHeight: '40vh', overflow: 'auto' }}>

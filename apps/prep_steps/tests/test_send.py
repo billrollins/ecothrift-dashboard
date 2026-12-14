@@ -201,11 +201,13 @@ class SendTests(TestCase):
         run = L.load(po)  # no step has run: no match, no category, no retail, no price on any line
         before = SEND.preview(run)
         self.assertEqual(before['written'], 0)
-        self.assertEqual(before['open'], {'lines': 4, 'no_product': 4, 'no_price': 3, 'no_retail': 1})
+        self.assertEqual(before['open'], {'lines': 4, 'no_product': 4, 'no_price': 3, 'no_retail': 1,
+                                          'no_retail_rows': [{'row': 4, 'title': 'Mystery Lamp'}]})
         self.assertEqual(before['state']['sent'], False)
 
         out = SEND.send(run, user=self.manager)
         self.assertEqual((out['written'], out['priced_by_rule'], out['products']), (4, 3, 0))
+        self.assertEqual([r['row'] for r in out['no_price_rows']], [4])  # sent with no Price: listed by row
         b1, b2, b3, b4 = ProcessingRow.objects.filter(purchase_order=po).order_by('row_number')
         for b in (b1, b2, b3):
             self.assertTrue(b.shelf_price and b.shelf_price > 0)
@@ -413,7 +415,7 @@ class SendApiTests(TestCase):
             self.c.post(f'{self.base}/step/', {'to': 'next'}, format='json')
         p = self.c.get(f'{self.base}/send/').json()
         self.assertEqual((p['written'], p['would_write'], p['state']['sent']), (0, 3, False))
-        self.assertEqual(set(p['open']), {'lines', 'no_product', 'no_price', 'no_retail'})
+        self.assertEqual(set(p['open']), {'lines', 'no_product', 'no_price', 'no_retail', 'no_retail_rows'})
         self.assertEqual((p['sent_at'], p['why_not']), (None, ''))  # what the screen shipped in v2.342.0 reads
         self.assertEqual(p['lines'][0]['title'], 'Kleenex Professional Facial Tissue, 48 boxes × 125')
         self.assertEqual(self.c.post(f'{self.base}/send/undo/').status_code, 409)  # nothing sent yet
