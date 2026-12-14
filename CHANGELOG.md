@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.374.2] -->
-<!-- Last reviewed: 2026-12-14 (2.374.2) -->
+<!-- Line 1 release: ## [2.375.0] -->
+<!-- Last reviewed: 2026-12-14 (2.375.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,24 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.375.0] - 2026-12-14
+
+User-facing theme: **Grok Bot sends the live Costco lots and your B-Stock bids**
+
+> **For Bill:** Grok Bot can now send Dash the Costco lots that are open on B-Stock (Dash cannot see them itself), each lot's manifest, and the bids B-Stock lists under your account. Buying > Grok Bot has two new views, Lots and Bids. A lots file only refreshes what the market shows (title, retail, units, end time, bid, Buy Now): it never changes your max bid, notes, a result or a PO, and the shipping figure B-Stock shows on a listing is only shown, never used as freight. A manifest in a layout Dash does not know waits for your Learn layout click.
+
+### Added
+- **Grok intake, feed (b) live lots** (Dash Update #321). `POST /api/buying/intake/lots/` takes Grok Bot's list of live Costco lots (the seller B-Stock shows only to a signed-in buyer, which Dash's own search cannot see) and stores each lot's market facts on Dash's lot, keyed on B-Stock's listing id: title, retail, units, pallets, city, end time, current bid and Buy Now price. It never touches the owner's side of a lot (max bid, notes, overrides, results, the PO link) and never a lot that is closed, archived, has a result or is linked to a PO. The shipping figure B-Stock shows on a listing is not pallet freight, so it is kept apart and only shown; the lot's freight and the max-bid math are untouched. An end time Grok marks approximate never replaces one Dash read itself. An odd value (a zero, a bid above retail, a lot already ended) refuses that lot with the reason. Every lot a file makes or changes is traced to the file, with each field's old and new value (`IntakeLot`, `IntakeLotChange`). `GET intake/have/` now also lists the live Costco lots Dash holds (listing id, manifest yes/no, freight yes/no), and `lots_wanted` names every live Costco lot with no manifest.
+- **Lot manifests from Grok.** `POST /api/buying/intake/lots/<listing id>/manifest/` takes a lot's manifest as B-Stock's Download CSV through the same loader as the upload on a lot's page, and never replaces a manifest a lot has. A file never starts an AI step: Costco's CSV layout is now a known layout (`buying/0044`), and a file with a layout Dash does not know is held ("Layout not known" on Files) until the owner clicks Learn layout.
+- **Grok intake, feed (c) bids.** `POST /api/buying/intake/bids/` takes B-Stock's bids (my max, won at, result, close date) into a table of their own (`IntakeBid`), keyed on the listing id, or on seller, title and close date where B-Stock shows no id (lost bids). Stored and shown only: nothing in Dash's own bids, results, max bids or POs changes.
+- **Buying > Grok Bot: Lots and Bids views.** Lots: every live Costco lot with its end time ("about" when it is Grok's approximate one), retail, bid now, Buy Now, what B-Stock shows for shipping, and whether its manifest is in Dash. Bids: every bid with my max, won at, won or lost, and the Dash lot or the PO a win became. The five number cards follow the view picked. Every staff login sees both; the token cannot read either.
+
+### Changed
+- **Stored Grok file text is cleared by rule** at the end of the daily buying job: refused, repeated and not-needed files after 7 days, loaded order, lot and bid files after 30 days, a lot's manifest after 7 days, an order's manifest once its PO holds one (one nobody claimed in 180 days is let go and asked for again). The log row stays: who, when, kind, size, counts and reasons.
+
+### Tests
+- `apps/buying/tests/test_intake_feeds.py` (34): Grok's own lots and bids files load as sent (trimmed copies with made-up ids in `tests/fixtures/grok_export/`); nothing a file sends reaches max bid, notes, overrides, status, results or a PO link; the shipping figure never lands on the lot's freight; finished lots are never touched; an approximate end time never replaces Dash's own; odd values refuse the record; every change is on the trail; other sellers refused; Costco's real CSV header is a known layout and loads with no AI step; a manifest never replaces one; an unknown layout is held and only the owner's click runs the layout step; bids change nothing in Dash and a win names its order and PO; one test lists every intake route and pins that the token opens only the read and the five POSTs; the clean-up rules. `GrokIntakePage.test.tsx` (7).
 
 ## [2.374.2] - 2026-12-14
 

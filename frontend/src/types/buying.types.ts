@@ -1169,7 +1169,7 @@ export interface IntakeUploadRow {
   subject: string;
   filename: string;
   size: number;
-  status: 'received' | 'loaded' | 'partly' | 'rejected' | 'duplicate' | 'skipped';
+  status: 'received' | 'loaded' | 'partly' | 'rejected' | 'duplicate' | 'skipped' | 'held';
   counts: Record<string, number>;
   errors: Array<{ record: string; reason: string }>;
 }
@@ -1180,4 +1180,49 @@ export interface IntakePoResult {
   skipped?: boolean;
   applied?: IntakeOrderChange[];
   manifest_note: string;
+}
+
+/** Grok intake: one live lot of a seller only a signed-in buyer sees (Costco), as last read. */
+export interface IntakeLotRow {
+  auction_id: number;
+  listing_id: string;
+  seller: string;
+  title: string;
+  units: number | null;
+  pallets: number | null;
+  retail: string | null;
+  current_bid: string | null;
+  buy_now_price: string | null;
+  /** The shipping figure B-Stock shows on the listing, as Grok read it. Shown only: never the lot's freight. */
+  shown_shipping: string | null;
+  ends_at: string | null;
+  /** The end time is Grok's own, marked approximate (Dash has read none itself). */
+  ends_approx: boolean;
+  manifest: boolean;
+}
+
+export interface IntakeLots {
+  counts: { live: number; with_manifest: number; shipping_shown: number; ending_24h: number; last_file_at: string | null };
+  lots: IntakeLotRow[];
+}
+
+/** Grok intake: one bid as B-Stock's bids page shows it, with the Dash lot or PO when the listing id matches. */
+export interface IntakeBidRow {
+  id: number;
+  listing_id: string;
+  seller: string;
+  title: string;
+  max_bid: string | null;
+  winning_bid: string | null;
+  result: 'won' | 'lost' | 'open' | '';
+  close_date: string | null;
+  auction_id: number | null;
+  dash_max: string | null;
+  po_id: number | null;
+  po_number: string;
+}
+
+export interface IntakeBids {
+  counts: { bids: number; won: number; lost: number; win_rate: number | null; last_file_at: string | null };
+  bids: IntakeBidRow[];
 }

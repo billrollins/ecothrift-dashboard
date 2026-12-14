@@ -27,7 +27,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from django.db import transaction
-from django.db.models import Exists, OuterRef
+from django.db.models import Exists, F, OuterRef, Q
 from django.db.models.functions import Lower
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
@@ -112,21 +112,35 @@ _KNOWN_KEYS = {k for keys in _ALIAS_KEYS.values() for k in keys}
 MAX_IGNORED_NAMES = 30
 
 
-def unknown_fields(record: dict[str, Any]) -> set[str]:
+def alias_keys(aliases: dict[str, tuple[str, ...]]) -> dict[str, tuple[str, ...]]:
+    return {field: tuple(_key(n) for n in names) for field, names in aliases.items()}
+
+
+def unknown_fields(record: dict[str, Any], known: set[str] | None = None) -> set[str]:
     """Names (never values) of a record's keys that are not in the shape. They are not read or kept."""
+    known = _KNOWN_KEYS if known is None else known
     return {
         CONTROL.sub('', str(name))[:40] for name in record
-        if _key(name) not in _KNOWN_KEYS
+        if _key(name) not in known
     }
 
 
-def _raw_fields(record: dict[str, Any]) -> dict[str, Any]:
+def ignored_note(names: set[str]) -> dict[str, str]:
+    """One reason line naming the fields a file carried that are not in the shape."""
+    listed = sorted(names)
+    more = f' and {len(listed) - MAX_IGNORED_NAMES} more' if len(listed) > MAX_IGNORED_NAMES else ''
+    return {
+        'record': '', 'reason': f"Not in the shape, ignored: {', '.join(listed[:MAX_IGNORED_NAMES])}{more}. Leave them out.",
+    }
+
+
+def _raw_fields(record: dict[str, Any], aliases: dict[str, tuple[str, ...]] | None = None) -> dict[str, Any]:
     """The record's values under the fixed names; the first alias that carries a value wins."""
     by_key = {}
     for name, value in record.items():
         by_key.setdefault(_key(name), value)
     out = {}
-    for field, keys in _ALIAS_KEYS.items():
+    for field, keys in (_ALIAS_KEYS if aliases is None else aliases).items():
         for k in keys:
             value = by_key.get(k)
             if value is not None and value != '':
@@ -490,12 +504,8 @@ def load_orders(*, raw: bytes, user, via: str, filename: str = '') -> dict[str, 
         status = IntakeUpload.STATUS_PARTLY if results else IntakeUpload.STATUS_REJECTED
     if ignored:
         # Said by name only, so Grok can stop sending them. Nothing of theirs is read into an order.
-        names = sorted(ignored)
-        more = f' and {len(names) - MAX_IGNORED_NAMES} more' if len(names) > MAX_IGNORED_NAMES else ''
-        counts['ignored_fields'] = len(names)
-        errors = [*errors, {
-            'record': '', 'reason': f"Not in the shape, ignored: {', '.join(names[:MAX_IGNORED_NAMES])}{more}. Leave them out.",
-        }]
+        counts['ignored_fields'] = len(ignored)
+        errors = [*errors, ignored_note(ignored)]
     _finish(upload, status, counts, errors)
     return _upload_out(upload, results=results)
 
@@ -643,7 +653,7 @@ def bstock_pos() -> list[PurchaseOrder]:
 
 def lots_wanted(limit: int = 40) -> list[dict[str, Any]]:
     """Live lots Dash would like a manifest or a freight quote for (the lots its own pull would pick)."""
-    from apps.buying.models import WatchlistEntry
+    from apps.buying.models import ManifestRow, WatchlistEntry
     from apps.buying.services.manifest_pull import shortlist_queryset
 
     now = timezone.now()
@@ -662,6 +672,28 @@ def lots_wanted(limit: int = 40) -> list[dict[str, Any]]:
 
     for a in shortlist_queryset(now)[:limit]:
         row(a)['needs'].append('manifest')
+    # A signed-in seller's lots come only from Grok's files and carry no B-Stock lot id, so Dash's
+    # own shortlist never holds them: every live one with no manifest lines is wanted, watched first.
+    signed_in = (
+        Auction.objects.filter(
+            marketplace__requires_login=True,
+            marketplace__is_active=True,
+            status__in=[Auction.STATUS_OPEN, Auction.STATUS_CLOSING],
+            end_time__gt=now,
+            archived_at__isnull=True,
+        )
+        .annotate(
+            has_rows=Exists(ManifestRow.objects.filter(auction_id=OuterRef('pk'))),
+            watched=Exists(WatchlistEntry.objects.filter(auction_id=OuterRef('pk'))),
+        )
+        .filter(has_rows=False)
+        .select_related('marketplace')
+        .order_by('-watched', F('priority').desc(nulls_last=True), 'end_time', 'pk')[:limit]
+    )
+    for a in signed_in:
+        needs = row(a)['needs']
+        if 'manifest' not in needs:
+            needs.append('manifest')
     watched = (
         Auction.objects.filter(
             pk__in=WatchlistEntry.objects.values('auction_id'),
@@ -671,6 +703,8 @@ def lots_wanted(limit: int = 40) -> list[dict[str, Any]]:
             shipping_quote__isnull=True,
             shipping_override__isnull=True,
         )
+        # A shipping figure Grok already read off the listing (kept on its side) is not asked for again.
+        .filter(Q(intake_lot__isnull=True) | Q(intake_lot__shown_shipping__isnull=True))
         .select_related('marketplace')
         .order_by('end_time')[:limit]
     )
@@ -725,11 +759,14 @@ def have() -> dict[str, Any]:
             'cancelled': o.cancelled,
             'manifest_held': state == 'held',
         })
+    from apps.buying.services.intake_feeds import lots_in_dash
+
     return {
         'as_of': timezone.now().isoformat(),
         'orders_in_dash': orders,
         'orders_sent_not_in_dash': not_pos,
         'manifests_wanted': wanted,
+        'lots_in_dash': lots_in_dash(),
         'lots_wanted': lots_wanted(),
     }
 

@@ -1,0 +1,53 @@
+[
+  {
+    "listing_id": "00000000000000000000a001",
+    "title": "2 Pallets of Massage/Relaxation, Facial Care, Hair Care & More by Homedics & More (VAN-0000001), Used - Good, 289 Units, Ext. Retail $15,175, Van Buren Township, MI",
+    "lot_id": "VAN-0000001",
+    "retail": 15174.62,
+    "units": 289,
+    "pallets": 2,
+    "city": "Van Buren Twsp",
+    "state": "MI",
+    "close_time_utc": "2026-12-14T21:19:50Z",
+    "close_time_approx": true,
+    "current_bid": 1303,
+    "buy_now_price": null,
+    "shipping_quote": null,
+    "listing_url": "https://bstock.com/buy/listings/details/00000000000000000000a001",
+    "captured_at": "2026-12-14T21:00:00Z"
+  },
+  {
+    "listing_id": "00000000000000000000a002",
+    "title": "1 Pallet of Small Kitchen Appliances & More (KAT-0000002), Used - Good, Ext. Retail $4,210, Brookshire, TX",
+    "lot_id": "KAT-0000002",
+    "retail": 4210.4,
+    "units": null,
+    "pallets": null,
+    "city": "Brookshire",
+    "state": "TX",
+    "close_time_utc": "2026-12-14T21:22:00Z",
+    "close_time_approx": true,
+    "current_bid": 310,
+    "buy_now_price": null,
+    "shipping_quote": "$35.00",
+    "listing_url": "https://bstock.com/buy/listings/details/00000000000000000000a002",
+    "captured_at": "2026-12-14T21:00:00Z"
+  },
+  {
+    "listing_id": "00000000000000000000a003",
+    "title": "Box of Jewelry & Watches (MOR-0000003), Used - Good, 40 Units, Ext. Retail $2,900, Morris, IL",
+    "lot_id": "MOR-0000003",
+    "retail": 2900.0,
+    "units": 40,
+    "pallets": null,
+    "city": "Morris",
+    "state": "IL",
+    "close_time_utc": "2026-12-14T22:44:00Z",
+    "close_time_approx": true,
+    "current_bid": 125,
+    "buy_now_price": null,
+    "shipping_quote": "Free shipping (per listing title)",
+    "listing_url": "https://bstock.com/buy/listings/details/00000000000000000000a003",
+    "captured_at": "2026-12-14T21:00:00Z"
+  }
+]

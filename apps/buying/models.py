@@ -1205,9 +1205,15 @@ class IntakeUpload(models.Model):
 
     KIND_ORDERS = 'orders'
     KIND_ORDER_MANIFEST = 'order_manifest'
+    KIND_LOTS = 'lots'
+    KIND_LOT_MANIFEST = 'lot_manifest'
+    KIND_BIDS = 'bids'
     KIND_CHOICES = [
         (KIND_ORDERS, 'Orders'),
         (KIND_ORDER_MANIFEST, 'Order manifest'),
+        (KIND_LOTS, 'Live lots'),
+        (KIND_LOT_MANIFEST, 'Lot manifest'),
+        (KIND_BIDS, 'Bids'),
     ]
     STATUS_RECEIVED = 'received'
     STATUS_LOADED = 'loaded'
@@ -1215,6 +1221,7 @@ class IntakeUpload(models.Model):
     STATUS_REJECTED = 'rejected'
     STATUS_DUPLICATE = 'duplicate'
     STATUS_SKIPPED = 'skipped'
+    STATUS_HELD = 'held'
     STATUS_CHOICES = [
         (STATUS_RECEIVED, 'Received'),
         (STATUS_LOADED, 'Loaded'),
@@ -1222,6 +1229,7 @@ class IntakeUpload(models.Model):
         (STATUS_REJECTED, 'Rejected'),
         (STATUS_DUPLICATE, 'Same file again'),
         (STATUS_SKIPPED, 'Not needed'),
+        (STATUS_HELD, 'Layout not known'),
     ]
     VIA_TOKEN = 'token'
     VIA_SIGN_IN = 'sign_in'
@@ -1232,7 +1240,7 @@ class IntakeUpload(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+'
     )
     via = models.CharField(max_length=10, default=VIA_TOKEN)
-    subject = models.CharField(max_length=100, blank=True, default='', help_text='The order number a manifest is for.')
+    subject = models.CharField(max_length=100, blank=True, default='', help_text='The order number or listing id a manifest is for.')
     filename = models.CharField(max_length=255, blank=True, default='')
     size = models.PositiveIntegerField(default=0)
     sha256 = models.CharField(max_length=64, blank=True, default='', db_index=True)
@@ -1300,3 +1308,94 @@ class IntakeOrder(models.Model):
 
     def __str__(self) -> str:
         return f'intake order {self.order_number}'
+
+
+class IntakeBid(models.Model):
+    """
+    One bid as Grok Bot read it on B-Stock's bids page (Dash #321): B-Stock's side. Stored and
+    shown only: writing a row never changes a lot's max bid, a result or a purchase order.
+    """
+
+    RESULT_WON = 'won'
+    RESULT_LOST = 'lost'
+    RESULT_OPEN = 'open'
+    RESULT_CHOICES = [(RESULT_WON, 'Won'), (RESULT_LOST, 'Lost'), (RESULT_OPEN, 'Open')]
+
+    key = models.CharField(
+        max_length=80, unique=True,
+        help_text="B-Stock's listing id; when the page shows none, a hash of seller, title and close date.",
+    )
+    listing_id = models.CharField(max_length=64, blank=True, default='', db_index=True)
+    seller = models.CharField(max_length=120, blank=True, default='')
+    title = models.CharField(max_length=500, blank=True, default='')
+    max_bid = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    winning_bid = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    result = models.CharField(max_length=10, choices=RESULT_CHOICES, blank=True, default='')
+    close_date = models.DateField(null=True, blank=True, db_index=True)
+    first_upload = models.ForeignKey(IntakeUpload, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    last_upload = models.ForeignKey(IntakeUpload, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    changed_at = models.DateTimeField(null=True, blank=True)
+    seen_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-close_date', '-pk']
+
+    def __str__(self) -> str:
+        return f'bid {self.key} {self.result}'
+
+
+class IntakeLot(models.Model):
+    """
+    Grok's side of one live lot (Dash #321): what its files said that Dash keeps apart from the
+    lot's own row, and which file made or last changed that row.
+
+    The shipping figure B-Stock shows on a listing is kept here and never written to the lot's
+    freight fields (it is not pallet freight; the max-bid math reads those fields). The end time
+    a file wrote is kept with whether Grok marked it approximate, so a screen can say so and an
+    approximate time never replaces one Dash read itself.
+    """
+
+    auction = models.OneToOneField(Auction, on_delete=models.CASCADE, related_name='intake_lot')
+    listing_id = models.CharField(max_length=64, unique=True, help_text="B-Stock's listing id.")
+    made_by_file = models.BooleanField(default=False, help_text='A file made the lot (Dash did not hold it).')
+    shown_shipping = models.DecimalField(
+        max_digits=12, decimal_places=2, null=True, blank=True,
+        help_text='The shipping figure B-Stock shows on the listing, as Grok read it. Shown, never applied.',
+    )
+    end_time_written = models.DateTimeField(
+        null=True, blank=True,
+        help_text="The end time a file put on the lot. Differs from the lot's end time once Dash reads its own.",
+    )
+    end_approx = models.BooleanField(default=True, help_text='Grok marked that end time approximate.')
+    captured_at = models.DateTimeField(null=True, blank=True, help_text='When Grok read B-Stock (the last file).')
+    first_upload = models.ForeignKey(IntakeUpload, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    last_upload = models.ForeignKey(
+        IntakeUpload, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+        help_text='The last file that changed something.',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    changed_at = models.DateTimeField(null=True, blank=True)
+    seen_at = models.DateTimeField(null=True, blank=True, help_text='The last file that carried this lot.')
+
+    class Meta:
+        ordering = ['-seen_at', '-pk']
+
+    def __str__(self) -> str:
+        return f'intake lot {self.listing_id}'
+
+
+class IntakeLotChange(models.Model):
+    """One file's change to one lot: which upload, when, and each field's old and new value."""
+
+    lot = models.ForeignKey(IntakeLot, on_delete=models.CASCADE, related_name='changes')
+    upload = models.ForeignKey(IntakeUpload, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    at = models.DateTimeField(db_index=True)
+    made = models.BooleanField(default=False, help_text='This file made the lot.')
+    fields = models.JSONField(default=dict, help_text='{field: [old, new]} as text.')
+
+    class Meta:
+        ordering = ['-at', '-pk']
+
+    def __str__(self) -> str:
+        return f'intake lot change {self.lot_id} by upload {self.upload_id}'

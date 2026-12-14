@@ -23,11 +23,15 @@ from apps.buying.api_views import (
 )
 
 from apps.buying.intake_views import (
+    IntakeBidsView,
     IntakeHaveView,
+    IntakeLotManifestView,
+    IntakeLotsView,
     IntakeOrderApplyView,
     IntakeOrderCreatePoView,
     IntakeOrderManifestView,
     IntakeOrdersView,
+    IntakeUploadLearnLayoutView,
     IntakeUploadsView,
 )
 
@@ -45,6 +49,10 @@ urlpatterns = [
     # Grok intake (Dash #321): Grok Bot's files, and the page that shows them.
     path('intake/have/', IntakeHaveView.as_view(), name='buying-intake-have'),
     path('intake/uploads/', IntakeUploadsView.as_view(), name='buying-intake-uploads'),
+    path('intake/uploads/<int:upload_id>/learn-layout/', IntakeUploadLearnLayoutView.as_view(), name='buying-intake-learn-layout'),
+    path('intake/lots/', IntakeLotsView.as_view(), name='buying-intake-lots'),
+    path('intake/lots/<str:listing_id>/manifest/', IntakeLotManifestView.as_view(), name='buying-intake-lot-manifest'),
+    path('intake/bids/', IntakeBidsView.as_view(), name='buying-intake-bids'),
     path('intake/orders/', IntakeOrdersView.as_view(), name='buying-intake-orders'),
     path('intake/orders/<str:order_number>/manifest/', IntakeOrderManifestView.as_view(), name='buying-intake-order-manifest'),
     path('intake/orders/<str:order_number>/create-po/', IntakeOrderCreatePoView.as_view(), name='buying-intake-order-create-po'),

@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PAGE_HEAD_SLOT_ID } from '../../components/layout/PageHead';
-import type { IntakeOrderRow, IntakeOrders, IntakeUploadRow } from '../../types/buying.types';
+import type { IntakeBids, IntakeLots, IntakeOrderRow, IntakeOrders, IntakeUploadRow } from '../../types/buying.types';
 import GrokIntakePage from './GrokIntakePage';
 
 function row(over: Partial<IntakeOrderRow>): IntakeOrderRow {
@@ -50,12 +50,47 @@ const state: { orders: IntakeOrders; uploads: IntakeUploadRow[] } = {
   ],
 };
 
+const lots: IntakeLots = {
+  counts: { live: 2, with_manifest: 1, shipping_shown: 1, ending_24h: 2, last_file_at: '2026-12-14T15:05:00-06:00' },
+  lots: [
+    {
+      auction_id: 9001, listing_id: 'aaa111', seller: 'Costco', title: '2 Pallets of Hair Care & More', units: 289, pallets: 2,
+      retail: '15174.62', current_bid: '1303.00', buy_now_price: null, shown_shipping: '35.00', ends_at: '2026-12-14T21:19:50+00:00',
+      ends_approx: true, manifest: true,
+    },
+    {
+      auction_id: 9002, listing_id: 'bbb222', seller: 'Costco', title: '1 Pallet of Small Kitchen Appliances', units: null,
+      pallets: null, retail: '4210.40', current_bid: '310.00', buy_now_price: '900.00', shown_shipping: null,
+      ends_at: '2026-12-14T21:22:00+00:00', ends_approx: false, manifest: false,
+    },
+  ],
+};
+
+const bids: IntakeBids = {
+  counts: { bids: 184, won: 74, lost: 110, win_rate: 40, last_file_at: '2026-12-14T15:06:00-06:00' },
+  bids: [
+    {
+      id: 2, listing_id: 'ccc333', seller: 'Target', title: 'Truckload (24 Pallets) of Home Goods', max_bid: '27000.00',
+      winning_bid: '25600.00', result: 'won', close_date: '2025-08-02', auction_id: 8123, dash_max: '26000.00', po_id: 412,
+      po_number: 'TRGET-AAA-0001',
+    },
+    {
+      id: 1, listing_id: '', seller: 'Target', title: 'Truckload (22 Pallets) of Outdoor Living', max_bid: '3150.00',
+      winning_bid: null, result: 'lost', close_date: '2025-08-01', auction_id: null, dash_max: null, po_id: null, po_number: '',
+    },
+  ],
+};
+
+const learnLayout = vi.fn(async (id: number) => ({ upload_id: id, status: 'loaded', counts: { records: 1, lines: 98 }, errors: [] }));
 const createPo = vi.fn(async (n: string) => ({ order_number: n, po_id: 470, skipped: false, manifest_note: '' }));
 const applyOrder = vi.fn(async (n: string) => ({ order_number: n, po_id: 465, applied: [], manifest_note: '' }));
 
 vi.mock('../../api/buying.api', () => ({
   fetchIntakeOrders: async () => state.orders,
   fetchIntakeUploads: async () => state.uploads,
+  fetchIntakeLots: async () => lots,
+  learnIntakeLayout: (id: number) => learnLayout(id),
+  fetchIntakeBids: async () => bids,
   createIntakeOrderPo: (n: string) => createPo(n),
   applyIntakeOrder: (n: string) => applyOrder(n),
 }));
@@ -78,6 +113,7 @@ describe('Grok Bot page', () => {
   beforeEach(() => {
     createPo.mockClear();
     applyOrder.mockClear();
+    learnLayout.mockClear();
     state.orders.can_write = true;
   });
 
@@ -131,5 +167,68 @@ describe('Grok Bot page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'All 2 reasons' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('An order must be an object.')).toBeInTheDocument();
+  });
+
+  it('holds a manifest with a layout Dash does not know until the owner clicks', async () => {
+    const held: IntakeUploadRow = {
+      id: 3, kind: 'lot_manifest', received_at: '2026-12-14T15:10:00-06:00', sent_by: 'Grok Bot', via: 'token',
+      subject: 'aaa111', filename: 'lot.csv', size: 9000, status: 'held', counts: { records: 1, lines: 98, columns: 12 },
+      errors: [{ record: 'aaa111', reason: 'Dash does not know this manifest layout yet. It holds the file; do not send it again.' }],
+    };
+    state.uploads = [held, ...state.uploads];
+    try {
+      state.orders.can_write = false;
+      const staff = show();
+      fireEvent.click(await screen.findByRole('button', { name: 'Files 3' }));
+      expect(await screen.findByText('Layout not known')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Learn layout' })).toBeNull();
+      staff.unmount();
+      state.orders.can_write = true;
+      show();
+      fireEvent.click(await screen.findByRole('button', { name: 'Files 3' }));
+      expect(learnLayout).not.toHaveBeenCalled();
+      fireEvent.click(await screen.findByRole('button', { name: 'Learn layout' }));
+      await waitFor(() => expect(learnLayout).toHaveBeenCalledWith(3));
+      const row = screen.getByText('aaa111').closest('tr') as HTMLElement;
+      expect(await within(row).findByText('98 lines')).toBeInTheDocument();
+      expect(within(row).getByText('Loaded')).toBeInTheDocument();
+      expect(within(row).queryByText('Layout not known')).toBeNull();
+    } finally {
+      state.uploads = state.uploads.filter((u) => u.id !== 3);
+    }
+  });
+
+  it('shows the live lots Grok read, with what each still lacks', async () => {
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Lots 2' }));
+    const lot = await screen.findByText('2 Pallets of Hair Care & More');
+    expect(lot.closest('a')).toHaveAttribute('href', '/buying/auctions/9001');
+    expect(screen.getByText('Costco · 289 units · 2 pallets')).toBeInTheDocument();
+    expect(screen.getByText('$1,303')).toBeInTheDocument();
+    expect(screen.getByText('$35 shipping')).toBeInTheDocument();
+    expect(screen.getByText('B-Stock shows')).toBeInTheDocument();
+    expect(screen.getAllByText(/^about /)).toHaveLength(1);
+    expect(screen.getByText('Shipping shown').parentElement).toHaveTextContent('1');
+    expect(screen.getByText('In Dash')).toBeInTheDocument();
+    expect(screen.getByText('Not sent')).toBeInTheDocument();
+    expect(screen.getByText('Ending in 24 h').parentElement).toHaveTextContent('2');
+    expect(screen.getByText('With manifest').parentElement).toHaveTextContent('1');
+    expect(screen.queryByText('On B-Stock')).toBeNull();
+    expect(screen.queryByRole('button', { name: /PO/ })).toBeNull();
+  });
+
+  it("shows B-Stock's bids with the result and the PO a win became", async () => {
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Bids 184' }));
+    const won = await screen.findByText('Truckload (24 Pallets) of Home Goods');
+    expect(won.closest('a')).toHaveAttribute('href', '/buying/auctions/8123');
+    expect(screen.getByText('TRGET-AAA-0001').closest('a')).toHaveAttribute('href', '/inventory/orders/412');
+    expect(screen.getByText('$27,000')).toBeInTheDocument();
+    expect(screen.getByText('$25,600')).toBeInTheDocument();
+    const lostRow = screen.getByText('Truckload (22 Pallets) of Outdoor Living').closest('tr') as HTMLElement;
+    expect(within(lostRow).getByText('Lost')).toBeInTheDocument();
+    expect(within(lostRow).queryByRole('link')).toBeNull();
+    expect(screen.getByText('Win rate').parentElement).toHaveTextContent('40%');
+    expect(screen.getByText('8/2/25')).toBeInTheDocument();
   });
 });

@@ -98,6 +98,7 @@ class Command(BaseCommand):
             self.stdout.write('Skipped full recompute (--skip-recompute-open).')
             self._inventory_weeks(options, db)
             self._recovery_fit(db)
+            self._prune_intake(db)
             return
 
         stats = load_category_stats_dict(using=db)
@@ -118,6 +119,18 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(f'Full recompute for {n} open/closing auction(s).'))
         self._inventory_weeks(options, db)
         self._recovery_fit(db)
+        self._prune_intake(db)
+
+    def _prune_intake(self, db: str) -> None:
+        """Dash #321: blank the stored text of Grok's files that are no longer needed; never breaks the stats."""
+        if db != 'default':
+            return
+        try:
+            from apps.buying.services.intake_feeds import prune_raw
+
+            self.stdout.write(f'Grok intake file text cleared: {prune_raw()}')
+        except Exception as exc:  # never block the daily stats
+            self.stderr.write(f'Grok intake clean-up skipped: {exc}')
 
     def _recovery_fit(self, db: str) -> None:
         """Dash #77: the nightly 90-day recovery fit Estimate Profit reads; a failure never breaks the stats."""

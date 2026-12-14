@@ -21,13 +21,18 @@ import {
 } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link as RouterLink } from 'react-router-dom';
-import { applyIntakeOrder, createIntakeOrderPo, fetchIntakeOrders, fetchIntakeUploads } from '../../api/buying.api';
+import {
+  applyIntakeOrder, createIntakeOrderPo, fetchIntakeBids, fetchIntakeLots, fetchIntakeOrders, fetchIntakeUploads,
+  learnIntakeLayout,
+} from '../../api/buying.api';
 import { PageHead } from '../../components/layout/PageHead';
 import { IconClose as Close } from '../../icons/ecoIcons';
-import type { IntakeOrderRow, IntakeOrders, IntakePoResult, IntakeUploadRow } from '../../types/buying.types';
+import type {
+  IntakeBidRow, IntakeBids, IntakeLotRow, IntakeLots, IntakeOrderRow, IntakeOrders, IntakePoResult, IntakeUploadRow,
+} from '../../types/buying.types';
 
 type ApiError = { response?: { data?: { detail?: string } } };
-type View = 'new' | 'older' | 'updates' | 'files';
+type View = 'new' | 'older' | 'updates' | 'lots' | 'bids' | 'files';
 type Done = { ok: boolean; text: string; note?: string; poId?: number | null };
 
 const HEAD_SX = { fontWeight: 700, color: '#475569', fontSize: 12, py: 0.75, whiteSpace: 'nowrap', bgcolor: '#f8fafc' } as const;
@@ -66,7 +71,9 @@ function size(bytes: number): string {
 const MANIFEST_LABEL: Record<IntakeOrderRow['manifest'], string> = { on_po: 'On the PO', held: 'Held', wanted: 'Not sent' };
 const MANIFEST_COLOR: Record<IntakeOrderRow['manifest'], string> = { on_po: '#15803d', held: '#15803d', wanted: '#b45309' };
 
-const KIND_LABEL: Record<string, string> = { orders: 'Orders', order_manifest: 'Manifest' };
+const KIND_LABEL: Record<string, string> = {
+  orders: 'Orders', order_manifest: 'Manifest', lots: 'Lots', lot_manifest: 'Lot manifest', bids: 'Bids',
+};
 const STATUS: Record<IntakeUploadRow['status'], { label: string; color: 'success' | 'warning' | 'error' | 'default' }> = {
   received: { label: 'Received', color: 'default' },
   loaded: { label: 'Loaded', color: 'success' },
@@ -74,6 +81,7 @@ const STATUS: Record<IntakeUploadRow['status'], { label: string; color: 'success
   rejected: { label: 'Rejected', color: 'error' },
   duplicate: { label: 'Same file again', color: 'default' },
   skipped: { label: 'Not needed', color: 'default' },
+  held: { label: 'Layout not known', color: 'warning' },
 };
 
 function Ban({ label, value, tone }: { label: string; value: string; tone?: string }) {
@@ -238,9 +246,133 @@ function OrdersTable({
   );
 }
 
+function Empty({ text }: { text: string }) {
+  return (
+    <Box sx={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <Typography color="text.secondary">{text}</Typography>
+    </Box>
+  );
+}
+
+/** What B-Stock's listing says about shipping, in its own terms. Never the lot's freight. */
+function shownShipping(v: string | null): string {
+  if (v == null || v === '') return '';
+  return Number(v) === 0 ? 'Free shipping' : `${money(v)} shipping`;
+}
+
+function LotsTable({ rows }: { rows: IntakeLotRow[] }) {
+  if (rows.length === 0) return <Empty text="No live Costco lot is in Dash." />;
+  return (
+    <Table size="small" stickyHeader sx={{ tableLayout: 'fixed', minWidth: 1080 }}>
+      <TableHead>
+        <TableRow>
+          <TableCell sx={{ ...HEAD_SX, width: 164 }}>Ends</TableCell>
+          <TableCell sx={HEAD_SX}>Lot</TableCell>
+          <TableCell sx={{ ...HEAD_SX, width: 92, textAlign: 'right' }}>Retail</TableCell>
+          <TableCell sx={{ ...HEAD_SX, width: 92, textAlign: 'right' }}>Bid now</TableCell>
+          <TableCell sx={{ ...HEAD_SX, width: 92, textAlign: 'right' }}>Buy Now</TableCell>
+          <TableCell sx={{ ...HEAD_SX, width: 132 }}>B-Stock shows</TableCell>
+          <TableCell sx={{ ...HEAD_SX, width: 96 }}>Manifest</TableCell>
+        </TableRow>
+      </TableHead>
+      <TableBody>
+        {rows.map((l) => (
+          <TableRow key={l.auction_id} hover>
+            <TableCell sx={{ ...CELL_SX, whiteSpace: 'nowrap' }}>{l.ends_approx ? 'about ' : ''}{when(l.ends_at)}</TableCell>
+            <TableCell sx={CELL_SX}>
+              <MuiLink
+                component={RouterLink} to={`/buying/auctions/${l.auction_id}`} underline="hover" noWrap title={l.title}
+                sx={{ display: 'block', fontSize: 13 }}
+              >
+                {l.title || l.listing_id}
+              </MuiLink>
+              <Typography noWrap sx={SUB_SX}>
+                {[
+                  l.seller,
+                  l.units != null ? `${l.units.toLocaleString()} units` : '',
+                  l.pallets != null ? `${l.pallets} pallets` : '',
+                ].filter(Boolean).join(' · ')}
+              </Typography>
+            </TableCell>
+            <TableCell sx={NUM_SX}>{money(l.retail)}</TableCell>
+            <TableCell sx={{ ...NUM_SX, fontWeight: 700 }}>{money(l.current_bid)}</TableCell>
+            <TableCell sx={NUM_SX}>{money(l.buy_now_price)}</TableCell>
+            <TableCell sx={{ ...CELL_SX, whiteSpace: 'nowrap' }}>{shownShipping(l.shown_shipping)}</TableCell>
+            <TableCell sx={{ ...CELL_SX, fontWeight: 700, color: l.manifest ? '#15803d' : '#b45309' }}>
+              {l.manifest ? 'In Dash' : 'Not sent'}
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+const RESULT: Record<string, { label: string; color: 'success' | 'default' | 'info' }> = {
+  won: { label: 'Won', color: 'success' },
+  lost: { label: 'Lost', color: 'default' },
+  open: { label: 'Open', color: 'info' },
+};
+
+function BidsTable({ rows }: { rows: IntakeBidRow[] }) {
+  if (rows.length === 0) return <Empty text="Grok Bot has not sent any bids yet." />;
+  return (
+    <Table size="small" stickyHeader sx={{ tableLayout: 'fixed', minWidth: 1080 }}>
+      <TableHead>
+        <TableRow>
+          <TableCell sx={{ ...HEAD_SX, width: 84 }}>Closed</TableCell>
+          <TableCell sx={{ ...HEAD_SX, width: 150 }}>Seller</TableCell>
+          <TableCell sx={HEAD_SX}>Lot</TableCell>
+          <TableCell sx={{ ...HEAD_SX, width: 96, textAlign: 'right' }}>My max</TableCell>
+          <TableCell sx={{ ...HEAD_SX, width: 96, textAlign: 'right' }}>Won at</TableCell>
+          <TableCell sx={{ ...HEAD_SX, width: 84 }}>Result</TableCell>
+          <TableCell sx={{ ...HEAD_SX, width: 150 }}>In Dash</TableCell>
+        </TableRow>
+      </TableHead>
+      <TableBody>
+        {rows.map((b) => {
+          const result = RESULT[b.result];
+          return (
+            <TableRow key={b.id} hover>
+              <TableCell sx={{ ...CELL_SX, whiteSpace: 'nowrap' }}>{shortDate(b.close_date)}</TableCell>
+              <TableCell sx={CELL_SX}><Typography noWrap sx={{ fontSize: 13 }}>{b.seller}</Typography></TableCell>
+              <TableCell sx={CELL_SX}>
+                {b.auction_id ? (
+                  <MuiLink
+                    component={RouterLink} to={`/buying/auctions/${b.auction_id}`} underline="hover" noWrap title={b.title}
+                    sx={{ display: 'block', fontSize: 13 }}
+                  >
+                    {b.title || b.listing_id}
+                  </MuiLink>
+                ) : (
+                  <Typography noWrap title={b.title} sx={{ fontSize: 13 }}>{b.title || b.listing_id}</Typography>
+                )}
+              </TableCell>
+              <TableCell sx={NUM_SX}>{money(b.max_bid)}</TableCell>
+              <TableCell sx={{ ...NUM_SX, fontWeight: 700 }}>{money(b.winning_bid)}</TableCell>
+              <TableCell sx={CELL_SX}>
+                {result ? (
+                  <Chip size="small" label={result.label} color={result.color} variant={result.color === 'default' ? 'outlined' : 'filled'} />
+                ) : null}
+              </TableCell>
+              <TableCell sx={{ ...CELL_SX, whiteSpace: 'nowrap' }}>
+                {b.po_id ? (
+                  <MuiLink component={RouterLink} to={`/inventory/orders/${b.po_id}`} underline="hover" sx={{ fontWeight: 600 }}>
+                    {b.po_number}
+                  </MuiLink>
+                ) : b.po_number || (b.auction_id ? 'Lot' : '')}
+              </TableCell>
+            </TableRow>
+          );
+        })}
+      </TableBody>
+    </Table>
+  );
+}
+
 function loadedText(u: IntakeUploadRow): string {
   const c = u.counts ?? {};
-  if (u.kind === 'order_manifest') return c.lines ? `${c.lines.toLocaleString()} lines` : '';
+  if (u.kind === 'order_manifest' || u.kind === 'lot_manifest') return c.lines ? `${c.lines.toLocaleString()} lines` : '';
   return [
     c.new ? `${c.new} new` : '',
     c.changed ? `${c.changed} changed` : '',
@@ -248,7 +380,16 @@ function loadedText(u: IntakeUploadRow): string {
   ].filter(Boolean).join(' · ');
 }
 
-function FilesTable({ rows, onWhy }: { rows: IntakeUploadRow[]; onWhy: (u: IntakeUploadRow) => void }) {
+function FilesTable({
+  rows, onWhy, canWrite, busy, done, onLearn,
+}: {
+  rows: IntakeUploadRow[];
+  onWhy: (u: IntakeUploadRow) => void;
+  canWrite: boolean;
+  busy: number | null;
+  done: Record<number, Done>;
+  onLearn: (u: IntakeUploadRow) => void;
+}) {
   if (rows.length === 0) {
     return (
       <Box sx={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -273,9 +414,11 @@ function FilesTable({ rows, onWhy }: { rows: IntakeUploadRow[]; onWhy: (u: Intak
       </TableHead>
       <TableBody>
         {rows.map((u) => {
-          const status = STATUS[u.status] ?? STATUS.received;
-          const failed = u.kind === 'orders' ? (u.counts?.rejected ?? 0) : u.status === 'rejected' ? 1 : 0;
-          const first = u.errors[0];
+          const learned = done[u.id];
+          // Once the owner's click loaded a held file, the row says so (same place, same width).
+          const status = learned?.ok ? STATUS.loaded : STATUS[u.status] ?? STATUS.received;
+          const failed = u.counts?.rejected ?? (u.status === 'rejected' ? 1 : 0);
+          const first = learned?.ok ? undefined : u.errors[0];
           return (
             <TableRow key={u.id} hover>
               <TableCell sx={{ ...CELL_SX, whiteSpace: 'nowrap' }}>{when(u.received_at)}</TableCell>
@@ -289,7 +432,20 @@ function FilesTable({ rows, onWhy }: { rows: IntakeUploadRow[]; onWhy: (u: Intak
               <TableCell sx={CELL_SX}>
                 <Chip size="small" label={status.label} color={status.color} variant={status.color === 'default' ? 'outlined' : 'filled'} />
               </TableCell>
-              <TableCell sx={{ ...CELL_SX, whiteSpace: 'nowrap' }}>{loadedText(u)}</TableCell>
+              <TableCell sx={{ ...CELL_SX, whiteSpace: 'nowrap' }}>
+                {learned ? (
+                  <Typography noWrap title={learned.text} sx={{ fontSize: 12, fontWeight: 700, color: learned.ok ? '#15803d' : '#b91c1c' }}>
+                    {learned.text}
+                  </Typography>
+                ) : u.status === 'held' && canWrite ? (
+                  <Button
+                    size="small" variant="outlined" disabled={busy !== null} onClick={() => onLearn(u)}
+                    sx={{ textTransform: 'none', py: 0, px: 1, minWidth: 0, fontSize: 12 }}
+                  >
+                    {busy === u.id ? <CircularProgress size={14} /> : 'Learn layout'}
+                  </Button>
+                ) : loadedText(u)}
+              </TableCell>
               <TableCell sx={{ ...NUM_SX, color: failed ? '#b91c1c' : undefined, fontWeight: failed ? 700 : 400 }}>
                 {failed || ''}
               </TableCell>
@@ -325,18 +481,31 @@ export default function GrokIntakePage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [done, setDone] = useState<Record<string, Done>>({});
   const [why, setWhy] = useState<IntakeUploadRow | null>(null);
+  const [fileBusy, setFileBusy] = useState<number | null>(null);
+  const [fileDone, setFileDone] = useState<Record<number, Done>>({});
 
   const orders = useQuery({ queryKey: ['buying', 'intake', 'orders'], queryFn: fetchIntakeOrders, refetchInterval: 30_000 });
   const uploads = useQuery({ queryKey: ['buying', 'intake', 'uploads'], queryFn: fetchIntakeUploads, refetchInterval: 30_000 });
+  const lots = useQuery({ queryKey: ['buying', 'intake', 'lots'], queryFn: fetchIntakeLots, refetchInterval: 30_000 });
+  const bids = useQuery({ queryKey: ['buying', 'intake', 'bids'], queryFn: fetchIntakeBids, refetchInterval: 30_000 });
   // Counts stay live. The rows on screen are the ones read when the view was picked, so a file
   // arriving (or a PO just made) never moves the rows under the pointer; picking a view reads again.
-  const [shown, setShown] = useState<{ orders?: IntakeOrders; uploads?: IntakeUploadRow[] }>({});
+  const [shown, setShown] = useState<{
+    orders?: IntakeOrders; uploads?: IntakeUploadRow[]; lots?: IntakeLots; bids?: IntakeBids;
+  }>({});
   useEffect(() => {
-    setShown((prev) => ({ orders: prev.orders ?? orders.data, uploads: prev.uploads ?? uploads.data }));
-  }, [orders.data, uploads.data]);
+    setShown((prev) => ({
+      orders: prev.orders ?? orders.data,
+      uploads: prev.uploads ?? uploads.data,
+      lots: prev.lots ?? lots.data,
+      bids: prev.bids ?? bids.data,
+    }));
+  }, [orders.data, uploads.data, lots.data, bids.data]);
   const live: IntakeOrders | undefined = orders.data;
   const data: IntakeOrders | undefined = shown.orders;
   const counts = live?.counts;
+  const lotCounts = lots.data?.counts;
+  const bidCounts = bids.data?.counts;
   const updates = view === 'updates';
 
   const act = async (o: IntakeOrderRow) => {
@@ -362,12 +531,32 @@ export default function GrokIntakePage() {
     }
   };
 
+  // The owner's click on a held manifest: Dash works out the layout and loads the file. The row
+  // keeps its place and shows the result; picking a view reads the rows again.
+  const learn = async (u: IntakeUploadRow) => {
+    setFileBusy(u.id);
+    try {
+      const r = await learnIntakeLayout(u.id);
+      const lines = r.counts?.lines;
+      setFileDone((prev) => ({
+        ...prev,
+        [u.id]: { ok: true, text: r.status === 'loaded' && lines != null ? `${lines.toLocaleString()} lines` : 'Not needed' },
+      }));
+    } catch (e) {
+      const err = e as ApiError;
+      setFileDone((prev) => ({ ...prev, [u.id]: { ok: false, text: err.response?.data?.detail ?? 'That did not work.' } }));
+    } finally {
+      setFileBusy(null);
+    }
+  };
+
   // Picking a view (the open one too) reads the rows again; a row keeps its place and its result until then.
   const pick = async (next: View) => {
     setView(next);
-    const [o, u] = await Promise.all([orders.refetch(), uploads.refetch()]);
+    const [o, u, l, b] = await Promise.all([orders.refetch(), uploads.refetch(), lots.refetch(), bids.refetch()]);
     setDone({});
-    setShown({ orders: o.data, uploads: u.data });
+    setFileDone({});
+    setShown({ orders: o.data, uploads: u.data, lots: l.data, bids: b.data });
   };
 
   const n = (value: number | undefined) => (value == null ? '-' : value.toLocaleString());
@@ -380,19 +569,51 @@ export default function GrokIntakePage() {
           <ToggleButton value="new" sx={{ textTransform: 'none', px: 1.5 }}>New {n(live?.new.length)}</ToggleButton>
           <ToggleButton value="older" sx={{ textTransform: 'none', px: 1.5 }}>Older {n(live?.older.length)}</ToggleButton>
           <ToggleButton value="updates" sx={{ textTransform: 'none', px: 1.5 }}>Updates {n(live?.updates.length)}</ToggleButton>
+          <ToggleButton value="lots" sx={{ textTransform: 'none', px: 1.5 }}>Lots {n(lots.data?.counts.live)}</ToggleButton>
+          <ToggleButton value="bids" sx={{ textTransform: 'none', px: 1.5 }}>Bids {n(bids.data?.counts.bids)}</ToggleButton>
           <ToggleButton value="files" sx={{ textTransform: 'none', px: 1.5 }}>Files {n(uploads.data?.length)}</ToggleButton>
         </ToggleButtonGroup>
       </PageHead>
+      {/* Five cards in every view: the numbers follow the view picked, the row never changes shape. */}
       <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
-        <Ban label="On B-Stock" value={n(counts?.on_bstock)} />
-        <Ban label="In Dash" value={n(counts?.in_dash)} />
-        <Ban label="Not in Dash" value={n(counts?.not_in_dash)} tone={counts?.not_in_dash ? '#b45309' : undefined} />
-        <Ban label="In Dash only" value={n(counts?.dash_only)} />
-        <Ban label="Last file" value={counts ? when(counts.last_file_at) || 'None' : '-'} />
+        {view === 'lots' ? (
+          <>
+            <Ban label="Live lots" value={n(lotCounts?.live)} />
+            <Ban label="With manifest" value={n(lotCounts?.with_manifest)} />
+            <Ban label="Shipping shown" value={n(lotCounts?.shipping_shown)} />
+            <Ban label="Ending in 24 h" value={n(lotCounts?.ending_24h)} />
+            <Ban label="Last file" value={lotCounts ? when(lotCounts.last_file_at) || 'None' : '-'} />
+          </>
+        ) : view === 'bids' ? (
+          <>
+            <Ban label="Bids" value={n(bidCounts?.bids)} />
+            <Ban label="Won" value={n(bidCounts?.won)} />
+            <Ban label="Lost" value={n(bidCounts?.lost)} />
+            <Ban label="Win rate" value={bidCounts?.win_rate == null ? '-' : `${bidCounts.win_rate}%`} />
+            <Ban label="Last file" value={bidCounts ? when(bidCounts.last_file_at) || 'None' : '-'} />
+          </>
+        ) : (
+          <>
+            <Ban label="On B-Stock" value={n(counts?.on_bstock)} />
+            <Ban label="In Dash" value={n(counts?.in_dash)} />
+            <Ban label="Not in Dash" value={n(counts?.not_in_dash)} tone={counts?.not_in_dash ? '#b45309' : undefined} />
+            <Ban label="In Dash only" value={n(counts?.dash_only)} />
+            <Ban label="Last file" value={counts ? when(counts.last_file_at) || 'None' : '-'} />
+          </>
+        )}
       </Box>
       <Paper variant="outlined" sx={{ flex: 1, minHeight: 0, overflow: 'auto', borderRadius: 2 }}>
         {view === 'files' ? (
-          shown.uploads ? <FilesTable rows={shown.uploads} onWhy={setWhy} /> : null
+          shown.uploads ? (
+            <FilesTable
+              rows={shown.uploads} onWhy={setWhy} canWrite={!!live?.can_write} busy={fileBusy} done={fileDone}
+              onLearn={(u) => void learn(u)}
+            />
+          ) : null
+        ) : view === 'lots' ? (
+          shown.lots ? <LotsTable rows={shown.lots.lots} /> : null
+        ) : view === 'bids' ? (
+          shown.bids ? <BidsTable rows={shown.bids.bids} /> : null
         ) : data ? (
           <OrdersTable
             rows={rows ?? []}

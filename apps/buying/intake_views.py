@@ -25,7 +25,7 @@ from apps.accounts.models import User
 from apps.accounts.permissions import IsStaff, IsSuperAdmin
 from apps.accounts.services.access import is_staff_login
 from apps.buying.models import IntakeUpload
-from apps.buying.services import intake
+from apps.buying.services import intake, intake_feeds
 
 TOKEN_AUTH = 'grok-token'
 BAD_TOKEN_LIMIT = 20  # wrong tokens from one address in an hour, then a pause
@@ -198,6 +198,63 @@ class IntakeOrderManifestView(APIView):
             return _refused(exc)
 
 
+class _FeedView(APIView):
+    """POST (Grok): one JSON file of a feed. GET (any staff signed in; never the token): its page view."""
+
+    authentication_classes = GROK_AUTH
+    load = None
+    payload = None
+
+    def get_permissions(self):
+        if self.request.method == 'POST':
+            return [IsGrokOrOwner()]
+        return [IsAuthenticated(), IsStaff(), NotByToken()]
+
+    def get_throttles(self):
+        return [IntakeWriteThrottle()] if self.request.method == 'POST' else []
+
+    def get(self, request):
+        return Response(type(self).payload())
+
+    def post(self, request):
+        raw, name = _sent_file(request, intake.MAX_JSON_BYTES)
+        try:
+            return Response(type(self).load(raw=raw, user=request.user, via=_via(request), filename=name))
+        except intake.IntakeError as exc:
+            return _refused(exc)
+
+
+class IntakeLotsView(_FeedView):
+    """Live lots of the sellers only a signed-in buyer sees (Costco): market facts onto Dash's lots."""
+
+    load = staticmethod(intake_feeds.load_lots)
+    payload = staticmethod(intake_feeds.lots_payload)
+
+
+class IntakeBidsView(_FeedView):
+    """B-Stock's side of each bid: stored and shown, nothing in Dash's own results changes."""
+
+    load = staticmethod(intake_feeds.load_bids)
+    payload = staticmethod(intake_feeds.bids_payload)
+
+
+class IntakeLotManifestView(APIView):
+    """POST (Grok): one lot's manifest, B-Stock's Download CSV unchanged. Never replaces one a lot has."""
+
+    authentication_classes = GROK_AUTH
+    permission_classes = [IsGrokOrOwner]
+    throttle_classes = [IntakeWriteThrottle]
+
+    def post(self, request, listing_id: str):
+        raw, name = _sent_file(request, intake.MAX_MANIFEST_BYTES)
+        try:
+            return Response(intake_feeds.load_lot_manifest(
+                listing_id=listing_id, raw=raw, user=request.user, via=_via(request), filename=name,
+            ))
+        except intake.IntakeError as exc:
+            return _refused(exc)
+
+
 class IntakeUploadsView(APIView):
     """GET (any staff): every file Grok sent: when, who, kind, what loaded, what failed and why."""
 
@@ -205,6 +262,22 @@ class IntakeUploadsView(APIView):
 
     def get(self, request):
         return Response({'uploads': intake.uploads_payload()})
+
+
+class IntakeUploadLearnLayoutView(APIView):
+    """
+    POST (the owner's click on a held manifest): the existing loader runs on the kept file and
+    works out its layout, as a staff upload on the lot's page does. Sign-in only: the token is
+    not read here, so a file can never start that step.
+    """
+
+    permission_classes = [IsAuthenticated, IsSuperAdmin]
+
+    def post(self, request, upload_id: int):
+        try:
+            return Response(intake_feeds.learn_layout(upload_id))
+        except intake.IntakeError as exc:
+            return _refused(exc)
 
 
 class IntakeOrderCreatePoView(APIView):

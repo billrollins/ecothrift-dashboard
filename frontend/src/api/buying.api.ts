@@ -24,6 +24,8 @@ import type {
   BstockOrder,
   BstockOrderCreated,
   BstockOrdersPreview,
+  IntakeBids,
+  IntakeLots,
   IntakeOrders,
   IntakePoResult,
   IntakeUploadRow,
@@ -548,6 +550,26 @@ export async function fetchIntakeOrders(): Promise<IntakeOrders> {
 export async function fetchIntakeUploads(): Promise<IntakeUploadRow[]> {
   const { data } = await api.get<{ uploads: IntakeUploadRow[] }>('/buying/intake/uploads/');
   return data.uploads;
+}
+
+/** Grok intake: the live lots of sellers only a signed-in buyer sees, as Grok Bot last read them. */
+export async function fetchIntakeLots(): Promise<IntakeLots> {
+  const { data } = await api.get<IntakeLots>('/buying/intake/lots/');
+  return data;
+}
+
+/** Grok intake: B-Stock's bids as Grok Bot read them. */
+export async function fetchIntakeBids(): Promise<IntakeBids> {
+  const { data } = await api.get<IntakeBids>('/buying/intake/bids/');
+  return data;
+}
+
+/** Owner: a held lot manifest whose layout Dash did not know is loaded; the loader works the layout out. */
+export async function learnIntakeLayout(uploadId: number): Promise<{ status: string; counts: Record<string, number>; detail?: string }> {
+  const { data } = await api.post<{ status: string; counts: Record<string, number>; detail?: string }>(
+    `/buying/intake/uploads/${uploadId}/learn-layout/`,
+  );
+  return data;
 }
 
 /** Owner: one order Grok sent becomes a PO with its held manifest (no B-Stock call). */

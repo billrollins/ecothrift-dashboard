@@ -1,0 +1,35 @@
+[
+  {
+    "listing_id": null,
+    "title": "Truckload (22 Pallets) of Outdoor Living, 493 Units, Used - Good Condition, Ext. Retail $46,921, Indianapolis, IN",
+    "seller": "Target",
+    "my_max_bid": 3150,
+    "winning_bid": null,
+    "result": "lost",
+    "close_time": "Ended on 08/01/25",
+    "close_date": "2025-08-01",
+    "listing_url": null
+  },
+  {
+    "listing_id": "00000000000000000000b001",
+    "title": "Truckload (24 Pallets) of Home Goods & More, 1,820 Units, Ext. Retail $61,300, Indianapolis, IN",
+    "seller": "Target",
+    "my_max_bid": 27000,
+    "winning_bid": 25600,
+    "result": "won",
+    "close_time": "Ended on 08/02/25",
+    "close_date": "2025-08-02",
+    "listing_url": "https://bstock.com/buy/listings/details/00000000000000000000b001"
+  },
+  {
+    "listing_id": null,
+    "title": "3 Pallets of Small Kitchen Appliances & More (ATL-0000009), Used - Good, 210 Units, Ext. Retail $12,400, Atlanta, GA",
+    "seller": "Costco Wholesale Liquidations",
+    "my_max_bid": 1500,
+    "winning_bid": null,
+    "result": "lost",
+    "close_time": "Ended on 12/09/26",
+    "close_date": "2026-12-09",
+    "listing_url": null
+  }
+]
