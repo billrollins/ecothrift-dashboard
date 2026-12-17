@@ -1,6 +1,6 @@
 import api from './client';
 
-/** What the print server's `bin` tag draws (print server 1.13.0): label F, 1.5 x 1, pink stock. */
+/** What the print server's `bin` tag draws (print server 1.14.0): 2.25 x 1.25 or 1.5 x 1, pink stock. */
 export interface BinTagData {
   title: string;
   retail: string;

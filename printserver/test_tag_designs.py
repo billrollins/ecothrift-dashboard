@@ -199,11 +199,18 @@ class WhiteElephantTagTests(unittest.TestCase):
                 "days": [["Fri", "$14", "$13"], ["Sat", "$13", "$11"], ["Sun", "$11", "$10"], ["Mon", "$6", "$4"],
                          ["Tue", "$4", "$3"], ["Wed", "$3", "$1"], ["Thu", "$1", "FREE"]],
                 "qr": "HTTPS://ECOTHRIFT.US/I/BN-ITM0012345"}
-        for w_in, h_in in ((1.5, 1.0), (3.0, 2.0), (2.0, 1.0)):
+        for w_in, h_in in ((1.5, 1.0), (2.25, 1.25), (3.0, 2.0), (2.0, 1.0)):
             img = td.draw_bin_tag(data, w_in, h_in, 203)
             self.assertEqual(img.size, (round(w_in * 203), round(h_in * 203)))
             self.assertLessEqual(set(img.getdata()), {0, 255})
         self.assertEqual(td.draw_bin_tag({}, 1.5, 1.0, 203).size, (304, 203))
+
+    def test_bin_title_is_one_line_cut_at_a_whole_word(self):
+        d = td._MEASURE_DRAW
+        self.assertEqual(td.bin_title(d, "Wall Mirror", 437, 21), "Wall Mirror")
+        cut = td.bin_title(d, "Kleenex Professional Facial Tissue, Case of 48 Boxes, 100 Sheets Each, White", 437, 21)
+        self.assertEqual(cut, "Kleenex Professional Facial Tissue")
+        self.assertTrue(0 < len(td.bin_title(d, "X" * 90, 437, 21)) < 90)
 
     def test_price_words(self):
         self.assertEqual([td.we_dollars(p) for p in ("10.00", "$5", "7.50", "")], ["10", "5", "7.50", ""])

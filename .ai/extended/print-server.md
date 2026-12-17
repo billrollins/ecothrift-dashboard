@@ -116,18 +116,34 @@ Owner: "our standard tag size as of now is 1.5 x 1 ... we often need to change t
 - **Test prints:** Test label (a frame on the edge, a 1/4 in ruler, the size text), Price tag and Restoration tag (samples
   in this computer's style), **Reprint last** (`localStorage.last_label_printed`), Member / Non-member receipt.
 
-## Bin labels (Dash Update #322, print server 1.13.0, 2026-12-17)
+## Bin labels (Dash Update #322, print server 1.14.0, 2026-12-17)
 
-THE BINS (rulebook P10): the pink 1.5 x 1 weekly bin label, design F (owner 12-14).
+- **What:** kind `bin` on `/print/tags` (`draw_bin_tag`), the pink weekly bin label, made for 2.25 x 1.25 and 1.5 x 1 (one
+  pink printer at Retail, Bill 12-17). Title on one line, cut at a whole word; the QR (`BN-<SKU>`, 5 dots a module at
+  2.25 x 1.25, 4 at 1.5 x 1) as wide as its column, with Retail and WEEKLY at that width; Non / Mbr over Fri to Thu, a thin
+  line where the weekend price ends, FREE white on black. No % off on it (Bill 12-17: "too messy"). 1.13.0 drew the first
+  version (label F).
+- **Data:** Dash works out every price (`bins.tag_data`): `title`, `retail`, `band`, `days` [[day, non, mbr] x 7], `qr`, `sku`.
+- **Where:** THE BINS in Retail and Processing (`pages/processing/bins/BinsPage.tsx`), through `printing/binTag.ts`. The
+  printer is the one with the pink label (next section). A computer with no printer cards uses this browser's choice
+  (`print_prefs`: `binPrinter`, `binSize`, Printing > THE BINS); a blank printer is the label printer.
 
-- **Where:** THE BINS in Retail and Processing (`pages/processing/bins/BinsPage.tsx`): Put in THE BINS (or each scan, with
-  Print on scan) prints one `bin` job; Reprint. Small 1.5 x 1 or Big 3 x 2, each sent with its own `printer_name` saved in
-  this browser (`bins_prefs`); blank = the label printer. Retail: pink small and pink big; Processing: green only; blue
-  stock goes in at the start of the month for monthly bins (Bill 12-17).
-- **Data:** `{title, retail, band, days: [[day, non-member, member] x 7 Fri to Thu], qr, sku}` from
-  `apps/pos/services/bins.py` `tag_data`; Dash works out every price. The QR is `HTTPS://ECOTHRIFT.US/I/BN-<SKU>`.
-- **Drawing:** `tag_designs.draw_bin_tag`: title across the top and a line; left the QR (3-dot modules), Retail, WEEKLY;
-  right Non / Mbr over the seven days, prices right-aligned. Black only (pink stock).
+## Workspaces and printer cards (Dash Update #322, print server 1.15.0, 2026-12-17)
+
+Bill 12-17: nobody picks a printer; say which label is loaded where, and changing a roll is two taps.
+
+- **Kept:** `settings.json` key `workspace`: `{area, number, printers: [{name, brand, number, size, color, send_size}]}`
+  (`services/workspace.py`). `GET` / `PUT /workspace` answers each label printer's Windows paper size too;
+  `GET /workspace/cards` is the cards alone, asked before each print. `PUT /settings` never touches it. Saving also sets
+  `label_printer` (the green card) and `receipt_printer` (the first receipt card), so phone printing follows.
+- **Routing:** `frontend/src/printing/workspace.ts` `cardFor`: the exact label, then the same color. Bins = pink, price /
+  restoration / specials = green, pallets = 3 x 2. No card for a tag: as before, except bins ("Load 2.25 x 1.25 Pink").
+- **Windows size:** `label_paper` reads the driver's page and answers ok / turned / wrong / unknown. The how-to gives
+  millimeters. The Rollo steps come from its support pages; the Nelko steps are generic. Check both on a real printer.
+- **`send_size`** on `/print/tags`: the label size goes in the job's DEVMODE and is read back; a driver that ignores it
+  prints at Windows' setting. Checked on drivers only (POS-80C takes it; Print to PDF and the PRO-100 do not).
+- **Test without printers:** a stand-in server with pretend printers is in the main checkout's
+  `workspace/p322/fake_print_server.py` (port 8899, each print is a PNG).
 
 ## White Elephant tags (Dash Update #285, print server 1.12.0, prepared 2026-12-11, not distributed)
 

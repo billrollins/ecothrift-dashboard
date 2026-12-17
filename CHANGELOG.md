@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.376.0] -->
-<!-- Last reviewed: 2026-12-17 (2.376.0) -->
+<!-- Line 1 release: ## [2.377.0] -->
+<!-- Last reviewed: 2026-12-17 (2.377.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,28 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.377.0] - 2026-12-17
+
+User-facing theme: **Printer cards: every label prints on the printer that has it, and a clearer pink bin label**
+
+> **For Bill:** The pink label is redrawn for 2.25 x 1.25 and 1.5 x 1: the QR fills its column, Non sits in the middle, FREE is white on black. Printing: name the computer (Retail-1), add each printer once and say which label is loaded in it. Tags then go to the printer with their label. A red line means the Windows size is wrong; tap it for the steps. Install print server 1.15.0 on every computer with a label printer (skip 1.13.0 and 1.14.0). Not yet tried on a real Nelko or Rollo.
+
+### Added
+
+- **This computer** in Printing (Dash Update #322; print server **1.15.0**): workspace name and one card per printer (number, brand Nelko / Rollo / Munbyn / Star, label loaded: size and color, with General, Weekly Bins and Monthly Bins by name). Kept on the print server (`/workspace`), shared by every browser there. `printing/workspace.ts` picks the printer: bin labels go to pink, price, restoration and special tags to green, pallet tags to 3 x 2. No pink loaded: "Load 2.25 x 1.25 Pink", and Print anyway uses the green one. A computer with no cards, or an older print server, prints as before.
+- Each label card shows whether Windows has the right paper size, with the steps and millimeters to fix it (`WindowsSizeDialog`). Where the driver takes it, Dash can send the size with each label instead (`send_size`, off until switched on).
+- Until a printer card is added, Printing (the sidebar window and Settings > Printing) has a **THE BINS** row with the pink label printer, its label size (2.25 x 1.25 default, or 1.5 x 1) and Bin test label. Kept in this browser (`print_prefs`: `binPrinter`, `binSize`), apart from the price tag printer and size. `printing/binTag.ts` prints every bin label.
+
+### Changed
+
+- Print server **1.14.0**: the `bin` label is redrawn (Dash Update #322). Same data from Dash.
+- THE BINS page: the Small / Big toggle and the printer box are gone; the top bar shows the bins label size and printer and opens the Printing window (`PrintingDialog`, shared with the sidebar). A screen behind that window follows its changes at once.
+
+### Tests
+
+- `printing/workspace.test.ts` (4); print server `test_workspace.py` (6).
+- `printing/binTag.test.ts` (3); print server `test_tag_designs.py`: the bin label at 2.25 x 1.25, the title cut at a whole word.
 
 ## [2.376.0] - 2026-12-17
 

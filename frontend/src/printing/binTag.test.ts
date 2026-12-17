@@ -1,0 +1,34 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const printTags = vi.fn();
+vi.mock('../services/localPrintService', () => ({ localPrintService: { printTags: (r: unknown) => printTags(r) } }));
+
+import { printBinTag, SAMPLE_BIN_TAG } from './binTag';
+import { readPrintPrefs, writePrintPrefs } from './printPrefs';
+
+describe('the bins printer (#322)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    printTags.mockReset().mockResolvedValue({ success: true });
+  });
+
+  it('prints 2.25 x 1.25 on the label printer until this computer says otherwise', async () => {
+    expect(await printBinTag(SAMPLE_BIN_TAG, 'Bin-1')).toBeNull();
+    const sent = printTags.mock.calls[0][0];
+    expect([sent.w_in, sent.h_in, sent.dpi, sent.tags[0].kind]).toEqual([2.25, 1.25, 203, 'bin']);
+    expect('printer_name' in sent).toBe(false);
+  });
+
+  it('uses the pink printer and its label size, and leaves the price tag size alone', async () => {
+    writePrintPrefs({ binPrinter: 'Pink', binSize: '1.5x1' });
+    writePrintPrefs({ size: '3x2' });
+    await printBinTag(SAMPLE_BIN_TAG, 'Bin-1');
+    expect(printTags.mock.calls[0][0]).toMatchObject({ w_in: 1.5, h_in: 1, printer_name: 'Pink' });
+    expect(readPrintPrefs()).toMatchObject({ size: '3x2', binSize: '1.5x1', binPrinter: 'Pink' });
+  });
+
+  it('says to update an old print server', async () => {
+    printTags.mockResolvedValue({ success: false, message: 'Unknown tag kind bin' });
+    expect(await printBinTag(SAMPLE_BIN_TAG, 'Bin-1')).toContain('1.14.0');
+  });
+});

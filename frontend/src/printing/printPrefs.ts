@@ -16,11 +16,22 @@ export interface PrintPrefs {
   size: string;
   priceTag: PriceTagStyle;
   restorationTag: RestorationTagStyle;
+  /** THE BINS (#322): the printer with the pink labels ('' = the label printer) and the label in it. */
+  binPrinter: string;
+  binSize: BinLabelSize;
 }
 
-export const DEFAULT_PRINT_PREFS: PrintPrefs = { size: '1.5x1', priceTag: 'perks', restorationTag: 'restoration' };
+/** The pink bin labels we buy (Bill 12-17): 2.25 x 1.25, with 1.5 x 1 still an option. */
+export const BIN_LABEL_SIZES = ['2.25x1.25', '1.5x1'] as const;
+export type BinLabelSize = (typeof BIN_LABEL_SIZES)[number];
+
+export const DEFAULT_PRINT_PREFS: PrintPrefs = {
+  size: '1.5x1', priceTag: 'perks', restorationTag: 'restoration', binPrinter: '', binSize: '2.25x1.25',
+};
 
 export const PRINT_PREFS_KEY = 'print_prefs';
+/** Fired on this page when a choice changes, so a screen behind the Printing window shows it at once. */
+export const PRINT_PREFS_EVENT = 'print-prefs-changed';
 
 export function readPrintPrefs(): PrintPrefs {
   let saved: Partial<PrintPrefs> = {};
@@ -33,6 +44,8 @@ export function readPrintPrefs(): PrintPrefs {
     size: LABEL_PRESETS.some((p) => p.key === saved.size) ? saved.size! : DEFAULT_PRINT_PREFS.size,
     priceTag: saved.priceTag === 'old' ? 'old' : 'perks',
     restorationTag: saved.restorationTag === 'price' ? 'price' : 'restoration',
+    binPrinter: typeof saved.binPrinter === 'string' ? saved.binPrinter : '',
+    binSize: saved.binSize === '1.5x1' ? '1.5x1' : DEFAULT_PRINT_PREFS.binSize,
   };
 }
 
@@ -43,11 +56,21 @@ export function writePrintPrefs(change: Partial<PrintPrefs>): PrintPrefs {
   } catch {
     // Storage blocked: this computer prints the standard.
   }
+  window.dispatchEvent(new Event(PRINT_PREFS_EVENT));
   return next;
 }
 
 /** The label size this computer prints at. */
 export function prefsLabelSize(prefs: PrintPrefs = readPrintPrefs()): LabelSize {
-  const p = LABEL_PRESETS.find((x) => x.key === prefs.size);
+  return sizeOf(prefs.size);
+}
+
+/** The size of the label in this computer's bins printer. */
+export function binLabelSize(prefs: PrintPrefs = readPrintPrefs()): LabelSize {
+  return sizeOf(prefs.binSize);
+}
+
+function sizeOf(key: string): LabelSize {
+  const p = LABEL_PRESETS.find((x) => x.key === key);
   return p ? { w_in: p.w_in, h_in: p.h_in, dpi: DEFAULT_LABEL_SIZE.dpi } : DEFAULT_LABEL_SIZE;
 }

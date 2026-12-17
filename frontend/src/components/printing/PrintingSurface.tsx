@@ -1,11 +1,13 @@
 /**
  * The one Printing screen (Bill, Dash Updates #9, 2026-11-03): the same pieces wherever it opens, as the sidebar's
  * Print server window and on Settings → Printing, top to bottom: this computer's print server (status, update); its
+ * workspace and printer cards (#322, print server 1.15.0), or until a printer is added there, as before: its
  * receipt printer, label printer and label size in one row, each with its test prints under it; Print for phones
- * (this computer prints the tags phones send it, light box V2); the tags it prints, with big live samples. Every
+ * (this computer prints the tags phones send it, light box V2); THE BINS (the pink label printer and the size of the
+ * label in it, #322); the tags it prints, with big live samples. Every
  * choice here is this computer's.
  */
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Box,
   Button,
@@ -27,11 +29,10 @@ import {
 import type { SelectChangeEvent } from '@mui/material/Select';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useSnackbar } from 'notistack';
-import thriftPlusGuest from '../../pages/admin/settings/receiptSamples/thriftplus_guest.json';
-import thriftPlusMember from '../../pages/admin/settings/receiptSamples/thriftplus_member.json';
 import { localPrintService, type PrinterInfo, type PrinterSettings } from '../../services/localPrintService';
 import { LABEL_PRESETS, type LabelSize } from '../../printing/labelSize';
-import type { PrintPrefs } from '../../printing/printPrefs';
+import { printBinTag, SAMPLE_BIN_TAG } from '../../printing/binTag';
+import { BIN_LABEL_SIZES, type BinLabelSize, type PrintPrefs } from '../../printing/printPrefs';
 import {
   lastPrintedTag,
   printTestLabel,
@@ -41,17 +42,15 @@ import {
   type PrintTagsResult,
 } from '../../printing/printTags';
 import { usePrintPrefs } from '../../printing/usePrintPrefs';
+import { cardFor, targetOf } from '../../printing/workspace';
 import { IconDownload as Download, IconPrint as Print, IconRefresh as Refresh } from '../../icons/ecoIcons';
 import { LabelPrinterSelect, withSetting } from './LabelPrinterSelect';
 import { PhonePrintCard } from './PhonePrintCard';
 import { SAMPLE_RESTORATION, TagsCard } from './TagsCard';
+import { RECEIPT_SAMPLES } from './receiptSamples';
 import { usePrintServerState } from './usePrintServerState';
-
-/** The two test receipts (owner 2026-10-16: member and non-member only): the print server's samples (printserver/fixtures). */
-const RECEIPT_SAMPLES: { label: string; data: Record<string, unknown> }[] = [
-  { label: 'Member receipt', data: thriftPlusMember },
-  { label: 'Non-member receipt', data: thriftPlusGuest },
-];
+import { useWorkspace } from './useWorkspace';
+import { WorkspacePart } from './WorkspacePart';
 
 const STATUS = {
   online: { color: 'success', word: 'Online' },
@@ -101,7 +100,8 @@ function ServerBar() {
 }
 
 /** This computer: receipt printer, label printer and label size in one row, each with its test prints under it. */
-function ComputerPart({ online, size, prefs, savePrefs }: {
+function ComputerPart({ title, online, size, prefs, savePrefs }: {
+  title: string;
   online: boolean; size: LabelSize; prefs: PrintPrefs; savePrefs: (c: Partial<PrintPrefs>) => void;
 }) {
   const { enqueueSnackbar } = useSnackbar();
@@ -150,7 +150,7 @@ function ComputerPart({ online, size, prefs, savePrefs }: {
 
   return (
     <Box>
-      <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 1.5 }}>This computer</Typography>
+      <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 1.5 }}>{title}</Typography>
       <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'minmax(0, 1fr) minmax(0, 1fr) 160px' } }}>
         <Box>
           <FormControl fullWidth disabled={!online} size="small">
@@ -189,17 +189,81 @@ function ComputerPart({ online, size, prefs, savePrefs }: {
   );
 }
 
+/** THE BINS (#322, Bill 12-17): the printer with the pink labels, and which label is in it. */
+function BinsPart({ online, prefs, save }: { online: boolean; prefs: PrintPrefs; save: (c: Partial<PrintPrefs>) => void }) {
+  const { enqueueSnackbar } = useSnackbar();
+  const [busy, setBusy] = useState(false);
+  const { data: printers = [] } = useQuery<PrinterInfo[]>({
+    queryKey: ['ps-printers'], queryFn: () => localPrintService.listPrinters(), enabled: online, retry: false,
+  });
+  const gone = !!prefs.binPrinter && !printers.some((p) => p.name === prefs.binPrinter);
+  const test = async () => {
+    setBusy(true);
+    const error = await printBinTag(SAMPLE_BIN_TAG, 'Bin-test', { prefs });
+    setBusy(false);
+    enqueueSnackbar(error ? `Bin test label did not print: ${error}` : 'Bin test label: sent', { variant: error ? 'error' : 'success' });
+  };
+  return (
+    <Box>
+      <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 1.5 }}>THE BINS</Typography>
+      <Box sx={{ display: 'grid', gap: 2, alignItems: 'center', gridTemplateColumns: { xs: '1fr', sm: 'minmax(0, 1fr) 160px auto' } }}>
+        <TextField select fullWidth size="small" label="Pink label printer" value={prefs.binPrinter} disabled={!online}
+          onChange={(e) => save({ binPrinter: e.target.value })}
+          SelectProps={{ displayEmpty: true }} InputLabelProps={{ shrink: true }}>
+          <MenuItem value="">Same as the label printer</MenuItem>
+          {gone && <MenuItem value={prefs.binPrinter}>{prefs.binPrinter}{online ? ' (not found)' : ''}</MenuItem>}
+          {printers.map((p) => <MenuItem key={p.name} value={p.name}>{p.name}</MenuItem>)}
+        </TextField>
+        <TextField select fullWidth size="small" label="Label size" value={prefs.binSize}
+          onChange={(e) => save({ binSize: e.target.value as BinLabelSize })}>
+          {BIN_LABEL_SIZES.map((key) => <MenuItem key={key} value={key}>{key.replace('x', ' x ')} in</MenuItem>)}
+        </TextField>
+        <Button size="small" variant="outlined" disabled={!online || busy} onClick={test}
+          startIcon={busy ? <CircularProgress size={14} /> : <Print />} sx={{ textTransform: 'none' }}>
+          Bin test label
+        </Button>
+      </Box>
+    </Box>
+  );
+}
+
 export function PrintingSurface() {
   const { state } = usePrintServerState();
-  const { prefs, size, save } = usePrintPrefs();
+  const { prefs, size: prefsSize, save } = usePrintPrefs();
+  const online = state !== 'offline';
+  const workspace = useWorkspace(online);
+  const cards = workspace.data?.printers ?? [];
+  const green = cardFor('general', cards);
+  const greenSize = green?.size;
+  // The samples below are drawn at the size of the label price tags print on.
+  const size = useMemo(
+    () => (green ? { ...prefsSize, w_in: targetOf(green).w_in, h_in: targetOf(green).h_in } : prefsSize),
+    [greenSize, prefsSize], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   return (
     <Stack spacing={1.5}>
       <ServerBar />
-      <Card elevation={0} sx={cardSx}>
-        <CardContent sx={{ '&:last-child': { pb: 2 } }}>
-          <ComputerPart online={state !== 'offline'} size={size} prefs={prefs} savePrefs={save} />
-        </CardContent>
-      </Card>
+      {workspace.data && (
+        <Card elevation={0} sx={cardSx}>
+          <CardContent sx={{ '&:last-child': { pb: 2 } }}>
+            <WorkspacePart ws={workspace.data} api={workspace} />
+          </CardContent>
+        </Card>
+      )}
+      {!cards.length && (
+        <>
+          <Card elevation={0} sx={cardSx}>
+            <CardContent sx={{ '&:last-child': { pb: 2 } }}>
+              <ComputerPart title={workspace.data ? 'Printers' : 'This computer'} online={online} size={size} prefs={prefs} savePrefs={save} />
+            </CardContent>
+          </Card>
+          <Card elevation={0} sx={cardSx}>
+            <CardContent sx={{ '&:last-child': { pb: 2 } }}>
+              <BinsPart online={online} prefs={prefs} save={save} />
+            </CardContent>
+          </Card>
+        </>
+      )}
       <Card elevation={0} sx={cardSx}>
         <CardContent sx={{ '&:last-child': { pb: 2 } }}>
           <PhonePrintCard />

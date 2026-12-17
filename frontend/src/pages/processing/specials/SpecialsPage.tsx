@@ -21,6 +21,7 @@ import {
 } from '../../../api/specials.api';
 import { PageHead } from '../../../components/layout/PageHead';
 import { currentLabelSize } from '../../../printing/printTags';
+import { targetFor } from '../../../printing/workspace';
 import { localPrintService } from '../../../services/localPrintService';
 
 export const SPECIAL_TAG_SERVER = '1.12.0';
@@ -36,7 +37,7 @@ export function rowKind(row: Pick<SpecialRow, 'cheeky' | 'type'>): string {
 const dollars = (price: string) => `$${price.replace(/\.00$/, '')}`;
 
 async function printSpecialTags(tag: SpecialTagData, copies: number, docName: string): Promise<string | null> {
-  const size = await currentLabelSize();
+  const size = (await targetFor('general')) ?? (await currentLabelSize());
   try {
     const res = await localPrintService.printTags({
       tags: Array.from({ length: copies }, () => ({

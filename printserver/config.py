@@ -1,7 +1,7 @@
-VERSION = "1.13.0"
+VERSION = "1.15.0"
 RELEASE_NOTES = (
-    'THE BINS: Processing > THE BINS prints the pink 1.5 x 1 weekly bin label (Fri to Thu, non-member and member '
-    'prices, a QR the register scans). Install on the computers that print price tags.'
+    'Workspaces: name this computer (Retail-1, Processing-3) and say which label is loaded in each printer; Dash prints '
+    'every tag on the printer with the right label, and shows when the Windows paper size is wrong.'
 )
 
 # Default URL for the public version-check endpoint on the dashboard backend.
@@ -9,6 +9,25 @@ RELEASE_NOTES = (
 UPDATE_CHECK_URL = "https://dash.ecothrift.us/api/core/system/print-server-version-public/"
 
 CHANGELOG = """\
+## [1.15.0] — 2026-12-17 (install on every computer with a label printer)
+
+Owner 2026-12-17 (Dash Update #322): "think of the cleverest way to set up a general work space with multiple printers".
+
+- `GET` / `PUT /workspace`: this computer's name and one card per printer (number, brand, label loaded: size and color),
+  in settings.json. Each label printer is answered with the paper size Windows has for it and whether that is its label.
+  `GET /workspace/cards` is the cards alone. Saving also sets the label printer (the green one) and the receipt printer.
+- `/print/tags` takes `send_size`: the label size goes to the driver with the job, so the Windows paper setting does not
+  matter. The size is read back; a driver that does not take it prints as before.
+
+## [1.14.0] — 2026-12-17 (install on the computers that print price tags or bin labels; replaces 1.13.0)
+
+Owner 2026-12-17 (Dash Update #322): "2.25x1.25 this might be a good size for 1 pink bin size"; "Move Non over a lot. In
+general take this from B to A+ (i HATE the Qr not filling the width"; "I do need a 1.5 x 1 option still".
+
+- The `bin` label is redrawn, made for 2.25 x 1.25 and 1.5 x 1: the QR fills its column, with Retail and WEEKLY at the
+  same width; Non sits in the middle of the list; a thin line where the weekend price ends; FREE white on black; the
+  title always one line, cut at a whole word. Same data from Dash.
+
 ## [1.13.0] — 2026-12-17 (install on the computers that print price tags)
 
 Owner 2026-12-17 (Dash Update #322): THE BINS go live Fri 12-18. Weekly bins get cheaper every day, Fri to Thu.

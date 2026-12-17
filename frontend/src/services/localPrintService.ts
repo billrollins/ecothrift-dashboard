@@ -6,6 +6,8 @@
  * server falls back to its saved assignment for that role.
  */
 
+import type { Workspace } from '../printing/workspace';
+
 export interface HealthResponse {
   status: string;
   version: string;
@@ -173,6 +175,26 @@ class LocalPrintService {
     });
   }
 
+  /** This computer's workspace and printer cards, each label printer with its Windows paper size (1.15.0). */
+  async getWorkspace(): Promise<Workspace> {
+    return this.request<Workspace>('/workspace', undefined, 15_000);
+  }
+
+  /** The cards alone (no look at Windows): asked before each print. */
+  async getCards(): Promise<Workspace> {
+    return this.request<Workspace>('/workspace/cards');
+  }
+
+  /** Save the workspace. A card it cannot keep answers why, in plain words. */
+  async saveWorkspace(ws: Workspace): Promise<Workspace> {
+    const response = await fetch(`${this.baseUrl}/workspace`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ws),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body?.detail || `The print server did not save it (${response.status}).`);
+    return body as Workspace;
+  }
+
   // ---------------------------------------------------------------------------
   // Printing - printer_name is optional; server uses its saved setting
   // ---------------------------------------------------------------------------
@@ -231,6 +253,8 @@ class LocalPrintService {
     h_in: number;
     dpi: number;
     printer_name?: string;
+    /** Give the printer this label size with the job (1.15.0; older print servers ignore it). */
+    send_size?: boolean;
   }): Promise<LocalPrintResponse> {
     return this.requireEndpoint<LocalPrintResponse>('/print/tags', request);
   }

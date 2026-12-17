@@ -34,7 +34,7 @@ from fastapi import FastAPI  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 
 from config import HOST, PORT, VERSION  # noqa: E402
-from routers import custom, drawer, health, labels, manage, printers, receipts, settings  # noqa: E402
+from routers import custom, drawer, health, labels, manage, printers, receipts, settings, workspace  # noqa: E402
 
 logging.basicConfig(
     level=logging.INFO,
@@ -60,6 +60,7 @@ app.add_middleware(
 )
 
 app.include_router(settings.router)
+app.include_router(workspace.router)
 app.include_router(health.router)
 app.include_router(printers.router)
 app.include_router(labels.router)

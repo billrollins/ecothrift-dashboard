@@ -122,7 +122,10 @@ async def print_tags(req: TagsPrintRequest):
                 image = draw_test_label(req.w_in, req.h_in, req.dpi)
             else:
                 return PrintResponse(success=False, message=f"Unknown tag kind: {job.kind}", output=f"printed={printed}")
-            send_image(printer, image, req.dpi, doc_name=job.doc_name or f"Tag-{job.kind}")
+            send_image(
+                printer, image, req.dpi, doc_name=job.doc_name or f"Tag-{job.kind}",
+                page_in=(req.w_in, req.h_in) if req.send_size else None,
+            )
             printed += 1
         return PrintResponse(success=True, message=f"{printed} tag(s) sent to {printer}", output=f"printed={printed}")
     except Exception as exc:  # noqa: BLE001 - the dashboard shows the message

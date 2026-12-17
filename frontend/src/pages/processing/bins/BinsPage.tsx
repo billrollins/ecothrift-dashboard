@@ -1,6 +1,6 @@
 /**
  * THE BINS (Dash Update #322, owner 2026-12-17; rulebook P10), in Retail and Processing. Retail prunes the floor into the
- * bins: scan an item, it goes in THE BINS and its pink bin label prints (print server 1.13.0, kind `bin`). Its Price never
+ * bins: scan an item, it goes in THE BINS and its pink bin label prints (print server 1.14.0, kind `bin`). Its Price never
  * changes: the register charges the day's bin price, no ThriftBucks, final sale. It leaves the website.
  *
  * This computer's choices (Bill 12-17), kept in this browser:
@@ -9,12 +9,13 @@
  * - **If a scan has a problem** (already a bin tag, marked sold, product full; Bill 12-17: "when we need to get 500 items
  *   done errors like this with no work around are horrible"): **Warn** (nothing changes), **New item** (a new SKU copied
  *   from it: same product, manifest line and order, checked in now; it goes in and prints) or **Print anyway**.
- * - **Small** (1.5 x 1) or **Big** (3 x 2) label, each with its own printer (retail has pink small and pink big printers;
- *   blue stock goes in at the start of the month for the monthly bins).
+ *
+ * A label prints on the printer with the pink label (its card in the Printing window); the top bar shows that printer and
+ * opens the window. No pink label here: it says what to load, and Print anyway uses the label printer.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Alert, Box, Button, FormControlLabel, MenuItem, Paper, Stack, Switch, Table, TableBody, TableCell, TableHead,
+  Alert, Box, Button, FormControlLabel, Paper, Stack, Switch, Table, TableBody, TableCell, TableHead,
   TableRow, TextField, ToggleButton, ToggleButtonGroup, Typography,
 } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -25,9 +26,13 @@ import {
   type BinTagData,
 } from '../../../api/bins.api';
 import { PageHead } from '../../../components/layout/PageHead';
-import { localPrintService, type PrinterInfo } from '../../../services/localPrintService';
+import { PrintingDialog } from '../../../components/printing/PrintingDialog';
+import { IconPrint as Print } from '../../../icons/ecoIcons';
+import { LOAD_PINK, printBinTag } from '../../../printing/binTag';
+import { usePrintPrefs } from '../../../printing/usePrintPrefs';
+import { cardFor, labelWords } from '../../../printing/workspace';
+import { usePrinterCards } from '../../../components/printing/useWorkspace';
 
-export const BIN_TAG_SERVER = '1.13.0';
 const DAYS = ['Fri', 'Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu'];
 const PINK = '#e0267d';
 
@@ -41,22 +46,13 @@ export function binMoney(value: string): string {
 
 // ── This computer's choices ───────────────────────────────────────────────────
 
-export type BinLabelSize = 'small' | 'big';
-export const BIN_LABEL_SIZES: Record<BinLabelSize, { w_in: number; h_in: number; dpi: number; label: string }> = {
-  small: { w_in: 1.5, h_in: 1, dpi: 203, label: 'Small' },
-  big: { w_in: 3, h_in: 2, dpi: 203, label: 'Big' },
-};
-
 export interface BinPrefs {
   printOnScan: boolean;
   onProblem: BinOnProblem;
-  size: BinLabelSize;
-  /** Printer name per size; '' = the print server's label printer. */
-  printers: Record<BinLabelSize, string>;
 }
 
 export const BIN_PREFS_KEY = 'bins_prefs';
-const DEFAULT_PREFS: BinPrefs = { printOnScan: false, onProblem: 'warn', size: 'small', printers: { small: '', big: '' } };
+const DEFAULT_PREFS: BinPrefs = { printOnScan: false, onProblem: 'warn' };
 
 export function readBinPrefs(): BinPrefs {
   try {
@@ -64,8 +60,6 @@ export function readBinPrefs(): BinPrefs {
     return {
       printOnScan: saved.printOnScan === true,
       onProblem: saved.onProblem === 'new' || saved.onProblem === 'anyway' ? saved.onProblem : 'warn',
-      size: saved.size === 'big' ? 'big' : 'small',
-      printers: { small: String(saved.printers?.small ?? ''), big: String(saved.printers?.big ?? '') },
     };
   } catch {
     return DEFAULT_PREFS;
@@ -80,33 +74,12 @@ function writeBinPrefs(prefs: BinPrefs): void {
   }
 }
 
-/** Print one bin label at this computer's size, on that size's printer. Answers the error, or null. */
-export async function printBinTag(tag: BinTagData, docName: string, prefs: BinPrefs): Promise<string | null> {
-  const { w_in, h_in, dpi } = BIN_LABEL_SIZES[prefs.size];
-  const printer = prefs.printers[prefs.size];
-  try {
-    const res = await localPrintService.printTags({
-      tags: [{ kind: 'bin' as const, data: tag as unknown as Record<string, unknown>, doc_name: docName }],
-      w_in, h_in, dpi,
-      ...(printer ? { printer_name: printer } : {}),
-    });
-    if (res && res.success === false) {
-      const why = [res.message, res.error].filter(Boolean).join(': ');
-      return why.includes('Unknown tag kind') ? `Update the print server to ${BIN_TAG_SERVER} or later.` : why;
-    }
-    return null;
-  } catch (err) {
-    const why = err instanceof Error ? err.message : String(err);
-    return `${why} (bin labels need print server ${BIN_TAG_SERVER}).`;
-  }
-}
-
 /** A text box, or an open menu or dialog: somewhere typing belongs (a switch or a button is not). */
 function takesTyping(el: Element | null): boolean {
   if (!el || el === document.body) return false;
   if (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return true;
   if (el.tagName === 'INPUT') return !['checkbox', 'radio', 'button', 'submit'].includes((el as HTMLInputElement).type);
-  return Boolean(el.closest('[role="listbox"], [role="dialog"], [role="menu"]'));
+  return Boolean(el.closest('[role="listbox"], [role="dialog"], [role="menu"], .MuiModal-root'));
 }
 
 const errorText = (err: unknown, fallback: string) =>
@@ -165,7 +138,7 @@ function WeekTable({ week, today }: { week: BinDay[] | null; today: string }) {
   );
 }
 
-function AddPanel({ today, prefs }: { today: string; prefs: BinPrefs }) {
+function AddPanel({ today, prefs, covered }: { today: string; prefs: BinPrefs; covered: boolean }) {
   const qc = useQueryClient();
   const scanRef = useRef<HTMLInputElement>(null);
   const [code, setCode] = useState('');
@@ -189,9 +162,16 @@ function AddPanel({ today, prefs }: { today: string; prefs: BinPrefs }) {
       if (!takesTyping(document.activeElement)) scanRef.current?.focus();
     }, 150);
   };
+  // The Printing window closed: the next scan goes in the box (after the window gives the focus back to its button).
+  useEffect(() => {
+    if (covered) return undefined;
+    const timer = window.setTimeout(() => scanRef.current?.focus(), 300);
+    return () => window.clearTimeout(timer);
+  }, [covered]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.altKey || e.metaKey || takesTyping(document.activeElement) || !scanRef.current) return;
+      if (e.ctrlKey || e.altKey || e.metaKey || takesTyping(document.activeElement) || !scanRef.current
+        || document.querySelector('.MuiDialog-root')) return; // a window is open over the page
       if (e.key.length === 1) {
         e.preventDefault();
         scanRef.current.focus();
@@ -217,7 +197,7 @@ function AddPanel({ today, prefs }: { today: string; prefs: BinPrefs }) {
         const done = await addToBins(raw, asScanned.onProblem);
         setItem(done);
         qc.invalidateQueries({ queryKey: ['bins'] });
-        const printError = await printBinTag(done.tag, `Bin-${done.sku}`, asScanned);
+        const printError = await printBinTag(done.tag, `Bin-${done.sku}`, { anyway: asScanned.onProblem === 'anyway' });
         setRow(id, { title: done.title || done.sku, state: printError ? 'added' : 'printed',
           note: [howNote(done), printError].filter(Boolean).join(' · ') });
       } catch (err: unknown) {
@@ -253,7 +233,7 @@ function AddPanel({ today, prefs }: { today: string; prefs: BinPrefs }) {
       // A label again for an item already in (Warn): no change, just the label.
       const done: BinAdded = item.in_bins && prefs.onProblem === 'warn'
         ? { ...item, how: 'anyway', scanned: item.sku } : await addToBins(item.sku, prefs.onProblem);
-      const printError = await printBinTag(done.tag, `Bin-${done.sku}`, prefs);
+      const printError = await printBinTag(done.tag, `Bin-${done.sku}`, { anyway: prefs.onProblem === 'anyway' });
       setRows((prev) => [{ id, code: done.sku, title: done.title || done.sku, state: (printError ? 'added' : 'printed') as ScanState,
         note: [howNote(done), printError].filter(Boolean).join(' · ') }, ...prev].slice(0, RECENT));
       setItem(null);
@@ -333,30 +313,19 @@ function AddPanel({ today, prefs }: { today: string; prefs: BinPrefs }) {
   );
 }
 
-function PrinterPick({ prefs, onChange }: { prefs: BinPrefs; onChange: (p: BinPrefs) => void }) {
-  const { data: printers = [] } = useQuery<PrinterInfo[]>({
-    queryKey: ['local-printers'], queryFn: () => localPrintService.listPrinters(), retry: false, staleTime: 60_000,
-  });
-  const value = prefs.printers[prefs.size];
-  const known = !value || printers.some((p) => p.name === value);
-  return (
-    <TextField
-      select size="small" value={known ? value : ''} sx={{ width: 200 }} SelectProps={{ displayEmpty: true }}
-      inputProps={{ 'aria-label': `Printer for ${BIN_LABEL_SIZES[prefs.size].label} labels` }}
-      onChange={(e) => onChange({ ...prefs, printers: { ...prefs.printers, [prefs.size]: e.target.value } })}
-    >
-      <MenuItem value="">Label printer</MenuItem>
-      {printers.map((p) => <MenuItem key={p.name} value={p.name}>{p.name}</MenuItem>)}
-    </TextField>
-  );
-}
-
 export default function BinsPage() {
   const { enqueueSnackbar } = useSnackbar();
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ['bins'], queryFn: getBins });
   const rows = data?.rows ?? [];
   const [prefs, setPrefsState] = useState<BinPrefs>(readBinPrefs);
+  const { prefs: print } = usePrintPrefs();
+  const [printing, setPrinting] = useState(false);
+  const cards = usePrinterCards();
+  const pink = cards && cardFor('weekly_bins', cards);
+  const noPink = !!cards && !pink;
+  const where = pink ? `${labelWords(pink)} · #${pink.number} ${pink.brand}`
+    : noPink ? LOAD_PINK : `${print.binSize.replace('x', ' x ')} · ${print.binPrinter || 'label printer'}`;
   const setPrefs = (next: BinPrefs) => {
     setPrefsState(next);
     writeBinPrefs(next);
@@ -372,7 +341,7 @@ export default function BinsPage() {
     }
   };
   const reprint = async (tag: BinTagData, sku: string) => {
-    const error = await printBinTag(tag, `Bin-${sku}`, prefs);
+    const error = await printBinTag(tag, `Bin-${sku}`, { anyway: prefs.onProblem === 'anyway' });
     enqueueSnackbar(error ?? `Label for ${sku} sent`, { variant: error ? 'error' : 'success' });
   };
 
@@ -394,18 +363,18 @@ export default function BinsPage() {
             <ToggleButton value="new" sx={{ whiteSpace: 'nowrap' }} title="A new item number from the same manifest line and order, checked in now">New item</ToggleButton>
             <ToggleButton value="anyway" sx={{ whiteSpace: 'nowrap' }} title="Put this item in (or keep it in) and print its label">Print anyway</ToggleButton>
           </ToggleButtonGroup>
-          <ToggleButtonGroup
-            exclusive size="small" value={prefs.size}
-            onChange={(_, v: BinLabelSize | null) => { if (v) setPrefs({ ...prefs, size: v }); }}
-          >
-            <ToggleButton value="small" sx={{ whiteSpace: 'nowrap' }} title="1.5 x 1 label">{BIN_LABEL_SIZES.small.label}</ToggleButton>
-            <ToggleButton value="big" sx={{ whiteSpace: 'nowrap' }} title="3 x 2 label">{BIN_LABEL_SIZES.big.label}</ToggleButton>
-          </ToggleButtonGroup>
-          <PrinterPick prefs={prefs} onChange={setPrefs} />
+          <Button variant="outlined" color={noPink ? 'error' : 'inherit'} size="small" onClick={() => setPrinting(true)}
+            startIcon={<Print fontSize="small" />} sx={{ textTransform: 'none', maxWidth: 280, minWidth: 0 }}
+            title="The pink printer and the label in it">
+            <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {where}
+            </Box>
+          </Button>
         </Stack>
       </PageHead>
+      <PrintingDialog open={printing} onClose={() => setPrinting(false)} />
       <Stack direction="row" spacing={2} alignItems="stretch">
-        <AddPanel today={data?.day ?? ''} prefs={prefs} />
+        <AddPanel today={data?.day ?? ''} prefs={prefs} covered={printing} />
         <Paper variant="outlined" sx={{ p: 2, flex: 1, minWidth: 0 }}>
           <Typography variant="h6" fontWeight={800}>In THE BINS ({data?.count ?? 0})</Typography>
           <Box sx={{ height: 640, overflow: 'auto', mt: 1 }}>

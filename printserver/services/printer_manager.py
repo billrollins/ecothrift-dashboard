@@ -178,6 +178,66 @@ def send_raw(printer_name: str, doc_name: str, data: bytes) -> None:
         win32print.ClosePrinter(handle)
 
 
+def _page_in(hdc: Any) -> tuple[float, float]:
+    """The page a printer DC has, in inches."""
+    caps = hdc.GetDeviceCaps
+    return (
+        round(caps(win32con.PHYSICALWIDTH) / max(1, caps(win32con.LOGPIXELSX)), 2),
+        round(caps(win32con.PHYSICALHEIGHT) / max(1, caps(win32con.LOGPIXELSY)), 2),
+    )
+
+
+def _create_label_dc(printer_name: str, page_in: tuple[float, float]) -> Any | None:
+    """A printer DC whose page is this label, or None when the driver does not take the size (it is read back)."""
+    try:
+        handle = win32print.OpenPrinter(printer_name)
+        try:
+            # This person's printing preferences when there are any (level 9), else the printer's.
+            devmode = win32print.GetPrinter(handle, 9)
+            devmode = devmode.get("pDevMode") if isinstance(devmode, dict) else devmode
+            if devmode is None:
+                devmode = win32print.GetPrinter(handle, 2).get("pDevMode")
+        finally:
+            win32print.ClosePrinter(handle)
+        if devmode is None:
+            return None
+        devmode.PaperSize = _PAPER_USER
+        devmode.PaperWidth = round(page_in[0] * 254)
+        devmode.PaperLength = round(page_in[1] * 254)
+        devmode.Orientation = win32con.DMORIENT_PORTRAIT
+        devmode.Fields = int(devmode.Fields) | (
+            win32con.DM_PAPERSIZE | win32con.DM_PAPERWIDTH | win32con.DM_PAPERLENGTH | win32con.DM_ORIENTATION
+        )
+        hdc = win32ui.CreateDCFromHandle(win32gui.CreateDC("WINSPOOL", printer_name, devmode))
+    except Exception:  # noqa: BLE001 - the plain DC prints as before
+        logger.exception("label size not taken by %s", printer_name)
+        return None
+    got = _page_in(hdc)
+    if abs(got[0] - page_in[0]) <= 0.12 and abs(got[1] - page_in[1]) <= 0.12:
+        return hdc
+    logger.warning("%s answered a %s page for a %s label; Windows' setting is used", printer_name, got, page_in)
+    hdc.DeleteDC()
+    return None
+
+
+def label_paper(printer_name: str, page_in: tuple[float, float]) -> tuple[tuple[float, float] | None, bool]:
+    """The paper Windows has for this printer (None when it cannot be read), and whether its driver takes a label size
+    with the job. Nothing prints."""
+    paper = None
+    try:
+        hdc = win32ui.CreateDC()
+        hdc.CreatePrinterDC(printer_name)
+        paper = _page_in(hdc)
+        hdc.DeleteDC()
+    except Exception:  # noqa: BLE001
+        logger.warning("paper size of %s not readable", printer_name)
+        return None, False
+    own = _create_label_dc(printer_name, page_in)
+    if own is not None:
+        own.DeleteDC()
+    return paper, own is not None
+
+
 def send_image(
     printer_name: str,
     image: Image.Image,
@@ -185,6 +245,7 @@ def send_image(
     doc_name: str = "Label",
     *,
     fit_to_printable: bool = True,
+    page_in: tuple[float, float] | None = None,
 ) -> None:
     """Print a PIL Image through the Windows GDI pipeline.
 
@@ -203,12 +264,17 @@ def send_image(
     Use for **pre-sized** rasters (e.g. location labels rendered at
     3×2 @ 203 DPI) that must fill the actual stock regardless of what
     paper size the driver reports.
+
+    ``page_in`` (1.15.0): the label's width and height in inches, given to the driver with the job, so Windows' own
+    paper setting does not matter. A driver that does not take it prints at Windows' setting, as before.
     """
     if image.mode != "RGB":
         image = image.convert("RGB")
 
-    hdc = win32ui.CreateDC()
-    hdc.CreatePrinterDC(printer_name)
+    hdc = _create_label_dc(printer_name, page_in) if page_in else None
+    if hdc is None:
+        hdc = win32ui.CreateDC()
+        hdc.CreatePrinterDC(printer_name)
 
     printer_dpi_x = hdc.GetDeviceCaps(win32con.LOGPIXELSX)
     printer_dpi_y = hdc.GetDeviceCaps(win32con.LOGPIXELSY)

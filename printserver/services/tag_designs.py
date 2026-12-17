@@ -851,76 +851,131 @@ def draw_white_elephant_tag(data: dict, w_in: float, h_in: float, dpi: int) -> I
 # ── THE BINS (1.13.0, owner 2026-12-17, Dash Update #322) ──────────────────────
 
 
+_BIN_TAIL = {"of", "with", "and", "for", "in", "the", "a", "by", "to", "&", "-", "w/", "case", "set", "pack"}
+
+
+def _ink(d, text: str, font) -> tuple:
+    """The ink box of ``text`` measured from its baseline."""
+    return d.textbbox((0, 0), text, font=font, anchor="ls")
+
+
+def _ink_fit(d, text: str, max_w: float, kind: str, start: int) -> int:
+    """The biggest size, from ``start`` down, whose ink is at most ``max_w`` wide."""
+    size = max(9, start)
+    while size > 9:
+        box = _ink(d, text, _FONTS[kind](size))
+        if box[2] - box[0] <= max_w:
+            break
+        size -= 1
+    return size
+
+
+def _ink_text(d, x: float, base: float, text: str, font, right: bool = False, fill: int = 0) -> None:
+    """``text`` on the baseline ``base`` with its ink (not its side bearing) starting, or ending, exactly at ``x``."""
+    box = _ink(d, text, font)
+    d.text((x - box[2] if right else x - box[0], base), text, font=font, fill=fill, anchor="ls")
+
+
+def bin_title(d, title: str, max_w: float, size: int) -> str:
+    """The title on one line: whole, or cut at a whole word with no dots, at its last comma when that keeps most of it."""
+    font = _font_bold(size)
+    if _width(d, title, font) <= max_w:
+        return title
+    cur = ""
+    for word in title.split():
+        if _width(d, f"{cur} {word}".strip(), font) > max_w:
+            break
+        cur = f"{cur} {word}".strip()
+    if not cur:  # one endless word
+        cur = title
+        while cur and _width(d, cur, font) > max_w:
+            cur = cur[:-1]
+        return cur
+    at = cur.rfind(",")
+    if at > 0.6 * len(cur):
+        cur = cur[:at]
+    while " " in cur and cur.split()[-1].lower().strip(",") in _BIN_TAIL:
+        cur = cur.rsplit(" ", 1)[0]
+    return cur.rstrip(" ,-&(")
+
+
 def draw_bin_tag(data: dict, w_in: float, h_in: float, dpi: int) -> Image.Image:
-    """The pink weekly bin label, design F (owner 12-14: landscape list, one day per line, both prices): the title across
-    the top and a line under it; left, the QR (BN-<SKU>), then Retail and WEEKLY; right, Non / Mbr headings over the
-    seven days Fri to Thu. Dash works out every price; this only draws them. Black only (the stock is pink). Made for
-    1.5 x 1; other sizes are drawn in proportion."""
+    """The pink weekly bin label (owner 12-17, "take this from B to A+"): the title on one line and a rule under it;
+    left, the QR (BN-<SKU>) as wide as its column, with Retail and WEEKLY at that same width; right, Non / Mbr over the
+    seven days Fri to Thu, a thin line where the weekend price ends, FREE white on black. Every label has the same shape.
+    Dash works out every price; this only draws them. Black only (the stock is pink). Made for 2.25 x 1.25 and 1.5 x 1;
+    other sizes are drawn in proportion."""
     w, h = max(1, round(w_in * dpi)), max(1, round(h_in * dpi))
-    s = h / 203
+    s = h / 254  # drawn on the 2.25 x 1.25 label at 203 dpi
     img = Image.new("L", (w, h), 255)
     d = ImageDraw.Draw(img)
+
+    def z(v: float) -> int:
+        return max(1, round(v * s))
+
     title = " ".join(str(data.get("title") or "").split()) or str(data.get("sku") or "")
     retail = str(data.get("retail") or "").strip()
     band = str(data.get("band") or "WEEKLY").strip().upper()
     days = [r for r in (data.get("days") or []) if isinstance(r, (list, tuple)) and len(r) >= 3][:7]
     code = str(data.get("qr") or "").strip()
+    m = z(10)  # the printer's edge margin
 
-    m = max(4, round(7 * s))  # the printer's edge margin
-    # Title: one line, bold, as big as fits (at most 19 dots), cut with "..." when long. The big label (3 x 2) has room
-    # for two lines, so a long title wraps there instead.
-    t_size = 19 * s
-    lines = _wrap(d, title, max(9, round(t_size)), "bold", w - 2 * m, 1)
-    two = h_in >= 1.5 and lines and lines[0].endswith("...")
-    if two:
-        t_size = 15 * s
-        lines = _wrap(d, title, max(9, round(t_size)), "bold", w - 2 * m, 2)
-        for i, ln in enumerate(lines):
-            _text_mid(d, m, m + t_size / 2 + i * (t_size + 2 * s), ln, max(9, round(t_size)), "bold", 0)
-        t_size = len(lines) * t_size + (len(lines) - 1) * 2 * s
-    elif lines:
-        size = _fit(d, lines[0], w - 2 * m, t_size, max(9, round(15 * s)), "bold")
-        lines = _wrap(d, title, size, "bold", w - 2 * m, 1)
-        _text_mid(d, m, m + t_size / 2, lines[0], size, "bold", 0)
-    rule_y = round(m + t_size + 3 * s)
-    d.line([(m, rule_y), (w - m, rule_y)], fill=0, width=max(1, round(1.5 * s)))
+    line = bin_title(d, title, w - 2 * m, z(21))
+    if line:
+        _ink_text(d, m, m + z(17), line, _font_bold(_ink_fit(d, line, w - 2 * m, "bold", z(24))))
+    rule = m + z(25)
+    d.rectangle([m, rule, w - m - 1, rule + z(2) - 1], fill=0)
+    top, bot = rule + z(10), h - m
 
-    # Left column: QR on top, Retail and WEEKLY at the bottom.
-    col_w = round(98 * s)
-    top = rule_y + round(5 * s)
+    # Left column: exactly as wide as the QR.
+    col = z(125)
     if code:
         matrix = qr_matrix(code, "M")
-        cell = max(2, round(3 * s))
-        qx, qy = m, top
+        cell = max(2, z(125) // len(matrix))
+        col = cell * len(matrix)
         for r, row in enumerate(matrix):
             for c, on in enumerate(row):
                 if on:
-                    d.rectangle([qx + c * cell, qy + r * cell, qx + (c + 1) * cell - 1, qy + (r + 1) * cell - 1], fill=0)
-    small = max(9, round(16 * s))
+                    d.rectangle([m + c * cell, top + r * cell, m + (c + 1) * cell - 1, top + (r + 1) * cell - 1], fill=0)
+    f_band = _font_black(_ink_fit(d, band, col, "black", z(40)))
+    _ink_text(d, m, bot, band, f_band)
     if retail:
-        _text_mid(d, m, h - m - small * 1.6, f"Retail {retail}", _fit(d, f"Retail {retail}", col_w, small, 9, "regular"),
-                  "regular", 0)
-    _text_mid(d, m, h - m - small * 0.45, band, _fit(d, band, col_w, small, 9, "black"), "black", 0)
+        words = f"Retail {retail}"
+        f_retail = _font_bold(_ink_fit(d, words, col, "bold", z(29)))
+        band_top = bot + _ink(d, band, f_band)[1]
+        _ink_text(d, m, (top + col + band_top - _ink(d, "R", f_retail)[1]) / 2, words, f_retail)
 
-    # Right: a line down the left of the list, Non / Mbr headings, then Fri to Thu.
-    x0 = m + col_w + round(4 * s)
-    d.line([(x0, rule_y), (x0, h - m)], fill=0, width=max(1, round(1.5 * s)))
-    x_day, x_non, x_mbr = x0 + round(5 * s), w - m - round(58 * s), w - m
-    row_h = (h - m - top) / 8
-    head = max(9, round(15 * s))
-    y = top + row_h / 2
-    for text, x, kind in (("Non", x_non, "regular"), ("Mbr", x_mbr, "black")):
-        f = _FONTS[kind](head)
-        d.text((x - _width(d, text, f), y), text, font=f, fill=0, anchor="lm")
-    d.line([(x0, round(top + row_h)), (w - m, round(top + row_h))], fill=0, width=max(1, round(s)))
-    longest = max([len(str(r[1])) for r in days] + [len(str(r[2])) for r in days] + [1])
-    p_size = max(9, round(min(18 * s, row_h * 0.95)))
-    while p_size > 9 and _width(d, "$" + "8" * max(1, longest - 1), _font_black(p_size)) > (x_mbr - x_non) - 6 * s:
-        p_size -= 1
+    # Right: Day | Non | Mbr at fixed places. The headings start level with the QR; Thu sits level with the band.
+    narrow = w / h < 1.65 and h < 300  # 1.5 x 1: less room across
+    x0, x1 = m + col + z(20 if narrow else 22), w - m
+    x_non = x0 + round((x1 - x0) * (0.53 if narrow else 0.56))
+    f_non, f_mbr = _font_regular(z(19)), _font_black(z(19))
+    head = top - _ink(d, "N", f_mbr)[1]
+    _ink_text(d, x_non, head, "Non", f_non, right=True)
+    _ink_text(d, x1, head, "Mbr", f_mbr, right=True)
+    under = head + z(6)
+    d.rectangle([x0, under, x1 - 1, under + z(2) - 1], fill=0)
+
+    size = z(24)
+    widest = max([str(r[2]) for r in days] or ["FREE"], key=lambda t: _width(d, t, _font_black(size)))
+    while size > 9 and _width(d, widest, _font_black(size)) > x1 - x_non - z(14):
+        size -= 1
+    f_day, f_reg, f_blk = _font_regular(z(23)), _font_regular(size), _font_black(size)
+    cap = -_ink(d, "F", f_blk)[1]
+    first = under + z(2) + z(6) + cap
+    weekend, last = z(5), z(8)  # room for the weekend line, and for the FREE box
+    step = (bot - z(4) - first - last) / 6
     for i, (day, non, mbr) in enumerate(days):
-        y = top + row_h * (i + 1.5)
-        d.text((x_day, y), str(day), font=_font_regular(max(9, round(16 * s))), fill=0, anchor="lm")
-        fn, fm = _font_regular(p_size), _font_black(p_size)
-        d.text((x_non - _width(d, str(non), fn), y), str(non), font=fn, fill=0, anchor="lm")
-        d.text((x_mbr - _width(d, str(mbr), fm), y), str(mbr), font=fm, fill=0, anchor="lm")
+        base = round(first + step * i + (0 if i < 3 else last if i == 6 else weekend))
+        if i == 3:
+            y = round(base - cap - (step + weekend - cap) / 2)
+            d.line([(x0, y), (x1 - 1, y)], fill=0, width=max(1, z(1)))
+        _ink_text(d, x0, base, str(day), f_day)
+        _ink_text(d, x_non, base, str(non), f_reg, right=True)
+        if str(mbr).upper() == "FREE":
+            box = _ink(d, "FREE", f_blk)
+            d.rectangle([x1 - (box[2] - box[0]) - z(12), base - cap - z(4), x1 - 1, base + z(4)], fill=0)
+            _ink_text(d, x1 - z(6), base, "FREE", f_blk, right=True, fill=255)
+        else:
+            _ink_text(d, x1, base, str(mbr), f_blk, right=True)
     return img.point(lambda v: 0 if v < _SNAP else 255)

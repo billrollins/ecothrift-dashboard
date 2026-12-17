@@ -13,6 +13,7 @@ import { getTagMarks } from '../api/core.api';
 import { localPrintService, type LocalPrintRequest } from '../services/localPrintService';
 import type { LabelSize } from './labelSize';
 import { prefsLabelSize, readPrintPrefs } from './printPrefs';
+import { targetFor, type PrintTarget } from './workspace';
 import type { TagDesign } from './tagCanvas';
 import { perksTag, perksPrice, type PerksTagData } from './tags/perksTag';
 import { priceTag, type PriceTagData } from './tags/priceTag';
@@ -90,7 +91,8 @@ function tagData<K extends TagKind>(kind: K, data: DataOf<K>): Record<string, un
   return kind === 'test' ? {} : (data as unknown as Record<string, unknown>);
 }
 
-async function sendOne<K extends TagKind>(kind: K, data: DataOf<K>, size: LabelSize, docName: string): Promise<void> {
+async function sendOne<K extends TagKind>(kind: K, data: DataOf<K>, size: LabelSize, docName: string,
+  to?: PrintTarget | null): Promise<void> {
   // Every tag is drawn by the print server (restoration and test 1.9.10, price and perks 1.9.12) at the label size.
   const res = await localPrintService
     .printTags({
@@ -98,6 +100,8 @@ async function sendOne<K extends TagKind>(kind: K, data: DataOf<K>, size: LabelS
       w_in: size.w_in,
       h_in: size.h_in,
       dpi: size.dpi,
+      ...(to?.printer_name ? { printer_name: to.printer_name } : {}),
+      ...(to?.send_size ? { send_size: true } : {}),
     })
     .catch((err: unknown) => {
       throw new Error(
@@ -115,11 +119,13 @@ async function sendOne<K extends TagKind>(kind: K, data: DataOf<K>, size: LabelS
 /** Print tags in order at the current size; stops at the first failure (the printer or server is down). */
 export async function printTags(jobs: TagJob[], size?: LabelSize): Promise<PrintTagsResult> {
   if (!jobs.length) return { printed: 0, failed: 0 };
-  const at = size ?? (await currentLabelSize());
+  // The printer with the green label when this computer has its printers set up (#322); else its label printer.
+  const to = size ? null : await targetFor('general');
+  const at = size ?? to ?? (await currentLabelSize());
   let printed = 0;
   for (const job of jobs) {
     try {
-      await sendOne(job.kind, job.data as never, at, job.docName ?? TAG_DESIGNS[job.kind].name);
+      await sendOne(job.kind, job.data as never, at, job.docName ?? TAG_DESIGNS[job.kind].name, to);
     } catch (err) {
       return { printed, failed: jobs.length - printed, error: err instanceof Error ? err.message : String(err) };
     }

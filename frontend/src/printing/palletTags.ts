@@ -10,6 +10,7 @@
  *   unload order, so PALLET 7 could land on slot 3 while slot 7 holds a manifest id. Next pallet records the scanned
  *   EXTRA-1 as that pallet's label, and Processing finds it by that label.
  */
+import { targetFor } from './workspace';
 import type { TruckPalletDTO } from '../api/truckPallets.api';
 import { localPrintService } from '../services/localPrintService';
 import type { PrintTagsResult } from './printTags';
@@ -97,13 +98,14 @@ export function writePalletTagPrinter(name: string): void {
 
 /** Print pallet tags in order, one job each; stops at the first failure. */
 export async function printPalletTags(tags: PalletTagData[], printerName?: string): Promise<PrintTagsResult> {
+  const to = printerName ? null : await targetFor('pallet'); // the printer with the 3 x 2 label (#322)
   let printed = 0;
   for (const data of tags) {
     try {
       const res = await localPrintService.printTags({
         tags: [{ kind: 'pallet', data: data as unknown as Record<string, unknown>, doc_name: `Pallet-${data.qr}` }],
         ...PALLET_TAG_SIZE,
-        ...(printerName ? { printer_name: printerName } : {}),
+        ...(to ?? (printerName ? { printer_name: printerName } : {})),
       });
       if (res && res.success === false) {
         const why = [res.message, res.error].filter(Boolean).join(': ');

@@ -99,6 +99,7 @@ class TagsPrintRequest(BaseModel):
     h_in: float = Field(1.0, gt=0.3, le=8)
     dpi: int = Field(203, ge=100, le=600)
     printer_name: str | None = None
+    send_size: bool = Field(False, description="Give the printer this label size with the job (1.15.0)")
 
 
 class PdfCopiesPrintRequest(BaseModel):
