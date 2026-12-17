@@ -655,7 +655,7 @@ class ImageRefreshTests(TestCase):
 
 
 class RouterTokenTests(SimpleTestCase):
-    def test_xai_reasoning_tokens_count_as_output_and_openai_uses_max_completion_tokens(self):
+    def test_thinking_counts_as_output_for_xai_and_openai(self):
         from apps.core.services import llm_router
 
         xai = {'choices': [{'message': {'content': 'hi'}}], 'usage': {
@@ -665,16 +665,16 @@ class RouterTokenTests(SimpleTestCase):
             r = llm_router._xai_complete(model_id='grok-x', api_key='k', system='', messages=[{'role': 'user', 'content': 'q'}],
                                          max_tokens=50, temperature=None, timeout=5, tool_name=None, tools=None)
         self.assertEqual((r.input_tokens, r.output_tokens), (10, 105))
-        openai = {'choices': [{'message': {'content': 'hi'}}], 'usage': {
-            'prompt_tokens': 10, 'completion_tokens': 105, 'total_tokens': 115,
-            'completion_tokens_details': {'reasoning_tokens': 100}}}  # OpenAI counts thinking inside completion
+        openai = {'status': 'completed', 'output': [{'type': 'message', 'content': [{'type': 'output_text', 'text': 'hi'}]}],
+                  'usage': {'input_tokens': 10, 'output_tokens': 105, 'total_tokens': 115,
+                            'output_tokens_details': {'reasoning_tokens': 100}}}  # OpenAI counts thinking inside output
         with mock.patch.object(llm_router, '_requests_post', return_value=openai) as post:
             r = llm_router._openai_complete(model_id='gpt-x', api_key='k', system='', messages=[{'role': 'user', 'content': 'q'}],
                                             max_tokens=50, temperature=None, timeout=5, tool_name=None, tools=None, effort='high')
         self.assertEqual(r.output_tokens, 105)
         payload = post.call_args.kwargs['payload']
-        self.assertEqual((payload.get('max_completion_tokens'), payload.get('max_tokens'), payload['reasoning_effort']), (50, None, 'high'))
-        self.assertTrue(post.call_args.args[0].startswith('https://api.openai.com/v1/'))
+        self.assertEqual((payload['max_output_tokens'], payload['reasoning']), (50, {'effort': 'high'}))
+        self.assertEqual(post.call_args.args[0], 'https://api.openai.com/v1/responses')
 
     def test_gemini_thinking_counts_as_output(self):
         from apps.core.services import llm_router

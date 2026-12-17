@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from apps.inventory.services import std_audition as aud
 from apps.inventory.services import standardize as std
 
-STAGE1 = ('muse-spark-1.3-contributor', 'high')
+STAGE1 = (std.MODEL, 'high')
 STAGE2 = ('claude-sonnet-5-5', 'medium')  # the escalation model: anything above Spark (owner, 2026-10-01)
 ESCALATED = std.OUT_DIR / 'escalated.jsonl'
 HARD = ('category not canon', 'subcategory not canon', 'answer does not match', 'vector_text empty',

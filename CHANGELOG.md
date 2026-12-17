@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.377.0] -->
-<!-- Last reviewed: 2026-12-17 (2.377.0) -->
+<!-- Line 1 release: ## [2.377.1] -->
+<!-- Last reviewed: 2026-12-17 (2.377.1) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,25 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.377.1] - 2026-12-17
+
+User-facing theme: **AI jobs: Clean up with AI works again, and Dash says when an AI job keeps failing**
+
+> **For Bill:** Clean up with AI in Add item failed because Dash still called an AI model that was retired. It now uses Muse Ember, has room for longer answers, and says whether trying again can help. GPT-6.3 Astra and GPT-6.2 Sol can run every AI job. Your Owner page shows "AI jobs failing" when a job fails 3 times in a row.
+
+### Fixed
+
+- **Clean up with AI** in Add item (Dash Update #325) failed because Dash still called a retired model (`muse-spark-1.3-contributor`). Code that names a model itself now reads one constant, `ai_config.VOLUME_MODEL` (Muse Ember 1.1). The answer limit went from 1,500 to 3,000 tokens, and the message says whether trying again can help.
+- OpenAI models go through `/v1/responses`: GPT-6.3 Astra and GPT-6.2 Sol failed every job that uses tools. Gemini tool schemas fixed.
+
+### Added
+
+- The AI router logs every failed call, and `apps/core/services/ai_health.py` feeds the Owner page's Needs you: "AI jobs failing" after 3 failures in a row, cleared once the job works.
+
+### Tests
+
+- `test_ai_health.py` (new), `test_llm_router.py`, `test_ai_settings.py`, `test_add_item_clean_up.py`, `test_product_from_page.py`.
 
 ## [2.377.0] - 2026-12-17
 

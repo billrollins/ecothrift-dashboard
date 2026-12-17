@@ -133,7 +133,11 @@ def log_ai_usage(
 
     Pass either ``usage`` (Anthropic response.usage) or explicit token counts; ``usage`` wins. ``cost_usd`` is for
     calls not priced by tokens (an image); otherwise the cost comes from the model's prices.
+
+    The router records its own failures, so a caller logging that same exception while handling it adds no row.
     """
+    if not success and getattr(sys.exc_info()[1], 'usage_logged', False):
+        return
     if usage is not None:
         input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens = _extract_usage_counts(
             usage

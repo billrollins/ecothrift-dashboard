@@ -3,7 +3,7 @@
 Every job runs through the app's router (``llm_complete``: usage logged on the Owner page) with the model of its
 Settings > AI action (``PREP_STEPS_*``). Lines go in batches, several batches at once; the action shows progress per
 batch. The answer is a **preview** (old and new per field, with the reason); nothing changes until Apply, and an
-applied job can be undone. Bulk jobs use the Fast tier (Spark); retail checks and the strong custom prompt use the
+applied job can be undone. Bulk jobs use the Fast tier (Muse Ember); retail checks and the strong custom prompt use the
 action's own model (Sonnet 5.5 by default), where a better answer pays.
 """
 from __future__ import annotations
@@ -22,6 +22,7 @@ from django.db import close_old_connections, connections
 from django.db.models import F
 from django.utils import timezone
 
+from apps.core.ai_config import VOLUME_MODEL
 from apps.prep_steps.models import PrepAction, PrepLine
 from apps.prep_steps.services import changes as ch
 from apps.prep_steps.services import rules as R
@@ -32,7 +33,7 @@ SOURCE = 'prep_steps'
 MIN_UNIT_RETAIL = Decimal('3')  # a pack is only split when one unit retails this much (a tag costs labor)
 WORKERS = 8
 DEFAULTS = {  # purpose -> (model, effort) when Settings > AI has nothing for it
-    'fast': ('muse-spark-1.3-contributor', 'low'),
+    'fast': (VOLUME_MODEL, 'low'),
     'strong': ('claude-sonnet-5-5', 'medium'),
 }
 

@@ -95,4 +95,4 @@ class ProductFromPageTests(TestCase):
         call.assert_not_called()
         r, _ = self._post({'text': PAGE}, fail=True)
         self.assertEqual(r.status_code, 400)
-        self.assertIn('could not read this page', r.data['detail'])
+        self.assertIn('You can also fill the product in by hand', r.data['detail'])

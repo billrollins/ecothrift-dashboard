@@ -104,7 +104,7 @@ def _whole(value) -> int | None:
 def draft(text: str, row: ProcessingRow | None = None) -> dict[str, Any]:
     """The pasted page (and the row) in; a product draft out, nothing saved. Raises PageError with plain words."""
     from apps.core.services.ai_usage_log import estimate_cost_usd, log_ai_usage
-    from apps.core.services.llm_router import LLMAPIError, LLMConfigError, llm_complete
+    from apps.core.services.llm_router import LLMAPIError, LLMConfigError, llm_complete, plain_failure
     from apps.inventory.services.product_packs import pack_label, singular
 
     text = (text or '').strip()
@@ -121,13 +121,13 @@ def draft(text: str, row: ProcessingRow | None = None) -> dict[str, Any]:
         result = llm_complete(
             model_id=model_id, system=_prompt(cats),
             messages=[{'role': 'user', 'content': json.dumps({'page': text, 'manifest_row': facts}, ensure_ascii=False)}],
-            tools=[_tool(cats)], tool_name='product_from_page', max_tokens=1500, effort=effort, timeout=60.0,
+            tools=[_tool(cats)], tool_name='product_from_page', max_tokens=add_item.CLEAN_UP_MAX_TOKENS, effort=effort, timeout=60.0,
             log_source=AI_FEATURE, log_purpose=AI_PURPOSE, log_detail=detail,
         )
     except (LLMAPIError, LLMConfigError) as exc:
         log_ai_usage(AI_FEATURE, model_id, purpose=AI_PURPOSE, duration_ms=int((time.monotonic() - started) * 1000),
                      detail=detail, success=False, error=str(exc)[:500])
-        raise PageError('The AI could not read this page right now. Try again, or fill the product in by hand.') from exc
+        raise PageError(f'{plain_failure(exc)} You can also fill the product in by hand.') from exc
     took_ms = int((time.monotonic() - started) * 1000)
     raw = result.tool_input
     if raw is None:

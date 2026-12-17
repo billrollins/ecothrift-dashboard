@@ -62,14 +62,14 @@ Phase **5** adds valuation-related routes on the **same** `/api/buying/` router 
 
 **Rebuilt auction list (Bill 2026-11-06, buying rebuild step 1).** `/buying/auctions` is now `LiveLotsPage` over `GET /api/buying/live-lots/` (staff; `services/live_lots.py`, cached 60 s, `?fresh=1` skips it). Live = open/closing, ends in the future, listed by a search in the last 3 h (`last_listed_at`). Per lot: brings in (Estimate Profit's 90-day rates from the newest `RecoveryFit`: by category when a manifest is stored, else the seller's whole truck), price now (the Buy Now price inside its window), freight (yours, else B-Stock's quote, else the formula), **your max** = (retail x 20% - freight) / 1.05, where the price stands (under / over / opening), and **profit at max** = brings in (likely) - 20% of retail with its multiple. Titles drop retail, units and city (`short_title`). Sorts: Ending soon (default), Best x, Most profit; lots over your max always last; contract lots apart. Whole-truck profits show as approximate (every such lot of a seller has the same x until it has a manifest). The old list is `/buying/auctions-old` under the sidebar's Legacy caption with Today's best, Watchlist and Report cards. Tests: `tests/test_live_lots.py`, `LiveLotsPage.test.tsx`.
 
-**AI routing (Dash #78, owner 11-05).** The estimate is table math: Estimate Profit, the quick check and the lightweight valuation make no AI call (guarded by `tests/test_ai_routing.py`). Volume work on Spark Contributor at low effort; one big-model call a month.
+**AI routing (Dash #78, owner 11-05).** The estimate is table math: Estimate Profit, the quick check and the lightweight valuation make no AI call (guarded by `tests/test_ai_routing.py`). Volume work on Muse Ember 1.1 at low effort (the Fast tier; Spark Contributor until Meta dropped it 2026-12-16); one big-model call a month.
 
 | Job | Purpose (Settings > AI) | Model, effort | Why | Cost |
 |---|---|---|---|---|
 | Estimate Profit, quick check, lightweight valuation | none | no AI | instant, same answer every time | $0 |
-| Manifest key to our bucket (CSV upload, every pulled manifest) | KEY_MAPPING | Spark Contributor, low | volume; measured 6-11 s a 10-key batch (timeout 60 s, one retry, so a batch can never stall a pull's 8-minute heartbeat), same bucket as the stored mapping on 40 of 50 | about $0.07 per 1k keys |
-| One manifest key (categorize_manifest) | CATEGORY_AI | Spark Contributor, low | volume | cents |
-| A no-manifest lot's mix from its title (hourly sweep; old Need / Priority pages read it, not Estimate Profit) | TITLE_CATEGORY_ESTIMATE | Spark Contributor, low | volume; retiring it is Bill's call (design ship 8) | was $11.37 / 30 days on Gemini Flash-Lite |
+| Manifest key to our bucket (CSV upload, every pulled manifest) | KEY_MAPPING | Muse Ember 1.1, low | volume; measured 6-11 s a 10-key batch (timeout 60 s, one retry, so a batch can never stall a pull's 8-minute heartbeat), same bucket as the stored mapping on 40 of 50 | about $0.07 per 1k keys |
+| One manifest key (categorize_manifest) | CATEGORY_AI | Muse Ember 1.1, low | volume | cents |
+| A no-manifest lot's mix from its title (hourly sweep; old Need / Priority pages read it, not Estimate Profit) | TITLE_CATEGORY_ESTIMATE | Muse Ember 1.1, low | volume; retiring it is Bill's call (design ship 8) | was $11.37 / 30 days on Gemini Flash-Lite |
 | A new CSV's column headers | MANIFEST_TEMPLATE | Opus 5.5 (picked in Settings) | rare; the headers decide every row | rare |
 | Monthly miss review | BUYING_MISS_REVIEW | Opus 5.5, medium (Bill's exception to the ladder) | judgement once a month | about $0.05 a review (5.9k in, 1.5k out, 21 s on the local fit) |
 

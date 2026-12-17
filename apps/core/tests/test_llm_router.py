@@ -511,6 +511,69 @@ class MetaSparkTests(SimpleTestCase):
         self.assertEqual(effort_payload('meta', 'muse-spark-1.3', 'low'), 'low')
 
 
+@override_settings(AI_PROVIDER='auto', OPENAI_API_KEY='oai-k', OPENAI_API_BASE='https://api.openai.com/v1', GOOGLE_API_KEY='goo-k')
+class OpenAIResponsesTests(SimpleTestCase):
+    """OpenAI through /responses, so gpt-6 models can use tools (#325)."""
+
+    SCHEMA = {'type': 'object', 'properties': {'c': {'type': 'string', 'enum': ['new', '']}}, 'additionalProperties': False}
+    TOOLS = [{'name': 'draft', 'description': 'd', 'input_schema': SCHEMA}]
+    PHOTO = {'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/png', 'data': 'QUJD'}}
+
+    def _ok(self, **over):
+        return {'id': 'resp-1', 'model': 'gpt-6.2-sol', 'status': 'completed', 'incomplete_details': None,
+                'output': [{'type': 'reasoning', 'summary': []},
+                           {'type': 'function_call', 'name': 'draft', 'arguments': '{"c": "new"}'},
+                           {'type': 'message', 'content': [{'type': 'output_text', 'text': 'done'}]}],
+                'usage': {'input_tokens': 100, 'input_tokens_details': {'cached_tokens': 60}, 'output_tokens': 20}, **over}
+
+    def test_tools_photo_and_effort(self):
+        with mock.patch('requests.post', return_value=_FakeHTTPResponse(self._ok())) as post:
+            result = llm_complete(model_id='gpt-6.2-sol', system='sys', temperature=0.0, effort='max', max_tokens=5,
+                                  messages=[{'role': 'user', 'content': [{'type': 'text', 'text': 'hi'}, self.PHOTO]}],
+                                  tool_name='draft', tools=self.TOOLS)
+        self.assertEqual(post.call_count, 1)                       # nothing refused and sent again
+        self.assertEqual(post.call_args.args[0], 'https://api.openai.com/v1/responses')
+        sent = post.call_args.kwargs['json']
+        self.assertEqual((sent['instructions'], sent['reasoning'], sent['store'], sent['max_output_tokens']),
+                         ('sys', {'effort': 'xhigh'}, False, 16))
+        self.assertNotIn('temperature', sent)
+        self.assertEqual(sent['input'][0]['content'], [
+            {'type': 'input_text', 'text': 'hi'}, {'type': 'input_image', 'image_url': 'data:image/png;base64,QUJD'}])
+        self.assertEqual(sent['tools'], [{'type': 'function', 'name': 'draft', 'description': 'd',
+                                          'parameters': self.SCHEMA, 'strict': False}])
+        self.assertEqual(sent['tool_choice'], {'type': 'function', 'name': 'draft'})
+        self.assertEqual((result.tool_input, result.text, result.stop_reason), ({'c': 'new'}, 'done', 'completed'))
+        self.assertEqual((result.input_tokens, result.cache_read_tokens, result.output_tokens), (40, 60, 20))
+
+    def test_a_cut_off_answer_is_no_tool_call(self):
+        cut = self._ok(status='incomplete', incomplete_details={'reason': 'max_output_tokens'},
+                       output=[{'type': 'function_call', 'name': 'draft', 'arguments': '{"c": "ne'}])
+        with mock.patch('requests.post', return_value=_FakeHTTPResponse(cut)):
+            result = llm_complete(model_id='gpt-6.2-sol', user='hi', tool_name='draft', tools=self.TOOLS)
+        self.assertEqual((result.tool_input, result.stop_reason), (None, 'max_tokens'))
+
+    def test_a_failed_response_is_an_error(self):
+        bad = self._ok(status='failed', error={'message': 'server trouble'}, output=[])
+        with mock.patch('requests.post', return_value=_FakeHTTPResponse(bad)), self.assertRaises(LLMAPIError) as caught:
+            llm_complete(model_id='gpt-6.2-sol', user='hi')
+        self.assertIn('server trouble', str(caught.exception))
+
+    def test_effort_off_is_low_for_a_model_that_always_thinks(self):
+        self.assertEqual(effort_payload('openai', 'gpt-6.3-astra', 'off'), 'low')
+        self.assertEqual(effort_payload('meta', 'muse-ember-1.1', None), 'low')
+        self.assertIsNone(effort_payload('meta', 'muse-spark-1.3', 'off'))
+        self.assertIsNone(effort_payload('openai', 'gpt-5.4', 'off'))
+
+    def test_gemini_gets_the_schema_as_plain_json_schema(self):
+        answer = {'candidates': [{'content': {'parts': [{'functionCall': {'name': 'draft', 'args': {'c': ''}}}]}}]}
+        with mock.patch('requests.post', return_value=_FakeHTTPResponse(answer)) as post:
+            result = llm_complete(model_id='gemini-4-neon', user='hi', tool_name='draft', tools=self.TOOLS)
+        declared = post.call_args.kwargs['json']['tools'][0]['functionDeclarations'][0]
+        self.assertEqual(declared['parametersJsonSchema'], self.SCHEMA)
+        self.assertNotIn('parameters', declared)
+        self.assertEqual(result.tool_input, {'c': ''})
+
+
 class _FakeServerToolUse:
     def __init__(self, searches, fetches):
         self.web_search_requests = searches

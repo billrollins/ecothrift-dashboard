@@ -23,7 +23,7 @@ from apps.inventory.models import CatalogMerge, DedupeDecision, Product, Product
 from apps.inventory.services import standard_load, standardize
 from apps.inventory.services.catalog_merge import normalize_title
 
-PIPELINE_SOURCES = ('ai:muse-spark-1.3-contributor', 'ai:claude-sonnet-5-5')
+PIPELINE_SOURCES = ('ai:muse-spark-1.3-contributor', 'ai:claude-sonnet-5-5', 'ai:muse-ember-1.1')
 
 
 class Command(BaseCommand):

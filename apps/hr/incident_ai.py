@@ -1,6 +1,6 @@
 """AI review of an incident report (Bill, Dash Updates #133, 2026-11-13): HR -> Incidents -> a report -> AI review.
 
-The AI (house router; Settings > AI purpose ``INCIDENT_REVIEW``, Spark Contributor when nothing is picked) tidies the
+The AI (house router; Settings > AI purpose ``INCIDENT_REVIEW``, the volume model when nothing is picked) tidies the
 wording of the report's text boxes and lists questions where a fact is missing or unclear (who, when, where, injuries,
 witnesses, cameras). It never adds a fact: it may only reword what is there, and a tidied box that brings in a number
 the original does not have, or grows much longer, is dropped.
@@ -24,11 +24,13 @@ import time
 from django.db import transaction
 from django.utils import timezone
 
+from apps.core.ai_config import VOLUME_MODEL
+
 from .models import IncidentNote, IncidentReport
 
 PURPOSE = 'INCIDENT_REVIEW'
 SOURCE = 'hr.incident_review'
-DEFAULT_MODEL = 'muse-spark-1.3-contributor'
+DEFAULT_MODEL = VOLUME_MODEL
 DEFAULT_EFFORT = 'low'
 MAX_QUESTIONS = 6
 # The boxes the AI may tidy, with the most each one holds (the write serializer's limits).
@@ -58,7 +60,7 @@ def _words(key: str, lang: str) -> str:
 
 
 def review_model() -> tuple[str, str]:
-    """(model id, effort): Settings > AI when a model is picked for INCIDENT_REVIEW, else Spark Contributor."""
+    """(model id, effort): Settings > AI when a model is picked for INCIDENT_REVIEW, else the volume model."""
     from apps.core.ai_config import ai_effort, ai_model, settings_model
 
     model_id = ai_model(PURPOSE)

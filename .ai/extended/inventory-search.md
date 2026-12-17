@@ -57,8 +57,8 @@ item list's Add item (removed in v2.202.0). A modal (full screen on a phone), bu
    AI values flip them all; typing in a box drops its mark. Up to 4 photos go to the model. The price to start is
    the AI's; our sales of similar items fill it only when the AI cannot tell (they are matched by title words and can
    be far off). A failed or slow call leaves every box as it was, with a plain message. Model: Settings > AI purpose
-   `SUGGEST_PRODUCT`; with none picked there it is **Spark Contributor at low effort** (it reads photos through the
-   router), about $0.001 and 11 to 13 s a call (2026-11-11). Logged in AIUsage as `inventory.add_item_ai`. Kept: the
+   `SUGGEST_PRODUCT`; with none picked there it is **Muse Ember 1.1 at low effort** (it reads photos through the
+   router), about $0.001 and 3 to 4 s a call (2026-12-17). Logged in AIUsage as `inventory.add_item_ai`. Kept: the
    big box as `source_text` and photos beyond the product's one (as `more_photos`, storage names) on the check-in
    record (`ItemCheckIn.defaults_snapshot.add_item`); tags, identifiers and specifications on the product (an
    existing product only gains what it lacks). Condition and the price to start carry into the check-in step. The

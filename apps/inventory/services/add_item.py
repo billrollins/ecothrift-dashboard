@@ -35,6 +35,7 @@ from django.db.models import Count, Q, Value
 from django.db.models.functions import StrIndex
 from django.utils import timezone
 
+from apps.core.ai_config import VOLUME_MODEL
 from apps.inventory.models import Item, ItemCheckIn, Product, ProductProfile
 
 logger = logging.getLogger(__name__)
@@ -487,7 +488,7 @@ def ai_draft(title: str, *, image: dict | None = None) -> dict[str, Any]:
     """The AI's draft of a new product from a rough title and an optional photo. The person confirms it."""
     from apps.core.ai_config import ai_effort, ai_model
     from apps.core.services.ai_usage_log import log_ai_usage
-    from apps.core.services.llm_router import LLMAPIError, LLMConfigError, llm_complete
+    from apps.core.services.llm_router import LLMAPIError, LLMConfigError, llm_complete, plain_failure
 
     title = (title or '').strip()[:300]
     if not title and image is None:
@@ -501,14 +502,14 @@ def ai_draft(title: str, *, image: dict | None = None) -> dict[str, Any]:
     try:
         result = llm_complete(
             model_id=model_id, system=_ai_system_prompt(cats), messages=[{'role': 'user', 'content': content}],
-            tools=[_ai_tool(cats)], tool_name='draft_product', max_tokens=1024, effort=ai_effort(AI_PURPOSE),
+            tools=[_ai_tool(cats)], tool_name='draft_product', max_tokens=2000, effort=ai_effort(AI_PURPOSE),
             timeout=60.0, log_source=AI_FEATURE, log_purpose=AI_PURPOSE,
             log_detail='Add item AI fill' + (' with photo' if image is not None else ''),
         )
     except (LLMAPIError, LLMConfigError) as exc:
         log_ai_usage(AI_FEATURE, model_id, purpose=AI_PURPOSE, duration_ms=int((time.monotonic() - started) * 1000),
                      detail='Add item AI fill', success=False, error=str(exc)[:500])
-        raise AddItemError('The AI could not draft this one. Try again, or fill it in by hand.') from exc
+        raise AddItemError(f'{plain_failure(exc)} You can also fill it in by hand.') from exc
     raw = result.tool_input
     if raw is None:
         from apps.inventory.services.category_taxonomy import extract_json_object
@@ -529,9 +530,10 @@ def ai_draft(title: str, *, image: dict | None = None) -> dict[str, Any]:
 CLEAN_UP_DETAIL = 'Add item: Clean up with AI'
 CLEAN_UP_TEXT_MAX = 12000         # a pasted product page is cut here; the start carries the facts
 CLEAN_UP_PHOTOS_MAX = 4
-# Settings > AI picks the model for SUGGEST_PRODUCT. With none picked, the house volume model (Spark Contributor,
-# which reads photos through the router's OpenAI-style image blocks) does it, not the .env fallback.
-CLEAN_UP_DEFAULT_MODEL = 'muse-spark-1.3-contributor'
+CLEAN_UP_MAX_TOKENS = 3000        # thinking counts: Muse Ember used up to 1,284 of the old 1,500 (#325)
+# Settings > AI picks the model for SUGGEST_PRODUCT. With none picked, the house volume model (it reads photos) does
+# it, not the .env fallback.
+CLEAN_UP_DEFAULT_MODEL = VOLUME_MODEL
 CLEAN_UP_DEFAULT_EFFORT = 'low'
 CONDITIONS = ('new', 'like_new', 'very_good', 'good', 'fair')
 TEXT_FIELDS = ('title', 'short_name', 'brand', 'model', 'category', 'subcategory', 'upc', 'condition')
@@ -541,7 +543,7 @@ CLEAN_UP_FIELDS = TEXT_FIELDS + MONEY_FIELDS + DICT_FIELDS + ('tags',)
 
 
 def clean_up_model() -> tuple[str, str]:
-    """(model id, effort) for Clean up with AI: Settings > AI when a model is picked there, else Spark Contributor."""
+    """(model id, effort) for Clean up with AI: Settings > AI when a model is picked there, else the volume model."""
     from apps.core.ai_config import ai_effort, ai_model, settings_model
 
     model_id = ai_model(AI_PURPOSE)
@@ -697,7 +699,7 @@ def clean_up(text: str, typed: dict | None = None, *, images: list[dict] | None 
     """Clean up with AI: the big box, the photos and the filled boxes in; every box out, the person's untouched.
     Raises AddItemError with plain words (nothing to go on, or the AI failed): the form is never changed then."""
     from apps.core.services.ai_usage_log import log_ai_usage
-    from apps.core.services.llm_router import LLMAPIError, LLMConfigError, llm_complete
+    from apps.core.services.llm_router import LLMAPIError, LLMConfigError, llm_complete, plain_failure
 
     text = (text or '').strip()[:CLEAN_UP_TEXT_MAX]
     images = list(images or [])[:CLEAN_UP_PHOTOS_MAX]
@@ -717,14 +719,13 @@ def clean_up(text: str, typed: dict | None = None, *, images: list[dict] | None 
     try:
         result = llm_complete(
             model_id=model_id, system=_clean_up_prompt(cats), messages=[{'role': 'user', 'content': content}],
-            tools=[_clean_up_tool(cats)], tool_name='clean_up_product', max_tokens=1500, effort=effort,
+            tools=[_clean_up_tool(cats)], tool_name='clean_up_product', max_tokens=CLEAN_UP_MAX_TOKENS, effort=effort,
             timeout=60.0, log_source=AI_FEATURE, log_purpose=AI_PURPOSE, log_detail=detail,
         )
     except (LLMAPIError, LLMConfigError) as exc:
         log_ai_usage(AI_FEATURE, model_id, purpose=AI_PURPOSE, duration_ms=int((time.monotonic() - started) * 1000),
                      detail=detail, success=False, error=str(exc)[:500])
-        raise AddItemError('The AI could not clean this one up right now. Your boxes are as you left them: '
-                           'try again, or fill them in by hand.') from exc
+        raise AddItemError(f'{plain_failure(exc)} Your boxes are as you left them, so you can fill them in by hand.') from exc
     raw = result.tool_input
     if raw is None:
         from apps.inventory.services.category_taxonomy import extract_json_object

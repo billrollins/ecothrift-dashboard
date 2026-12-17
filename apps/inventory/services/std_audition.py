@@ -24,7 +24,7 @@ from django.db import connection
 from apps.inventory.services import standardize as std
 
 ROSTER = [  # name, model, effort (owner's picks)
-    ('spark', 'muse-spark-1.3-contributor', 'high'),
+    ('spark', std.MODEL, 'high'),
     ('gemini', 'gemini-3.8-flash', 'high'),
     ('sonnet', 'claude-sonnet-5-5', 'medium'),
     ('opus', 'claude-opus-5-5', 'medium'),
@@ -245,7 +245,7 @@ def run_strategies(name: str, source: str = 'aud-001', *, log=print) -> dict:
     d.mkdir(parents=True, exist_ok=True)
     products = json.loads((OUT / source / 'sample.json').read_text(encoding='utf-8'))
     log(f'{len(products)} products from {source}; rules {std.rules_version()}')
-    spark = 'muse-spark-1.3-contributor'
+    spark = std.MODEL
     runs = {
         'spark_high': _write_all(spark, 'high', products, 'spark_high'),
         'spark_low': _write_all(spark, 'low', products, 'spark_low_a'),

@@ -28,9 +28,10 @@ from typing import Any
 from django.conf import settings
 from django.db import connection
 
+from apps.core.ai_config import VOLUME_MODEL
 from apps.inventory import spec_rules
 
-MODEL = 'muse-spark-1.3-contributor'
+MODEL = VOLUME_MODEL  # Muse Spark 1.3 Contributor until Meta dropped it on 2026-12-16 ("Spark" below and in dedupe)
 EFFORT = 'high'     # aud-002 (2026-09-29): Spark high = Opus on core fields (85.6% vs 86.3%) at 1/60 of the cost
 PER_CALL = 10
 WORKERS = 32

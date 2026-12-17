@@ -24,6 +24,10 @@ from django.conf import settings
 EFFORT_VALUES = ('off', 'low', 'medium', 'high', 'max')
 PROVIDER_VALUES = ('anthropic', 'openai', 'xai', 'google', 'meta')
 
+# The cheap high-volume text model, for code that names a model itself (the product pipeline, and the fallback of a
+# few jobs when Settings > AI has none). One place, so a model a provider drops is replaced once (#325).
+VOLUME_MODEL = 'muse-ember-1.1'
+
 # Purposes whose fallback cannot be the text model in AI_MODEL.
 FALLBACK_MODELS = {
     'LABEL_IMAGE': 'grok-imagine-image-quality',

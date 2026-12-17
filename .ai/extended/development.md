@@ -202,7 +202,7 @@ Defined in `.env` (local values) and `.envprod` (mirror of Heroku Config Vars, w
 | `ANTHROPIC_API_KEY` | Anthropic API key (used when a model id is `claude-*`) | — |
 | `XAI_API_KEY` | xAI Grok API key (**`GROK_API_KEY`** is an alias; used for `grok-*` ids) | — |
 | `GOOGLE_API_KEY` | Google Gemini API key (**`GEMINI_API_KEY`** is an alias; used for `gemini-*` ids) | — |
-| `META_API_KEY` | Meta API key for the Muse Spark models (`muse-spark-*` ids: the standardize pipeline locally, and Run AI Cleanup in production). Local and prod share one value (house D10). Added to `.envprod` 2026-10-01 for the push | — |
+| `META_API_KEY` | Meta API key for the Muse models (`muse-*` ids; the Fast tier is Muse Ember 1.1 since 2026-12-17: the standardize pipeline locally, and Run AI Cleanup in production). Local and prod share one value (house D10). Added to `.envprod` 2026-10-01 for the push | — |
 | `XAI_API_BASE` | OpenAI-compatible base URL for Grok | `https://api.x.ai/v1` |
 | `OPENAI_API_KEY` | OpenAI API key (house key; used for `gpt-*` / `o<digit>*` ids since Dash #195) | — |
 | `OPENAI_API_BASE` | OpenAI base URL | `https://api.openai.com/v1` |

@@ -318,6 +318,13 @@ def needs_you(now: datetime | None = None) -> dict[str, Any]:
         return [_item('site_errors', 'Site errors not yet seen', s['open_count'], '/owner#site-errors',
                       detail=f"{s['last_24h']} in the last 24 hours", tone='error')]
 
+    def ai_jobs():
+        from apps.core.services.ai_health import failing_jobs
+
+        jobs = failing_jobs(now)
+        return [_item('ai_failing', 'AI jobs failing', len(jobs), '/admin/settings?tab=ai',
+                      detail='; '.join(f"{j['label']}: {j['count']} in a row, {j['why']}" for j in jobs[:3]), tone='error')]
+
     def thrift_plus():
         from apps.thriftplus.services import watchdog
 
@@ -386,7 +393,7 @@ def needs_you(now: datetime | None = None) -> dict[str, Any]:
                   '/dashboard?tab=store&projects=requests', detail='; '.join(waiting[:5])),
         ]
 
-    for build in (requests, time_changes, returns, offers, checkins, data_checks, site_errors, thrift_plus, supplies,
+    for build in (requests, time_changes, returns, offers, checkins, data_checks, ai_jobs, site_errors, thrift_plus, supplies,
                   truck_claims, projects):
         add(build)
     return {'items': items, 'errors': errors}

@@ -37,12 +37,15 @@ export const secs = (s: number) => (s < 60 ? `${s.toFixed(s < 10 ? 1 : 0)} s` : 
 export const cost = (c: number) => (c === 0 ? '$0' : c < 0.01 ? `$${c.toFixed(4)}` : `$${c.toFixed(2)}`);
 
 export const MODEL_NAMES: Record<string, string> = {
+  'muse-ember-1.1': 'Muse Ember',
   'muse-spark-1.3-contributor': 'Spark Contributor',
   'claude-sonnet-5-5': 'Sonnet 5.5',
   'claude-opus-5-5': 'Opus 5.5',
   'claude-fable-5-2': 'Fable 5.2',
   'claude-haiku-5-5': 'Haiku 5.5',
   'gemini-3.8-flash': 'Gemini 3.8 Flash',
+  'gpt-6.3-astra': 'GPT 6.3 Astra',
+  'gpt-6.2-sol': 'GPT 6.2 Sol',
   'gpt-6.2-astra': 'GPT 6.2 Astra',
   'grok-4.7': 'Grok 4.7',
 };

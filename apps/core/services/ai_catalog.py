@@ -131,13 +131,16 @@ def list_google_models(api_key: str) -> list[tuple[str, str, str]]:
     return rows
 
 
+META_TEXT_PREFIXES = ('muse-spark', 'muse-ember', 'muse-wonder')  # not muse-image, -video, -voice
+
+
 def list_meta_models(api_key: str) -> list[tuple[str, str, str]]:
-    """Meta's OpenAI-compatible /models list; keeps the muse-spark chat models."""
+    """Meta's OpenAI-compatible /models list; keeps the text models (Spark, Ember, Wonder)."""
     base = (getattr(settings, 'META_API_BASE', None) or 'https://api.meta.ai/v1').strip().rstrip('/')
     rows = []
     for item in _get_json(f'{base}/models', {'Authorization': f'Bearer {api_key}'}).get('data') or []:
         slug = str(item.get('id') or '').strip()
-        if slug.startswith('muse-spark'):
+        if slug.startswith(META_TEXT_PREFIXES):
             rows.append((slug, '', AiModel.MODALITY_TEXT))
     return rows
 

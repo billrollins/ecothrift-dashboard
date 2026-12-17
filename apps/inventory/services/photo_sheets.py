@@ -750,7 +750,7 @@ def ai_draft(data: dict[str, Any]) -> dict[str, Any]:
     try:
         result = llm_complete(
             model_id=model_id, system=AI_SYSTEM, messages=[{'role': 'user', 'content': content}], tools=[AI_SCHEMA],
-            tool_name=AI_TOOL, max_tokens=1500, effort=effort, timeout=60.0, log_source=AI_FEATURE,
+            tool_name=AI_TOOL, max_tokens=3000, effort=effort, timeout=60.0, log_source=AI_FEATURE,
             log_purpose=AI_PURPOSE, log_detail=detail,
         )
     except (LLMConfigError, LLMAPIError) as exc:

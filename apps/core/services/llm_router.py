@@ -77,7 +77,7 @@ class LLMConfigError(Exception):
 class LLMAPIError(Exception):
     """Normalized provider API failure (any provider).
 
-    ``kind``: auth | rate_limit | bad_request | connection | api.
+    ``kind``: auth | rate_limit | bad_request | not_found | connection | api.
     ``status_code``: HTTP status when known.
     """
 
@@ -89,6 +89,21 @@ class LLMAPIError(Exception):
     @property
     def retryable(self) -> bool:
         return self.kind in ('rate_limit', 'connection')
+
+
+def plain_failure(exc: Exception) -> str:
+    """Why an AI call failed, in words for staff: whether trying again can help, and what to do."""
+    status = getattr(exc, 'status_code', None) or 0
+    kind = getattr(exc, 'kind', '')
+    if isinstance(exc, LLMConfigError) or kind in ('auth', 'not_found') or status in (401, 403, 404):
+        return 'The AI is not working because of a settings problem. Trying again will not help: tell a manager.'
+    if kind == 'rate_limit':
+        return 'The AI is busy right now. Try again in a minute.'
+    if kind == 'connection':
+        return 'The AI took too long to answer. Try again.'
+    if status >= 500:
+        return 'The AI service is having trouble. Try again in a few minutes.'
+    return 'The AI could not work with this one. Try less text or different photos.'
 
 
 @dataclass
@@ -160,6 +175,8 @@ def is_provider_configured(model_id: str) -> bool:
 
 
 EFFORT_SCALE = ('off', 'low', 'medium', 'high', 'max')
+# Models that cannot stop thinking (reasoning_effort "none" is a 400).
+ALWAYS_THINKS_PREFIXES = ('gpt-6', 'muse-ember')
 
 
 def effort_payload(provider: str, model_id: str, effort: str | None) -> str | None:
@@ -167,13 +184,19 @@ def effort_payload(provider: str, model_id: str, effort: str | None) -> str | No
 
     anthropic: output_config.effort low|medium|high|max
     xai:       reasoning_effort low|medium|high, max -> xhigh
-    openai:    reasoning_effort low|medium|high, max -> xhigh (dropped on a 400)
+    openai:    reasoning.effort low|medium|high, max -> xhigh (dropped on a 400)
     meta:      reasoning_effort low|medium|high, max -> high (dropped on a 400)
     google:    thinkingConfig.thinkingLevel low|medium|high (max -> high), gemini-3* only
+
+    "off" sends nothing, except to a model that always thinks: sent nothing, it thinks at its own default and can
+    use up the whole answer limit (Muse Ember failed 10 of 10 clean-ups that way, #325), so it gets its lowest level.
     """
     e = str(effort or 'off').strip().lower()
-    if e not in EFFORT_SCALE or e == 'off':
+    if e not in EFFORT_SCALE:
         return None
+    if e == 'off':
+        always = str(model_id or '').strip().lower().startswith(ALWAYS_THINKS_PREFIXES)
+        return 'low' if always and provider in ('openai', 'meta') else None
     if provider == 'anthropic':
         return e
     if provider in ('xai', 'openai'):
@@ -191,15 +214,22 @@ def effort_payload(provider: str, model_id: str, effort: str | None) -> str | No
 # Prefix match: 'claude-opus-5' also covers claude-opus-5-5.
 NO_SAMPLING_PREFIXES = (
     'claude-opus-5', 'claude-opus-4-8', 'claude-opus-4-7',
-    'claude-sonnet-5', 'claude-fable', 'claude-mythos',
+    'claude-sonnet-5', 'claude-haiku-5', 'claude-fable', 'claude-mythos',
 )
 # Anthropic models that return 400 on tool_choice type "tool" or "any".
-NO_FORCED_TOOL_PREFIXES = ('claude-opus-5-5', 'claude-fable-5-1', 'claude-mythos-5-1')
+NO_FORCED_TOOL_PREFIXES = (
+    'claude-opus-5-5', 'claude-sonnet-5-5',
+    'claude-fable-5-1', 'claude-fable-5-2', 'claude-mythos-5-1', 'claude-mythos-5-2',
+)
+# OpenAI reasoning models: 400 on temperature.
+OPENAI_NO_SAMPLING_PREFIXES = ('gpt-5', 'gpt-6', 'o1', 'o3', 'o4')
 
 
 def model_quirks(provider: str, model_id: str) -> dict:
     """What this model accepts. Applied BEFORE the call so known models never get a 400."""
     mid = str(model_id or '').strip().lower()
+    if provider == 'openai':
+        return {'temperature': not mid.startswith(OPENAI_NO_SAMPLING_PREFIXES), 'forced_tool': True}
     if provider != 'anthropic':
         return {'temperature': True, 'forced_tool': True}
     return {
@@ -351,6 +381,8 @@ def _anthropic_complete(
         raise LLMAPIError(str(e), kind='rate_limit', status_code=429) from e
     except anthropic_lib.BadRequestError as e:
         raise LLMAPIError(str(e), kind='bad_request', status_code=400) from e
+    except anthropic_lib.NotFoundError as e:
+        raise LLMAPIError(str(e), kind='not_found', status_code=404) from e
     except anthropic_lib.APIConnectionError as e:
         raise LLMAPIError(str(e), kind='connection') from e
     except anthropic_lib.APIError as e:
@@ -407,7 +439,7 @@ def _requests_post(url: str, *, headers: dict, payload: dict, timeout: float | N
         raise LLMAPIError(str(e), kind='connection') from e
     if resp.status_code >= 400:
         body = (resp.text or '')[:500]
-        kind = {401: 'auth', 403: 'auth', 429: 'rate_limit', 400: 'bad_request'}.get(
+        kind = {401: 'auth', 403: 'auth', 404: 'not_found', 429: 'rate_limit', 400: 'bad_request'}.get(
             resp.status_code, 'api',
         )
         raise LLMAPIError(
@@ -434,9 +466,8 @@ def _openai_compatible_complete(
     effort: str | None = None,
     force_tool: bool = True,
     max_retries: int | None = None,
-    token_param: str = 'max_tokens',
 ) -> LLMResult:
-    """POST {base_url}/chat/completions in the OpenAI format (OpenAI, xAI, Meta Spark)."""
+    """POST {base_url}/chat/completions in the OpenAI format (xAI, Meta). OpenAI itself: ``_openai_complete``."""
     base_url = base_url.strip().rstrip('/')
     oai_messages = []
     if system:
@@ -450,7 +481,7 @@ def _openai_compatible_complete(
 
     payload: dict = {'model': model_id, 'messages': oai_messages}
     if max_tokens is not None:
-        payload[token_param] = max_tokens
+        payload['max_tokens'] = max_tokens
     if temperature is not None:
         payload['temperature'] = temperature
     if effort:
@@ -517,11 +548,88 @@ def _xai_complete(**kwargs) -> LLMResult:
     return _openai_compatible_complete(base_url=base_url, provider_label='Grok', **kwargs)
 
 
-def _openai_complete(**kwargs) -> LLMResult:
-    base_url = (getattr(settings, 'OPENAI_API_BASE', None) or 'https://api.openai.com/v1')
-    # Reasoning models refuse max_tokens; max_completion_tokens works for every current chat model.
-    return _openai_compatible_complete(base_url=base_url, provider_label='OpenAI',
-                                       token_param='max_completion_tokens', **kwargs)
+OPENAI_MIN_OUTPUT_TOKENS = 16  # a lower max_output_tokens is a 400
+
+
+def _openai_complete(
+    *,
+    model_id: str,
+    api_key: str,
+    system: str,
+    messages: list[dict],
+    max_tokens: int | None,
+    temperature: float | None,
+    timeout: float | None,
+    tool_name: str | None,
+    tools: list[dict] | None,
+    effort: str | None = None,
+    force_tool: bool = True,
+    max_retries: int | None = None,
+) -> LLMResult:
+    """POST {base}/responses. On /chat/completions every gpt-6 model refuses tools while it thinks, and it always
+    thinks (#325), so all OpenAI calls use the Responses API. Nothing is stored at OpenAI (``store`` false)."""
+    base_url = (getattr(settings, 'OPENAI_API_BASE', None) or 'https://api.openai.com/v1').strip().rstrip('/')
+    items = []
+    for m in messages:
+        role = m.get('role', 'user')
+        text, images = _message_text(m.get('content')), _message_images(m.get('content'))
+        content = text if not images else [{'type': 'input_text', 'text': text}] + [
+            {'type': 'input_image', 'image_url': f'data:{media};base64,{data}'} for media, data in images
+        ]
+        items.append({'role': role, 'content': content})
+
+    payload: dict = {'model': model_id, 'input': items, 'store': False}
+    if system:
+        payload['instructions'] = system
+    if max_tokens is not None:
+        payload['max_output_tokens'] = max(OPENAI_MIN_OUTPUT_TOKENS, max_tokens)
+    if temperature is not None:
+        payload['temperature'] = temperature
+    if effort:
+        payload['reasoning'] = {'effort': effort}
+    if tools:
+        # strict defaults to true here, which refuses our open-ended schemas (free-form specifications).
+        payload['tools'] = [
+            {'type': 'function', 'name': t['name'], 'description': t.get('description', ''),
+             'parameters': t['input_schema'], 'strict': False}
+            for t in tools
+        ]
+        if tool_name:
+            payload['tool_choice'] = {'type': 'function', 'name': tool_name} if force_tool else 'auto'
+
+    data = _requests_post(
+        f'{base_url}/responses', headers={'Authorization': f'Bearer {api_key}'}, payload=payload, timeout=timeout,
+    )
+    if data.get('status') == 'failed':
+        raise LLMAPIError(f"OpenAI: {(data.get('error') or {}).get('message') or 'the response failed'}")
+
+    text, tool_input = '', None
+    stop = str((data.get('incomplete_details') or {}).get('reason') or data.get('status') or '')
+    for item in data.get('output') or []:
+        if item.get('type') == 'message':
+            text += ''.join(str(c.get('text') or '') for c in item.get('content') or [] if c.get('type') == 'output_text')
+        elif item.get('type') == 'function_call' and tool_name and item.get('name') == tool_name and tool_input is None:
+            try:
+                parsed = json.loads(item.get('arguments') or '{}')
+            except json.JSONDecodeError as e:
+                if stop != 'completed':
+                    continue  # cut off at the answer limit: no usable tool call, same as the other providers
+                raise ValueError(f'Invalid OpenAI tool arguments JSON: {e}') from e
+            if isinstance(parsed, dict):
+                tool_input = parsed
+
+    usage = data.get('usage') or {}
+    cached = int((usage.get('input_tokens_details') or {}).get('cached_tokens') or 0)
+    return LLMResult(
+        text=text,
+        model_used=str(data.get('model') or model_id),
+        input_tokens=max(0, int(usage.get('input_tokens') or 0) - cached),  # input_tokens counts the cached ones too
+        output_tokens=int(usage.get('output_tokens') or 0),                # thinking included
+        cache_read_tokens=cached,
+        stop_reason='max_tokens' if stop == 'max_output_tokens' else stop,
+        response_id=str(data.get('id') or ''),
+        tool_input=tool_input,
+    )
 
 
 def _meta_complete(**kwargs) -> LLMResult:
@@ -572,7 +680,9 @@ def _google_complete(
                     {
                         'name': t['name'],
                         'description': t.get('description', ''),
-                        'parameters': t['input_schema'],
+                        # Plain JSON Schema. `parameters` is Google's own subset: a 400 on additionalProperties
+                        # and on an empty enum value.
+                        'parametersJsonSchema': t['input_schema'],
                     }
                     for t in tools
                 ],
@@ -659,14 +769,31 @@ def llm_complete(
     ``[{'type': 'web_search_20260209', 'name': 'web_search', 'max_uses': 10}]``. Anthropic models only.
     The searches made are on the result (``web_search_requests``) and their fee is added to the logged cost.
 
-    Every successful call is recorded in ``AIUsage`` (the Owner page's AI spend), with ``log_source`` as the
-    feature (else the purpose). Failed calls are logged by the callers that catch them.
+    Every call is recorded in ``AIUsage`` (the Owner page's AI spend), with ``log_source`` as the feature (else the
+    purpose). A failed one is recorded here too, so ``ai_health`` sees every job that keeps failing; a caller that
+    logs the same failure while handling it adds no second row (``log_ai_usage``).
     """
     mid = (model_id or '').strip()
     provider = resolve_provider(mid)
     if server_tools and provider != 'anthropic':
         raise LLMConfigError('Web search tools need an Anthropic model.')
-    key = api_key or resolve_api_key(provider)
+    started = time.monotonic()
+
+    def log_failure(exc: Exception) -> None:
+        from apps.core.services.ai_usage_log import log_ai_usage
+
+        log_ai_usage(
+            log_source or (log_purpose or 'llm').lower(), mid, auction_id=log_auction_id, marketplace=log_marketplace,
+            purpose=log_purpose or _source_purpose(log_source), detail=log_detail,
+            duration_ms=int((time.monotonic() - started) * 1000), success=False, error=str(exc)[:500],
+        )
+        exc.usage_logged = True
+
+    try:
+        key = api_key or resolve_api_key(provider)
+    except LLMConfigError as exc:
+        log_failure(exc)
+        raise
 
     quirks = model_quirks(provider, mid)
     if tools and tool_name and not quirks['forced_tool']:
@@ -690,13 +817,13 @@ def llm_complete(
     }
     if server_tools:
         call['server_tools'] = server_tools
-    started = time.monotonic()
     for attempt in range(4):
         try:
             result = _PROVIDER_CALLS[provider](**call)
             break
         except LLMAPIError as exc:
             if attempt == 3 or not _relax_call_for_error(call, exc):
+                log_failure(exc)
                 raise
             logger.warning(
                 'LLM %s rejected an optional parameter; retrying without it: %s', mid, exc,

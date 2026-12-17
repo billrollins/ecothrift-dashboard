@@ -440,11 +440,11 @@ GOOGLE_API_KEY = (
     or config('GEMINI_API_KEY', default='').strip()
 )
 GEMINI_API_KEY = GOOGLE_API_KEY  # alias
-# Meta Muse Spark (muse-spark-*): OpenAI-compatible chat completions. Very cheap; used for
+# Meta Muse (muse-*): OpenAI-compatible chat completions. Very cheap; used for
 # long data-correction runs (product_intelligence).
 META_API_KEY = config('META_API_KEY', default='').strip()
 META_API_BASE = config('META_API_BASE', default='https://api.meta.ai/v1').strip()
-# OpenAI (gpt-* ids): chat completions (Dash #195).
+# OpenAI (gpt-* ids): Responses API (Dash #195, #325).
 OPENAI_API_KEY = config('OPENAI_API_KEY', default='').strip()
 OPENAI_API_BASE = config('OPENAI_API_BASE', default='https://api.openai.com/v1').strip() or 'https://api.openai.com/v1'
 # Artificial Analysis data API (Dash #195): model prices, Intelligence Index, speed for Settings > AI. Optional.

@@ -13,7 +13,7 @@ from apps.core.services.llm_router import LLMAPIError
 from apps.inventory.models import Item, ItemCheckIn, Product, ProductProfile
 from apps.inventory.tests.test_add_item import API, AddItemBase, _llm
 
-SPARK = 'muse-spark-1.3-contributor'
+EMBER = 'muse-ember-1.1'
 
 
 def _photo(n: int) -> SimpleUploadedFile:
@@ -32,7 +32,7 @@ class CleanUpTests(AddItemBase):
 
     def _clean(self, payload, answer=None, photos=None, fail=False):
         call = (mock.Mock(side_effect=LLMAPIError('boom', kind='api', status_code=500)) if fail
-                else mock.Mock(return_value=_llm(answer or self.answer, model=SPARK)))
+                else mock.Mock(return_value=_llm(answer or self.answer, model=EMBER)))
         body = {'payload': json.dumps(payload)}
         if photos:
             body['photos'] = photos
@@ -51,7 +51,7 @@ class CleanUpTests(AddItemBase):
         self.assertEqual(v['specifications'], {'Capacity': '6-12 oz', 'Color': 'Black'})
         self.assertIn('title', r.data['filled'])
         self.assertEqual(r.data['problems'], [])
-        self.assertEqual(call.call_args.kwargs['model_id'], SPARK)       # Spark when Settings > AI has none picked
+        self.assertEqual(call.call_args.kwargs['model_id'], EMBER)       # the volume model when Settings > AI has none picked
         usage = AIUsage.objects.get()
         self.assertEqual((usage.source, usage.purpose, usage.success), ('inventory.add_item_ai', 'SUGGEST_PRODUCT', True))
 
@@ -137,6 +137,6 @@ class CleanUpTests(AddItemBase):
         self.assertEqual(product.specifications, {'Capacity': '6-12 oz', 'Color': 'Black'})
         self.assertEqual(product.identifiers.get('mpn'), '5000200237')
         self.assertIn('coffee', product.tags)
-        self.assertEqual(product.profile.field_meta['display_title']['source'], f'ai:{SPARK}')
+        self.assertEqual(product.profile.field_meta['display_title']['source'], f'ai:{EMBER}')
         snap = ItemCheckIn.objects.get(pk=c.data['item_check_in_id']).defaults_snapshot['add_item']
         self.assertEqual((snap['source_text'], snap['more_photos']), ('one line', ['inventory/x.jpg']))

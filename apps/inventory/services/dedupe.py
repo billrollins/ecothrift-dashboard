@@ -199,7 +199,7 @@ def escalate(*, log=print, workers: int = 10) -> dict[str, int]:
 
     todo = list(DedupeDecision.objects.filter(
         rules_version=standardize.rules_version(), decision=DedupeDecision.SAME, merge__isnull=True,
-        similarity__lt=TRUST_SIMILARITY, source=f'ai:{standardize.MODEL}'))
+        similarity__lt=TRUST_SIMILARITY, source__startswith='ai:muse-'))  # Spark's and Ember's
     profiles = {p.product_id: p for p in ProductProfile.objects.filter(
         product_id__in={x for d in todo for x in (d.product_a_id, d.product_b_id)})}
     system = system_prompt()
