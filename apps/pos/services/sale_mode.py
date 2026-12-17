@@ -188,6 +188,8 @@ def apply_sale_to_line(line: CartLine, mode: dict | None = None) -> CartLine:
     """Set or clear the store sale on an eligible line. Line-sale lines keep the percent they were marked at."""
     if mode is None:
         mode = get_sale_mode()
+    if line.sale_label == CartLine.SALE_LABEL_BINS:
+        return line  # THE BINS (#322) belongs to services/bins.py
     if not line.is_sale_eligible():
         if line.sale_label or line.sale_percent:
             line.sale_label = ''
@@ -249,6 +251,8 @@ def sale_display_label(line) -> str:
     """Customer-facing name for a sale line. New sales: add one branch here."""
     if line.sale_label == SALE_LABEL_BLACK_FRIDAY:
         return 'Black Friday'
+    if line.sale_label == CartLine.SALE_LABEL_BINS:
+        return 'THE BINS'
     pct = line.sale_percent or Decimal('0')
     pct_text = f'{int(pct)}' if pct == pct.to_integral_value() else f'{pct.normalize()}'
     if line.sale_label == SALE_LABEL_LABOR_DAY:

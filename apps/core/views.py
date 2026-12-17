@@ -272,6 +272,8 @@ def i_link(request, code: str):
 
     if code.upper().startswith('WE-'):
         return white_elephant_page(request, code)
+    if code.upper().startswith('BN-'):
+        return bins_page(request, code)
     if len(code) == SHORT_LENGTH:
         return short_link(request, code)
     return HttpResponseRedirect(f'/scan?tag={code.upper()}')
@@ -314,6 +316,53 @@ def white_elephant_page(request, code: str):
         price_html=f'<div class="price"><sup>$</sup>{escape(info["price"])}</div>' if info['price'] else '',
     )
     return HttpResponse(html)
+
+
+_BINS_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<title>THE BINS · Eco-Thrift</title>
+<style>
+body{{margin:0;font-family:Arial,Helvetica,sans-serif;background:#f6f4ef;color:#1d1d1b;text-align:center}}
+.card{{max-width:420px;margin:20px auto;background:#fff;border-radius:18px;overflow:hidden;border:4px solid #1d1d1b}}
+.band{{background:#e0267d;color:#fff;padding:16px 12px}} .band h1{{margin:0;font-size:40px;font-weight:900}}
+.band div{{font-size:17px;font-weight:700}}
+.title{{font-size:18px;font-weight:700;padding:14px 18px 4px}}
+.today{{display:flex;gap:10px;padding:10px 16px}} .today>div{{flex:1;border-radius:12px;padding:10px 6px}}
+.m{{background:#2e7d4f;color:#fff}} .n{{background:#1d1d1b;color:#fff}}
+.lab{{font-size:14px;font-weight:700}} .big{{font-size:40px;font-weight:900}}
+table{{margin:6px auto 14px;border-collapse:collapse;font-size:16px}} td,th{{padding:4px 12px}}
+tr.on td{{font-weight:900;background:#fde3ef}} th{{font-size:13px;color:#555}}
+p{{font-size:15px;margin:4px 16px 18px}}
+a.btn{{display:inline-block;background:#2e7d4f;color:#fff;font-weight:700;font-size:17px;text-decoration:none;
+padding:12px 24px;border-radius:999px;margin-bottom:18px}}
+</style></head><body><div class="card">
+<div class="band"><h1>THE BINS</h1><div>Cheaper every day. Free on Thursday for Thrift+.</div></div>
+{body}
+<a class="btn" href="https://www.ecothrift.us/thriftplus">Join Thrift+ free</a>
+</div></body></html>"""
+
+
+def bins_page(request, code: str):
+    """A phone scan of a pink bin label (#322): the item, today's member and non-member price, and the week."""
+    from django.http import HttpResponse
+    from django.utils.html import escape
+
+    from apps.pos.services.bins import landing, money
+
+    info = landing(code)
+    if info is None or info['sold']:
+        body = '<p style="margin-top:18px">This item is not in THE BINS any more.</p>'
+    else:
+        rows = ''.join(
+            f'<tr class="{"on" if r["day"] == info["day"] else ""}"><td>{r["day"]}</td>'
+            f'<td>{money(r["non_member"])}</td><td><b>{money(r["member"])}</b></td></tr>' for r in info['week'])
+        body = (f'<div class="title">{escape(info["title"])}</div>'
+                f'<div class="today"><div class="m"><div class="lab">Thrift+ today</div>'
+                f'<div class="big">{money(info["member"])}</div></div>'
+                f'<div class="n"><div class="lab">Non-member today</div><div class="big">{money(info["non_member"])}</div>'
+                f'</div></div><table><tr><th></th><th>Non-member</th><th>Thrift+</th></tr>{rows}</table>'
+                f'<p>Final sale. Bin items collect no ThriftBucks.</p>')
+    return HttpResponse(_BINS_PAGE.format(body=body))
 
 
 def receipt_claim_link(request, token: str):

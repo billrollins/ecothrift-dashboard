@@ -1257,7 +1257,15 @@ class CartViewSet(viewsets.ModelViewSet):
 
         # A White Elephant tag (#285): WE-K10 rings that special at its price; WE-<SKU> sells the wrapped item itself
         # under the special's name (never the item's title: the receipt must not give the gift away).
-        from apps.pos.services import white_elephant
+        from apps.pos.services import bins, white_elephant
+
+        # A pink bin label (#322): BN-<SKU> is the item itself; Cart.recalculate prices it at today's bin price.
+        if bins.is_bin_code(sku):
+            row = bins.find(sku)
+            if row is None:
+                return Response({'detail': 'That item is not in THE BINS any more. Ring it from its own tag or ask '
+                                           'a lead.', 'code': 'BIN_NOT_FOUND'}, status=404)
+            sku = row.item.sku
 
         wrapped = None
         if white_elephant.is_special_code(sku):

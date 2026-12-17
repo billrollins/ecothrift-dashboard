@@ -194,5 +194,16 @@ class WhiteElephantTagTests(unittest.TestCase):
                     self.assertEqual(img.size, (round(w_in * 203), round(h_in * 203)))
                     self.assertLessEqual(set(img.getdata()), {0, 255})
 
+    def test_bin_tag_sizes(self):
+        data = {"title": "Mainstays 12-Piece Stoneware Dinnerware Set", "retail": "$28", "band": "WEEKLY",
+                "days": [["Fri", "$14", "$13"], ["Sat", "$13", "$11"], ["Sun", "$11", "$10"], ["Mon", "$6", "$4"],
+                         ["Tue", "$4", "$3"], ["Wed", "$3", "$1"], ["Thu", "$1", "FREE"]],
+                "qr": "HTTPS://ECOTHRIFT.US/I/BN-ITM0012345"}
+        for w_in, h_in in ((1.5, 1.0), (3.0, 2.0), (2.0, 1.0)):
+            img = td.draw_bin_tag(data, w_in, h_in, 203)
+            self.assertEqual(img.size, (round(w_in * 203), round(h_in * 203)))
+            self.assertLessEqual(set(img.getdata()), {0, 255})
+        self.assertEqual(td.draw_bin_tag({}, 1.5, 1.0, 203).size, (304, 203))
+
     def test_price_words(self):
         self.assertEqual([td.we_dollars(p) for p in ("10.00", "$5", "7.50", "")], ["10", "5", "7.50", ""])

@@ -134,6 +134,14 @@ export const NAV_ITEM_CATALOG: Record<string, NavItemDef> = {
     icon: 'printables',
     keywords: 'specials white elephant gift wrap convert tags deal x-rated kids generic',
   },
+  /** THE BINS (#322, owner 2026-12-17): put stagnant stock in the weekly bins and print its pink bin label. */
+  bins: {
+    id: 'bins',
+    path: '/processing/bins',
+    label: 'THE BINS',
+    icon: 'printables',
+    keywords: 'bins the bins weekly bin label pink flush sale cheaper every day free thursday convert',
+  },
   lightBox: {
     id: 'lightBox',
     path: '/processing/light-box',

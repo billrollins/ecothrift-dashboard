@@ -1,7 +1,7 @@
-VERSION = "1.12.0"
+VERSION = "1.13.0"
 RELEASE_NOTES = (
-    'White Elephant tags: Processing > Specials prints 1.5 x 1 White Elephant gift tags (type, price, a QR the '
-    'register scans). Install on the computers that print price tags.'
+    'THE BINS: Processing > THE BINS prints the pink 1.5 x 1 weekly bin label (Fri to Thu, non-member and member '
+    'prices, a QR the register scans). Install on the computers that print price tags.'
 )
 
 # Default URL for the public version-check endpoint on the dashboard backend.
@@ -9,6 +9,15 @@ RELEASE_NOTES = (
 UPDATE_CHECK_URL = "https://dash.ecothrift.us/api/core/system/print-server-version-public/"
 
 CHANGELOG = """\
+## [1.13.0] — 2026-12-17 (install on the computers that print price tags)
+
+Owner 2026-12-17 (Dash Update #322): THE BINS go live Fri 12-18. Weekly bins get cheaper every day, Fri to Thu.
+
+- `/print/tags` draws a new kind, `bin`: label F (owner 12-14): the title across the top, a line, then the QR (BN-<SKU>)
+  with Retail and WEEKLY under it on the left, and Non / Mbr over the seven days on the right. Dash sends every price.
+- Made for 1.5 x 1 and 3 x 2 pink stock (black print); a long title takes two lines on 3 x 2. Dash sends the printer
+  for each size (retail: a pink small and a pink big printer).
+
 ## [1.12.0] — 2026-12-11 (install on the computers that print price tags)
 
 Owner 2026-12-11 (Dash Update #285): White Elephant gifts. "Generic 1.5x1 tag with QR ... Tag needs to say Type and

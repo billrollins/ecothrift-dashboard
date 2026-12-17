@@ -43,7 +43,7 @@ export const SLOT_C_NAV_GROUPS: NavGroupDef[] = [
     id: 'processing',
     label: 'Processing',
     // #87: My numbers is every processor's own line; the Command Center sits under the line like Retail's.
-    itemIds: ['receiving', 'processing', 'processingMyNumbers', 'photoDrops', 'photoProjects', 'specials'],
+    itemIds: ['receiving', 'processing', 'processingMyNumbers', 'photoDrops', 'photoProjects', 'specials', 'bins'],
     managerItemIds: ['processingCommandCenter'],
     // Processing Enhancements (Bill 2026-11-10): items back in Processing. Under "In progress" until he signs off.
     setupItemIds: ['processingReturns', 'processingFloorIssues', 'processingPhotoSheets', 'lightBox'],
@@ -67,6 +67,8 @@ export const SLOT_C_NAV_GROUPS: NavGroupDef[] = [
     // The floor's inventory pages are shortcuts. PR Fix-it is archived (its address still opens); Quick reprice is its reprice tab.
     itemIds: [
       'posTerminal', 'posTransactions', 'customers', 'posDrawers', 'thriftPlusFinalize', 'quickReprice',
+      // THE BINS (#322, Bill 2026-12-17): retail prunes the floor into the bins; on Retail too "for now".
+      'bins',
     ],
     setupItemIds: ['posTestTerminal', 'posPrintables'],
     // Pricing standards (#180): commodity prices (the deep-stock step is retired, #257).

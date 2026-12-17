@@ -50,9 +50,11 @@ def _not_restricted(product_col: str) -> str:
 
 def _not_wrapped(item_col: str) -> str:
     """An item wrapped as a White Elephant gift (#285) is off the website until it is unwrapped or sold."""
-    from apps.pos.models import WrappedGift
+    from apps.pos.models import BinItem, WrappedGift
 
-    return f"NOT EXISTS (SELECT 1 FROM {WrappedGift._meta.db_table} wg WHERE wg.item_id = {item_col})"
+    # THE BINS (#322): a bin item is off the website too while it is in the bins.
+    return (f"NOT EXISTS (SELECT 1 FROM {WrappedGift._meta.db_table} wg WHERE wg.item_id = {item_col}) "
+            f"AND NOT EXISTS (SELECT 1 FROM {BinItem._meta.db_table} bn WHERE bn.item_id = {item_col})")
 
 
 def _app_version() -> str:

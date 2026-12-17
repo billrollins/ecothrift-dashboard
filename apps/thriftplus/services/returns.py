@@ -195,6 +195,11 @@ def why_as_is(item, *, price: Decimal | None = None, reward: Decimal = ZERO, rul
     if item is None:
         return 'Only items can come back.'
     rules = rules or guide()
+    from apps.pos.models import BinItem
+
+    # A stored item only: the website passes a stand-in (bin items are off the website anyway).
+    if getattr(item, '_state', None) is not None and item.pk and BinItem.objects.filter(item_id=item.pk).exists():
+        return 'THE BINS: final sale.'  # rulebook P10 (#322)
     if item.condition == 'salvage':
         return 'Sold for parts: AS IS.'
     profile = getattr(item.product, 'profile', None) if item.product_id else None

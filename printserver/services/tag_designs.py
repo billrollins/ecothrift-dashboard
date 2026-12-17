@@ -846,3 +846,81 @@ def draw_white_elephant_tag(data: dict, w_in: float, h_in: float, dpi: int) -> I
         _we_price(d, mid, y + 42 * s, dollars, big)
     _text_mid(d, mid, h - m - 11 * s, "ecothrift.us", max(6, round(14 * s)), "bold", 0, center=True)
     return img.point(lambda v: 0 if v < _SNAP else 255)
+
+
+# ── THE BINS (1.13.0, owner 2026-12-17, Dash Update #322) ──────────────────────
+
+
+def draw_bin_tag(data: dict, w_in: float, h_in: float, dpi: int) -> Image.Image:
+    """The pink weekly bin label, design F (owner 12-14: landscape list, one day per line, both prices): the title across
+    the top and a line under it; left, the QR (BN-<SKU>), then Retail and WEEKLY; right, Non / Mbr headings over the
+    seven days Fri to Thu. Dash works out every price; this only draws them. Black only (the stock is pink). Made for
+    1.5 x 1; other sizes are drawn in proportion."""
+    w, h = max(1, round(w_in * dpi)), max(1, round(h_in * dpi))
+    s = h / 203
+    img = Image.new("L", (w, h), 255)
+    d = ImageDraw.Draw(img)
+    title = " ".join(str(data.get("title") or "").split()) or str(data.get("sku") or "")
+    retail = str(data.get("retail") or "").strip()
+    band = str(data.get("band") or "WEEKLY").strip().upper()
+    days = [r for r in (data.get("days") or []) if isinstance(r, (list, tuple)) and len(r) >= 3][:7]
+    code = str(data.get("qr") or "").strip()
+
+    m = max(4, round(7 * s))  # the printer's edge margin
+    # Title: one line, bold, as big as fits (at most 19 dots), cut with "..." when long. The big label (3 x 2) has room
+    # for two lines, so a long title wraps there instead.
+    t_size = 19 * s
+    lines = _wrap(d, title, max(9, round(t_size)), "bold", w - 2 * m, 1)
+    two = h_in >= 1.5 and lines and lines[0].endswith("...")
+    if two:
+        t_size = 15 * s
+        lines = _wrap(d, title, max(9, round(t_size)), "bold", w - 2 * m, 2)
+        for i, ln in enumerate(lines):
+            _text_mid(d, m, m + t_size / 2 + i * (t_size + 2 * s), ln, max(9, round(t_size)), "bold", 0)
+        t_size = len(lines) * t_size + (len(lines) - 1) * 2 * s
+    elif lines:
+        size = _fit(d, lines[0], w - 2 * m, t_size, max(9, round(15 * s)), "bold")
+        lines = _wrap(d, title, size, "bold", w - 2 * m, 1)
+        _text_mid(d, m, m + t_size / 2, lines[0], size, "bold", 0)
+    rule_y = round(m + t_size + 3 * s)
+    d.line([(m, rule_y), (w - m, rule_y)], fill=0, width=max(1, round(1.5 * s)))
+
+    # Left column: QR on top, Retail and WEEKLY at the bottom.
+    col_w = round(98 * s)
+    top = rule_y + round(5 * s)
+    if code:
+        matrix = qr_matrix(code, "M")
+        cell = max(2, round(3 * s))
+        qx, qy = m, top
+        for r, row in enumerate(matrix):
+            for c, on in enumerate(row):
+                if on:
+                    d.rectangle([qx + c * cell, qy + r * cell, qx + (c + 1) * cell - 1, qy + (r + 1) * cell - 1], fill=0)
+    small = max(9, round(16 * s))
+    if retail:
+        _text_mid(d, m, h - m - small * 1.6, f"Retail {retail}", _fit(d, f"Retail {retail}", col_w, small, 9, "regular"),
+                  "regular", 0)
+    _text_mid(d, m, h - m - small * 0.45, band, _fit(d, band, col_w, small, 9, "black"), "black", 0)
+
+    # Right: a line down the left of the list, Non / Mbr headings, then Fri to Thu.
+    x0 = m + col_w + round(4 * s)
+    d.line([(x0, rule_y), (x0, h - m)], fill=0, width=max(1, round(1.5 * s)))
+    x_day, x_non, x_mbr = x0 + round(5 * s), w - m - round(58 * s), w - m
+    row_h = (h - m - top) / 8
+    head = max(9, round(15 * s))
+    y = top + row_h / 2
+    for text, x, kind in (("Non", x_non, "regular"), ("Mbr", x_mbr, "black")):
+        f = _FONTS[kind](head)
+        d.text((x - _width(d, text, f), y), text, font=f, fill=0, anchor="lm")
+    d.line([(x0, round(top + row_h)), (w - m, round(top + row_h))], fill=0, width=max(1, round(s)))
+    longest = max([len(str(r[1])) for r in days] + [len(str(r[2])) for r in days] + [1])
+    p_size = max(9, round(min(18 * s, row_h * 0.95)))
+    while p_size > 9 and _width(d, "$" + "8" * max(1, longest - 1), _font_black(p_size)) > (x_mbr - x_non) - 6 * s:
+        p_size -= 1
+    for i, (day, non, mbr) in enumerate(days):
+        y = top + row_h * (i + 1.5)
+        d.text((x_day, y), str(day), font=_font_regular(max(9, round(16 * s))), fill=0, anchor="lm")
+        fn, fm = _font_regular(p_size), _font_black(p_size)
+        d.text((x_non - _width(d, str(non), fn), y), str(non), font=fn, fill=0, anchor="lm")
+        d.text((x_mbr - _width(d, str(mbr), fm), y), str(mbr), font=fm, fill=0, anchor="lm")
+    return img.point(lambda v: 0 if v < _SNAP else 255)

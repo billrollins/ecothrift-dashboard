@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.375.2] -->
-<!-- Last reviewed: 2026-12-14 (2.375.2) -->
+<!-- Line 1 release: ## [2.376.0] -->
+<!-- Last reviewed: 2026-12-17 (2.376.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,28 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.376.0] - 2026-12-17
+
+User-facing theme: **THE BINS go live: bin prices at the register and pink bin labels**
+
+> **For Bill:** Processing > THE BINS: scan an item, see its week, press Put in THE BINS and its pink label prints. The register charges the day's bin price (Weekend hold: Friday 45% of Retail for Thrift+ and 50% for non-members, down to free Thursday for Thrift+ and 5% for non-members). The tag Price never changes; bin items collect no ThriftBucks, are final sale and come off the website. Needs print server 1.13.0 on the computer that prints the labels.
+
+### Added
+
+- **THE BINS** (Dash Update #322, rulebook P10). New `BinItem` (migration `pos.0058_bins`) and `apps/pos/services/bins.py`: the Weekend hold ladder on Retail (members 45/40/35/15/10/5/0 %, non-members 5 points more, Fri to Thu; whole dollars from $1 up and exact cents under $1, shown "$12" / "30¢", never over the tag; no Retail = 2 x Price). `Cart.recalculate` prices every line whose item is in the bins first (label `bins`, dollars in `sale_off`, member when a Thrift+ card is on the sale); no store sale or Black Friday on it. The `BN-<SKU>` label and the item's own tag both ring the bin price.
+- **THE BINS** page (`/processing/bins`, in the Retail and Processing menus): scan, the week Fri to Thu, Put in THE BINS + print label, the list with Reprint and Take out. Cap: max(10, 10% of the unsold units) of one product. This computer's choices: **Print on scan** (each scan goes in and prints, scans queue in order, the scan box always takes the focus back and catches keys typed anywhere on the page), **Small 1.5 x 1 / Big 3 x 2**, a printer for each size (retail has a pink small and a pink big printer), and **If a scan has a problem** (already in THE BINS, marked sold, product full): **Warn** (nothing changes), **New item** (a new SKU copied from it, same product, manifest line and order, checked in now; the register's sold-tag copy) or **Print anyway** (it goes in, or stays in, and prints; no cap). Each scan keeps the choices it was scanned with.
+- Phone scan of a bin label (`/i/BN-<SKU>`): today's Thrift+ and non-member price and the week.
+- Print server **1.13.0**: tag kind `bin` (label F, 1.5 x 1 or 3 x 2, pink stock; a long title takes two lines on 3 x 2).
+
+### Changed
+
+- Thrift+: bin items collect no ThriftBucks (`_rewards`), the trip price is the bin price, and they are final sale (`why_as_is`: "THE BINS: final sale."). Kept ThriftBucks and Thrift+ credit still pay (B3).
+- Storefront: bin items are off the website while in the bins.
+
+### Tests
+
+- `apps/pos/tests/test_bins.py` (17): ladder, rounding, cap at the tag, register day price member and not, take out, unknown tag, final sale, cap per product, phone page, website. Print server `test_bin_tag_sizes`. Tests: a second scan warns, prints anyway or makes a new item; a sold item warns or goes in; a full product goes in anyway; consignment never goes in.
 
 ## [2.375.2] - 2026-12-14
 

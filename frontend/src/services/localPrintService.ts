@@ -223,7 +223,7 @@ class LocalPrintService {
    */
   async printTags(request: {
     tags: Array<{
-      kind: 'restoration' | 'test' | 'price' | 'perks' | 'pallet' | 'white_elephant';
+      kind: 'restoration' | 'test' | 'price' | 'perks' | 'pallet' | 'white_elephant' | 'bin';
       data?: Record<string, unknown>;
       doc_name?: string;
     }>;

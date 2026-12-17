@@ -193,6 +193,16 @@
   - Source: 10-08. Built: n/a.
 - **P9. Numbers on signs** (Decided). Only numbers the Calculator shows true on launch day.
   - Source: 10-07. Built: n/a.
+- **P10. THE BINS, weekly** (Decided 12-17; live Fri 12-18). A flushing mechanism: stagnant high-volume or junky stock goes into the pink weekly bins and gets cheaper every day until it is free. The week runs **Friday to Thursday**. The price is a share of the item's **Retail**, charged at the register; the tag Price never changes (not a markdown, [P3a does not apply]).
+  - **Weekend hold** (members / non-members, % of Retail): Fri 45/50, Sat 40/45, Sun 35/40, Mon 15/20, Tue 10/15, Wed 5/10, Thu **FREE**/5. Non-members always pay 5 points of Retail more.
+  - Whole dollars (half up) from $1 up, exact cents under $1 (owner 12-17: "stay whole number until < 1"); shown as "$12" and "30¢", never ".00". Only members on Thursday pay $0. Never over the tag (capped at its whole dollars). An item with no Retail counts Retail as 2 x its Price (so Friday's non-member price is the Price). (guessed 12-17)
+  - **A scan with a problem** (owner 12-17: "when we need to get 500 items done errors like this with no work around are horrible"): already in THE BINS (already a pink tag), marked sold (often wrong), or the product at its cap. Each computer picks: **Warn** (say why, change nothing), **New item** (a new SKU from the same product, manifest line and order, checked in now; it goes in and prints) or **Print anyway** (this item goes in or stays in and prints; the cap is not checked). A full product with New item just goes in. Consignment and White Elephant gifts never go in.
+  - Bin items collect **no ThriftBucks** ("this is instead of that", 12-07) and are **final sale** (no 3-day returns). Kept ThriftBucks and Thrift+ credit still pay, as for pink tags (B3).
+  - At most max(10, 10% of the units) of one product in the bins at a time (12-08).
+  - Converting an item: Processing > Specials, "Make it a Bins item": it comes off the website and prints the pink 1.5 x 1 bin label (label F, 12-14); its tag's code is BN-<SKU>.
+  - Monthly bins (blue, specialized or very expensive items, Facebook ads near the end): about 60% of Retail down to free by the 20th or the 28th. **Open; not built.**
+  - Customer words: "THE BINS. Cheaper every day. Free on Thursday for Thrift+ members."
+  - Source: owner 12-07 (#255: area, no ThriftBucks, hot pink); 12-08 (cap); 12-17 (#322: % of Retail, Fri-Thu, 50% start, Weekend hold). The 12-07 ladder (% of Price, Mon-Sun) and the 12-10 label ladder are retired. Built: v2.376 (#322).
 
 - **Owner 10-20, how sales are counted** (Decided 10-20). Dash's Sales is **Net item sales**: each item's price after markdowns less the full ThriftBucks it collected (kept or redeemed instantly), plus 3-day returns on their own day (negative). Thrift+ revenue (the half not given on an instant redemption, and ThriftBucks that expire unused) is shown beside it, not inside it. Earlier ThriftBucks used are a payment from what we owe, not a cut in item sales. Definitions, the lamp worked through, and the reconciliation: `.ai/extended/pos-system.md`, "Sales numbers (owner 10-20)". Built: Yes.
 

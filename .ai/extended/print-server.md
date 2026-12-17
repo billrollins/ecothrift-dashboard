@@ -116,6 +116,19 @@ Owner: "our standard tag size as of now is 1.5 x 1 ... we often need to change t
 - **Test prints:** Test label (a frame on the edge, a 1/4 in ruler, the size text), Price tag and Restoration tag (samples
   in this computer's style), **Reprint last** (`localStorage.last_label_printed`), Member / Non-member receipt.
 
+## Bin labels (Dash Update #322, print server 1.13.0, 2026-12-17)
+
+THE BINS (rulebook P10): the pink 1.5 x 1 weekly bin label, design F (owner 12-14).
+
+- **Where:** THE BINS in Retail and Processing (`pages/processing/bins/BinsPage.tsx`): Put in THE BINS (or each scan, with
+  Print on scan) prints one `bin` job; Reprint. Small 1.5 x 1 or Big 3 x 2, each sent with its own `printer_name` saved in
+  this browser (`bins_prefs`); blank = the label printer. Retail: pink small and pink big; Processing: green only; blue
+  stock goes in at the start of the month for monthly bins (Bill 12-17).
+- **Data:** `{title, retail, band, days: [[day, non-member, member] x 7 Fri to Thu], qr, sku}` from
+  `apps/pos/services/bins.py` `tag_data`; Dash works out every price. The QR is `HTTPS://ECOTHRIFT.US/I/BN-<SKU>`.
+- **Drawing:** `tag_designs.draw_bin_tag`: title across the top and a line; left the QR (3-dot modules), Retail, WEEKLY;
+  right Non / Mbr over the seven days, prices right-aligned. Black only (pink stock).
+
 ## White Elephant tags (Dash Update #285, print server 1.12.0, prepared 2026-12-11, not distributed)
 
 Owner 2026-12-11: generic 1.5 x 1 tags with a QR, "Type and Cost", festive, a little Eco-Thrift, nothing about the item;

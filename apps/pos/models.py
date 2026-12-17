@@ -434,9 +434,13 @@ class Cart(models.Model):
 
     def recalculate(self):
         """Recalculate subtotal, tax, and total from lines."""
+        from apps.pos.services.bins import sync_cart as bin_prices
         from apps.pos.services.black_friday import sync_cart as black_friday_prices
         from apps.thriftplus.services.register import after_totals_if_live, sync_if_live
 
+        # THE BINS (owner 2026-12-17, #322): a bin item rings at the day's bin price, member or not; first, so the
+        # lines it marks are left alone by every store sale after it.
+        bin_prices(self)
         # Black Friday (owner 2026-11-24, #220): one price for everyone while its window is on; before Thrift+.
         black_friday_prices(self)
         # Thrift+ member prices; answers False (and does nothing) while Thrift+ is dark at this register.
@@ -500,6 +504,7 @@ class CartLine(models.Model):
     SALE_LABEL_LABOR_DAY = 'labor_day'
     SALE_LABEL_SUMMER = 'summer'
     SALE_LABEL_BLACK_FRIDAY = 'black_friday'  # dollars off in sale_off (services/black_friday.py)
+    SALE_LABEL_BINS = 'bins'  # THE BINS (#322): the tag less today's bin price, in sale_off (services/bins.py)
     line_kind = models.CharField(
         max_length=20,
         choices=LINE_KIND_CHOICES,
@@ -532,9 +537,10 @@ class CartLine(models.Model):
 
     @property
     def is_special(self):
-        # A special rings at exactly its set price; so does a wrapped White Elephant gift (#285).
+        # A special rings at exactly its set price; so does a wrapped White Elephant gift (#285), and a bin item rings
+        # at the day's bin price (#322): no store sale, no Black Friday on any of them.
         meta = self.meta or {}
-        return bool(meta.get('special_item') or meta.get('wrapped_gift'))
+        return bool(meta.get('special_item') or meta.get('wrapped_gift') or meta.get('bins'))
 
     def is_sale_eligible(self):
         # A special item rings at exactly its set price: no store sale, no Black Friday (owner 2026-11-27).
@@ -609,6 +615,24 @@ class WrappedGift(models.Model):
 
     def __str__(self):
         return f'{self.item_id} as {self.special}'
+
+
+class BinItem(models.Model):
+    """An item in THE BINS (owner 2026-12-17, Dash Update #322; rulebook P10): stagnant stock that gets cheaper every
+    day until it is free. Its tag Price never changes; the register charges the day's share of its Retail
+    (``services/bins.py``), collects no ThriftBucks, and the sale is final. It comes off the website, and its pink bin
+    label's QR is BN-<SKU>. Taking it out of the bins deletes the row."""
+    KIND_WEEKLY = 'weekly'
+    KIND_CHOICES = [(KIND_WEEKLY, 'Weekly')]
+
+    item = models.OneToOneField('inventory.Item', on_delete=models.CASCADE, related_name='bin_item')
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES, default=KIND_WEEKLY)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f'{self.item_id} in THE BINS ({self.kind})'
 
 
 class BlackFridayPrice(models.Model):

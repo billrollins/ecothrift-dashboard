@@ -33,6 +33,7 @@ const ProcessingFloorIssuesPage = lazy(() => import('./pages/inventory/reentry/P
 const PhotoSheetsPage = lazy(() => import('./pages/inventory/photoSheets/PhotoSheetsPage'));
 const LightBoxPage = lazy(() => import('./pages/processing/lightBox/LightBoxPage'));
 const SpecialsPage = lazy(() => import('./pages/processing/specials/SpecialsPage'));
+const BinsPage = lazy(() => import('./pages/processing/bins/BinsPage'));
 const ApplicantsPage = lazy(() => import('./pages/people/ApplicantsPage'));
 const JobsPage = lazy(() => import('./pages/people/JobsPage'));
 const InterviewsPage = lazy(() => import('./pages/people/InterviewsPage'));
@@ -440,6 +441,15 @@ function AppRoutes() {
           element={
             <Suspense fallback={<LoadingScreen message="Loading…" />}>
               <SpecialsPage />
+            </Suspense>
+          }
+        />
+        {/* THE BINS (#322): put an item in the weekly bins and print its pink label; every staff login in Processing. */}
+        <Route
+          path="/processing/bins"
+          element={
+            <Suspense fallback={<LoadingScreen message="Loading…" />}>
+              <BinsPage />
             </Suspense>
           }
         />

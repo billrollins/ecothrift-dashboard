@@ -64,6 +64,7 @@ TEST_REGISTERS_KEY = 'thrift_plus_test_registers'
 RERING_WINDOW = timedelta(minutes=30)
 BUCKS_TAG = 'bucks'
 BLACK_FRIDAY = 'black_friday'  # CartLine.SALE_LABEL_BLACK_FRIDAY
+BINS = 'bins'  # CartLine.SALE_LABEL_BINS (THE BINS, #322)
 BUCKS_LABEL = 'ThriftBucks used'
 ERROR_TEXT = 'Thrift+ could not work out this sale. It is priced as a non-member sale; call a manager.'
 PENDING_TEXT = ('Not finished joining yet. They finish in the Thrift+ app on their phone (a selfie and I agree). '
@@ -312,6 +313,8 @@ def _rewards(item_ids: list[int], *, include_closed: bool = False) -> dict[int, 
     qs = ItemReward.objects.filter(item_id__in=item_ids).exclude(status=ItemReward.STATUS_EXCLUDED)
     # A wrapped White Elephant gift (#285) sells at its set price and collects no ThriftBucks.
     qs = qs.exclude(item__wrapped_gift__isnull=False)
+    # THE BINS (#322, rulebook P10): no ThriftBucks on bin items ("this is instead of that").
+    qs = qs.exclude(item__bin_item__isnull=False)
     if not include_closed:
         qs = qs.exclude(status=ItemReward.STATUS_CLOSED)
     out: dict[int, Decimal] = {}
@@ -340,7 +343,7 @@ def trip_lines(lines: list, *, include_closed: bool = False) -> list[trip.TripLi
         factor = Decimal('1') - (line.sale_percent or ZERO) / Decimal('100')
         price = (tag * factor).quantize(CENT, rounding=ROUND_HALF_UP)
         reward = ZERO
-        if line.sale_label == BLACK_FRIDAY:
+        if line.sale_label in (BLACK_FRIDAY, BINS):  # dollars off the tag; neither collects ThriftBucks
             price = max(ZERO, price - ((line.sale_off or ZERO) / (line.quantity or 1)).quantize(CENT, rounding=ROUND_HALF_UP))
         elif line.item.source != 'consignment' and tag > 0:
             reward = min(rewards_by_item.get(line.item_id, ZERO), max(ZERO, tag - floor_for(tag, share)))
