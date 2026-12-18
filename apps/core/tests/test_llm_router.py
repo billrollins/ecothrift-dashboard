@@ -510,6 +510,14 @@ class MetaSparkTests(SimpleTestCase):
         self.assertEqual(result.output_tokens, 40)
         self.assertEqual(effort_payload('meta', 'muse-spark-1.3', 'low'), 'low')
 
+    def test_a_tool_is_asked_for_in_words_because_meta_takes_only_auto(self):
+        tools = [{'name': 'draft', 'description': 'd', 'input_schema': {'type': 'object', 'properties': {}}}]
+        with mock.patch('requests.post', return_value=_FakeHTTPResponse(self.OK)) as post:
+            llm_complete(model_id='muse-ember-1.1', system='sys', user='hi', tools=tools, tool_name='draft')
+        sent = post.call_args.kwargs['json']
+        self.assertEqual((post.call_count, sent['tool_choice']), (1, 'auto'))
+        self.assertIn('calling the tool `draft`', sent['messages'][0]['content'])
+
 
 @override_settings(AI_PROVIDER='auto', OPENAI_API_KEY='oai-k', OPENAI_API_BASE='https://api.openai.com/v1', GOOGLE_API_KEY='goo-k')
 class OpenAIResponsesTests(SimpleTestCase):

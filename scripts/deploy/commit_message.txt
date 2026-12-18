@@ -1,15 +1,22 @@
-v2.378.0 — THE BINS: no cap at the item's Price
+v2.378.1 — Register shows THE BINS on a bin line, and three AI fixes
 
-User-facing theme: **THE BINS: bin prices are the day's share of Retail, with no cap at the item's Price**
+User-facing theme: **Register shows THE BINS on a bin line, and three AI fixes**
 
-> **For Bill:** A bin price was held down to the item's regular Price, so an item priced low showed the same number Friday to Sunday. That cap is gone: the bins converter, the pink label and the register all use the day's share of Retail. Pink labels printed before this still show the old number.
+> **For Bill:** At the register a bin item now has a pink THE BINS chip and shows its Price and the bin price it rings at. The wrong "AI jobs failing" alert on your Owner page is gone, Clean up with AI answers faster, and Buying's lot titles have more room.
 
-### Changed
+### Fixed
 
-- **THE BINS** (Dash Update #322, owner 12-18): a bin price is no longer capped at the item's Price. `bins.day_price` is the share of Retail for the day, also when that is more than the Price; the register rings that price (`CartLine.sale_off` goes below zero on such a line). Labels printed before this show the capped price.
+- **Register, THE BINS** (Dash Update #322): a bin line shows a pink THE BINS chip and reads "1 x $13.99 -> $22.00" (`TerminalPage.tsx`); Sale savings never counts a line below zero (`thriftPlusRegister.ts`), as the receipt already did.
+- **Owner page, AI jobs failing** (Dash Update #325): a false alert from failures logged with no job name before v2.377.1; later successes now clear them (`ai_health.py`).
+- **Muse Ember tool calls** (#325): Meta takes only tool_choice "auto", so each call was refused once and retried; now asked the right way the first time (`llm_router.py`).
+- **Buying's title and category estimate** (#325): answer limit 8,192 to 16,000 tokens, so a cut-off answer cannot lose a batch of 25 lots.
+
+### Docs
+
+- Rulebook P10: a bin price has no cap at the item's Price (owner 12-18); the 12-17 cap is retired.
 
 ### Tests
 
-- `apps/pos/tests/test_bins.py`: the three cap tests now expect the uncapped price. Not run before this release, on the owner's order ("no testing no nothing just as fast as you can").
+- `test_bins.py` (register rings over the Price), `test_ai_health.py`, `test_llm_router.py`.
 
 Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>

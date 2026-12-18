@@ -2131,6 +2131,10 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
                                   {line.sale_label === 'black_friday' && (
                                     <Chip size="small" label="Black Friday" sx={{ height: 22, bgcolor: '#111', color: '#fff' }} />
                                   )}
+                                  {line.sale_label === 'bins' && (
+                                    // THE BINS (#322): the pink bin price of the day, which can be over the Price.
+                                    <Chip size="small" label="THE BINS" data-testid={`bins-line-${line.id}`} sx={{ height: 22, bgcolor: 'rgba(233, 30, 99, 0.14)' }} />
+                                  )}
                                   {line.sale_label === 'summer' && (
                                     <Chip
                                       size="small"
@@ -2173,7 +2177,7 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
                                     )
                                   : Number(line.thrift_savings) > 0
                                     ? `${line.quantity} × ${formatCurrency(line.unit_price)} → ${formatCurrency(line.line_total)} (redeemed instantly −${formatCurrency(line.thrift_savings ?? 0)})`
-                                    : Number(line.sale_percent) > 0
+                                    : Number(line.sale_percent) > 0 || line.sale_label === 'bins'
                                       ? `${line.quantity} × ${formatCurrency(line.unit_price)} → ${formatCurrency(line.line_total)}`
                                       : `${line.quantity} × ${formatCurrency(line.unit_price)}`
                               }

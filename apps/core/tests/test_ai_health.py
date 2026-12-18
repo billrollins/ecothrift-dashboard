@@ -72,6 +72,13 @@ class FailingJobsTests(TestCase):
         self.assertEqual((failing_jobs()[0]['label'], failing_jobs()[0]['why']),
                          ('nightly_thing', 'over the limit or out of credit'))
 
+    def test_a_later_success_that_carries_a_purpose_clears_failures_logged_without_one(self):
+        for _ in range(4):
+            self._call(purpose='', source='ai_title_category_estimate')
+        self.assertEqual(failing_jobs()[0]['job'], 'ai_title_category_estimate')
+        self._call(ok=True, model='alive-1', purpose='TITLE_CATEGORY_ESTIMATE', source='ai_title_category_estimate')
+        self.assertEqual(failing_jobs(), [])
+
 
 @override_settings(AI_PROVIDER='auto', META_API_KEY='meta-k')
 class RouterLogsFailuresTests(TestCase):

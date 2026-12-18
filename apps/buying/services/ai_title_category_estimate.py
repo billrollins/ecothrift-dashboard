@@ -207,7 +207,7 @@ def estimate_batch(auction_ids: list[int]) -> dict[str, Any]:
                     model_id=model,
                     system=system_text,
                     user=user,
-                    max_tokens=8192,
+                    max_tokens=16000,  # 25 lots used up to 7,378 on Muse Ember; a cut-off answer loses all 25
                     effort=ai_effort('TITLE_CATEGORY_ESTIMATE'),
                     log_source="ai_title_category_estimate",
                     log_detail=f"estimate_batch n={len(chunk)}",

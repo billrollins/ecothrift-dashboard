@@ -230,6 +230,9 @@ def model_quirks(provider: str, model_id: str) -> dict:
     mid = str(model_id or '').strip().lower()
     if provider == 'openai':
         return {'temperature': not mid.startswith(OPENAI_NO_SAMPLING_PREFIXES), 'forced_tool': True}
+    if provider == 'meta':
+        # Meta takes only tool_choice "auto"; asking for a named tool cost one refused call each time (#325).
+        return {'temperature': True, 'forced_tool': False}
     if provider != 'anthropic':
         return {'temperature': True, 'forced_tool': True}
     return {

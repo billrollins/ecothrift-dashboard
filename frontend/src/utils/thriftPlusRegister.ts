@@ -47,7 +47,8 @@ export function saleSavings(cart: Cart | null | undefined): number {
     (cart?.lines ?? [])
       // Black Friday shows the retail and the price, never the tag (owner 2026-11-24): not a savings row.
       .filter((ln) => !isBucksLine(cart, ln) && ln.sale_label !== 'black_friday')
-      .reduce((sum, ln) => sum + num(ln.sale_savings) - num(ln.thrift_savings), 0),
+      // A bin line can ring over its Price (owner 12-18): that is never minus savings, as on the receipt.
+      .reduce((sum, ln) => sum + Math.max(0, num(ln.sale_savings) - num(ln.thrift_savings)), 0),
   );
 }
 

@@ -41,7 +41,9 @@ def failing_jobs(now: datetime | None = None) -> list[dict[str, Any]]:
     labels = dict(AiAction.objects.filter(purpose__in=[p for p, _ in jobs if p]).values_list('purpose', 'label'))
     out = []
     for purpose, source in jobs:
-        rows = recent.filter(purpose=purpose) if purpose else recent.filter(purpose='', source=source)
+        # A failure logged with no purpose is still the same job as later calls from that source that carry one,
+        # so a success under either ends the streak (the 12-17 Spark failures stayed up after Ember worked).
+        rows = recent.filter(purpose=purpose) if purpose else recent.filter(source=source)
         # A model picked in Settings > AI is the one to judge; with none picked, the code's own choice runs.
         now_on = resolve(purpose) if purpose in labels else {}
         current = now_on.get('model') if now_on.get('model_from') in ('action', 'tier') else ''

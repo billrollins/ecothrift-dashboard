@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.378.0] -->
-<!-- Last reviewed: 2026-12-18 (2.378.0) -->
+<!-- Line 1 release: ## [2.378.1] -->
+<!-- Last reviewed: 2026-12-18 (2.378.1) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,27 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.378.1] - 2026-12-18
+
+User-facing theme: **Register shows THE BINS on a bin line, and three AI fixes**
+
+> **For Bill:** At the register a bin item now has a pink THE BINS chip and shows its Price and the bin price it rings at. The wrong "AI jobs failing" alert on your Owner page is gone, Clean up with AI answers faster, and Buying's lot titles have more room.
+
+### Fixed
+
+- **Register, THE BINS** (Dash Update #322): a bin line shows a pink THE BINS chip and reads "1 x $13.99 -> $22.00" (`TerminalPage.tsx`); Sale savings never counts a line below zero (`thriftPlusRegister.ts`), as the receipt already did.
+- **Owner page, AI jobs failing** (Dash Update #325): a false alert from failures logged with no job name before v2.377.1; later successes now clear them (`ai_health.py`).
+- **Muse Ember tool calls** (#325): Meta takes only tool_choice "auto", so each call was refused once and retried; now asked the right way the first time (`llm_router.py`).
+- **Buying's title and category estimate** (#325): answer limit 8,192 to 16,000 tokens, so a cut-off answer cannot lose a batch of 25 lots.
+
+### Docs
+
+- Rulebook P10: a bin price has no cap at the item's Price (owner 12-18); the 12-17 cap is retired.
+
+### Tests
+
+- `test_bins.py` (register rings over the Price), `test_ai_health.py`, `test_llm_router.py`.
 
 ## [2.378.0] - 2026-12-18
 

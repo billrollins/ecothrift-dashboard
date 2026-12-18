@@ -107,6 +107,31 @@ class BinsRegisterTests(TestCase):
         line.refresh_from_db()
         self.assertEqual(line.line_total, Decimal('6.00'))
 
+    def test_register_rings_over_the_tag_when_the_bin_price_is_higher(self):  # owner 12-18: no cap at the Price
+        from apps.pos.serializers import CartSerializer
+        from apps.pos.services.sale_mode import cart_savings
+
+        self._add()
+        with mock.patch.object(bins, 'today', return_value=FRI):
+            cid = self._cart()
+            self._scan(cid, 'BN-ITM0999322')
+            line = CartLine.objects.get(cart_id=cid)
+            self.assertEqual((line.unit_price, line.sale_off, line.line_total),
+                             (Decimal('12.00'), Decimal('-8.00'), Decimal('20.00')))  # 50% of $40
+            line.cart.recalculate()  # a second pass changes nothing
+            line.refresh_from_db()
+            self.assertEqual(line.line_total, Decimal('20.00'))
+            cart = line.cart
+            cart.refresh_from_db()
+            self.assertEqual(cart.subtotal, Decimal('20.00'))
+            self.assertEqual(cart_savings(cart), {'total': '0.00', 'lines': []})  # never a minus "you saved" row
+            row = CartSerializer(cart).data['lines'][0]
+            self.assertEqual((row['line_total'], row['sale_display']), ('20.00', 'THE BINS'))
+        with mock.patch.object(bins, 'today', return_value=FRI), mock.patch.object(bins, 'is_member', return_value=True):
+            line.cart.recalculate()
+        line.refresh_from_db()
+        self.assertEqual(line.line_total, Decimal('18.00'))  # member, 45% of $40
+
     def test_old_tag_rings_the_bin_price_too_and_taking_out_restores_it(self):
         self._add()
         with mock.patch.object(bins, 'today', return_value=WED):
