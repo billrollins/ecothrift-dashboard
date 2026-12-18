@@ -387,32 +387,38 @@ export default function BinsPage() {
         <AddPanel today={data?.day ?? ''} prefs={prefs} covered={printing} onItem={setScanned} />
         <Paper variant="outlined" sx={{ p: 2, flex: 1, minWidth: 0 }}>
           <Typography variant="h6" fontWeight={800}>In THE BINS ({data?.count ?? 0})</Typography>
-          <Box sx={{ height: 640, overflow: 'auto', mt: 1 }}>
-            <Table size="small" stickyHeader>
+          {/* Never a sideways scroll (owner: one-row headers, nothing cut off): the money and button columns have a set
+              width and the Item column takes the rest, so Reprint and Take out are in view at 1440 and at 1280 wide.
+              Who put it in is on the grey line under the title. */}
+          <Box sx={{ height: 640, overflowY: 'auto', overflowX: 'hidden', mt: 1 }}>
+            <Table size="small" stickyHeader data-testid="bins-list"
+              sx={{ tableLayout: 'fixed', width: '100%', '& th, & td': { px: 1, whiteSpace: 'nowrap' } }}>
               <TableHead>
                 <TableRow>
                   <TableCell>Item</TableCell>
-                  <TableCell align="right">Price</TableCell>
-                  <TableCell align="right">Today non-member</TableCell>
-                  <TableCell align="right">Today Thrift+</TableCell>
-                  <TableCell>By</TableCell>
-                  <TableCell align="right" />
+                  <TableCell align="right" sx={{ width: 80 }}>Price</TableCell>
+                  <TableCell align="right" sx={{ width: 60 }} title="Today's bin price, non-member">Today</TableCell>
+                  <TableCell align="right" sx={{ width: 66 }} title="Today's bin price, Thrift+ member">Thrift+</TableCell>
+                  <TableCell sx={{ width: 140 }} />
                 </TableRow>
               </TableHead>
               <TableBody>
                 {rows.map((r) => (
                   <TableRow key={r.sku}>
                     <TableCell>
-                      <Typography variant="body2" fontWeight={700} noWrap sx={{ maxWidth: 360 }}>{r.title || r.sku}</Typography>
-                      <Typography variant="caption" color="text.secondary">{r.sku}{r.status === 'sold' ? ' · sold' : ''}</Typography>
+                      <Typography variant="body2" fontWeight={700} noWrap title={r.title || r.sku}>{r.title || r.sku}</Typography>
+                      <Typography variant="caption" color="text.secondary" noWrap component="div">
+                        {r.sku}{r.status === 'sold' ? ' · sold' : ''}{r.by ? ` · ${r.by}` : ''}
+                      </Typography>
                     </TableCell>
                     <TableCell align="right">${r.price}</TableCell>
                     <TableCell align="right">{binMoney(r.today_non_member)}</TableCell>
                     <TableCell align="right" sx={{ fontWeight: 800 }}>{binMoney(r.today_member)}</TableCell>
-                    <TableCell>{r.by}</TableCell>
-                    <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                      <Button size="small" onClick={() => reprint(r.tag, r.sku)}>Reprint</Button>
-                      {r.status !== 'sold' ? <Button size="small" color="inherit" onClick={() => takeOut(r.sku)}>Take out</Button> : null}
+                    <TableCell align="right">
+                      <Button size="small" sx={{ minWidth: 0, px: 0.75 }} onClick={() => reprint(r.tag, r.sku)}>Reprint</Button>
+                      {r.status !== 'sold' ? (
+                        <Button size="small" color="inherit" sx={{ minWidth: 0, px: 0.75 }} onClick={() => takeOut(r.sku)}>Take out</Button>
+                      ) : null}
                     </TableCell>
                   </TableRow>
                 ))}

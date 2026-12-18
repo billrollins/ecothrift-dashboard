@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.379.0] -->
-<!-- Last reviewed: 2026-12-18 (2.379.0) -->
+<!-- Line 1 release: ## [2.379.1] -->
+<!-- Last reviewed: 2026-12-18 (2.379.1) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,16 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.379.1] - 2026-12-18
+
+User-facing theme: **THE BINS: the list fits the screen**
+
+> **For Bill:** The In THE BINS list no longer scrolls sideways. Headings are one row (Item, Price, Today, Thrift+), and Reprint and Take out are always in view. Who put the item in is on the grey line under its name.
+
+### Fixed
+
+- **THE BINS** (Dash Update #322): the In THE BINS table has set column widths and one-row headings, so it never scrolls sideways at 1440 or 1280 wide; the By column moved under the title. `BinsPage.tsx` only.
 
 ## [2.379.0] - 2026-12-18
 
