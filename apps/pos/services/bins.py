@@ -4,7 +4,7 @@ weekly bins and gets cheaper every day until it is free.
 - **The week runs Friday to Thursday.** The price is a share of the item's Retail, "Weekend hold" (his pick 12-17):
   members 45 / 40 / 35 / 15 / 10 / 5 / 0 % Fri to Thu; non-members always 5 points of Retail more (Thu 5%).
 - Whole dollars (half up) while the price is $1 or more; under $1 it is the exact cents (owner 12-17: "stay whole number
-  until < 1"). Only members on Thursday pay $0. Never more than the tag Price. No Retail on the item: Retail counts as
+  until < 1"). Only members on Thursday pay $0. Not capped at the tag Price (owner 12-18). No Retail on the item: Retail counts as
   2 x the Price (so Friday's non-member price is the Price). (guessed 12-17)
 - **The tag Price never changes** (nothing is ever marked down): the register takes the difference off as a store-sale
   line (``CartLine.sale_off``, label ``bins``), like Black Friday did.
@@ -17,7 +17,7 @@ from __future__ import annotations
 import logging
 import math
 from datetime import date, timedelta
-from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
 from django.utils import timezone
@@ -67,17 +67,15 @@ def percent(day: date, member: bool) -> int:
 
 
 def day_price(item, day: date | None = None, *, member: bool) -> Decimal:
-    """One unit's bin price on ``day``: whole dollars from $1 up, exact cents under $1 (members free on Thursday), never
-    over the tag."""
+    """One unit's bin price on ``day``: whole dollars from $1 up, exact cents under $1 (members free on Thursday)."""
     day = day or today()
     pct = percent(day, member)
     if pct <= 0:
         return ZERO
     exact = base_retail(item) * pct / Decimal('100')
     price = exact.quantize(CENT, rounding=ROUND_HALF_UP) if exact < 1 else exact.quantize(Decimal('1'), rounding=ROUND_HALF_UP)
-    tag = Decimal(item.price or 0)
-    if tag > 0 and price > tag:  # never over the tag: its whole dollars ($12.99 -> $12), or its cents under $1
-        price = tag.to_integral_value(rounding=ROUND_FLOOR) if tag >= 1 else tag
+    # No cap at the tag Price (owner 12-18: "it should not be like that"): the bin price is the share of Retail, even
+    # when that is more than the item's Price.
     return price.quantize(CENT)
 
 
@@ -282,7 +280,7 @@ def _sync(cart) -> None:
             qty = int(line.quantity or 1)
             tag = Decimal(line.unit_price or 0)
             price = day_price(line.item, day, member=member)
-            off = max(ZERO, (tag - price) * qty).quantize(CENT)
+            off = ((tag - price) * qty).quantize(CENT)  # below zero when the bin price is over the tag: the line rings higher
             if (line.sale_label, line.sale_percent, line.sale_off, meta.get('bins')) != (
                     CartLine.SALE_LABEL_BINS, ZERO, off, True):
                 meta['bins'] = True

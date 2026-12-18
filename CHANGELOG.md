@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.377.1] -->
-<!-- Last reviewed: 2026-12-17 (2.377.1) -->
+<!-- Line 1 release: ## [2.378.0] -->
+<!-- Last reviewed: 2026-12-18 (2.378.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,20 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.378.0] - 2026-12-18
+
+User-facing theme: **THE BINS: bin prices are the day's share of Retail, with no cap at the item's Price**
+
+> **For Bill:** A bin price was held down to the item's regular Price, so an item priced low showed the same number Friday to Sunday. That cap is gone: the bins converter, the pink label and the register all use the day's share of Retail. Pink labels printed before this still show the old number.
+
+### Changed
+
+- **THE BINS** (Dash Update #322, owner 12-18): a bin price is no longer capped at the item's Price. `bins.day_price` is the share of Retail for the day, also when that is more than the Price; the register rings that price (`CartLine.sale_off` goes below zero on such a line). Labels printed before this show the capped price.
+
+### Tests
+
+- `apps/pos/tests/test_bins.py`: the three cap tests now expect the uncapped price. Not run before this release, on the owner's order ("no testing no nothing just as fast as you can").
 
 ## [2.377.1] - 2026-12-17
 

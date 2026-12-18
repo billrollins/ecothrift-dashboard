@@ -37,8 +37,8 @@ class LadderTests(SimpleTestCase):
         self.assertEqual(bins.day_price(item, TUE, member=False), Decimal('0.90'))  # 15% of $6
         self.assertEqual(bins.day_price(self._item('25', '10'), TUE, member=True), Decimal('3.00'))  # 2.50 half up
 
-    def test_never_over_the_tag_and_no_retail_is_two_prices(self):
-        self.assertEqual(bins.day_price(self._item('100', '30'), FRI, member=False), Decimal('30.00'))  # tag $30
+    def test_over_the_tag_is_allowed_and_no_retail_is_two_prices(self):
+        self.assertEqual(bins.day_price(self._item('100', '30'), FRI, member=False), Decimal('50.00'))  # tag $30, no cap
         self.assertEqual(bins.day_price(self._item(None, '10'), FRI, member=False), Decimal('10.00'))
         self.assertEqual(bins.day_price(self._item(None, '10'), MON, member=True), Decimal('3.00'))
 
@@ -46,9 +46,9 @@ class LadderTests(SimpleTestCase):
         self.assertEqual([bins.money(v) for v in ('14.00', '1.00', '0.30', '0.05', '0.00')],
                          ['$14', '$1', '30¢', '5¢', 'FREE'])
 
-    def test_capped_at_the_tag_in_whole_dollars(self):
-        self.assertEqual(bins.day_price(self._item('100', '12.99'), FRI, member=False), Decimal('12.00'))
-        self.assertEqual(bins.day_price(self._item('10', '0.75'), FRI, member=False), Decimal('0.75'))
+    def test_not_capped_at_the_tag(self):  # owner 12-18
+        self.assertEqual(bins.day_price(self._item('100', '12.99'), FRI, member=False), Decimal('50.00'))
+        self.assertEqual(bins.day_price(self._item('10', '0.75'), FRI, member=False), Decimal('5.00'))
 
     def test_week_starts_friday(self):
         self.assertEqual([bins.week_start(d) for d in (FRI, MON, THU)], [FRI, FRI, FRI])
@@ -90,7 +90,7 @@ class BinsRegisterTests(TestCase):
         self.assertEqual(self.item.price, Decimal('12.00'))
         self.assertTrue(data['in_bins'])
         self.assertEqual(data['tag']['qr'], 'HTTPS://ECOTHRIFT.US/I/BN-ITM0999322')
-        self.assertEqual(data['tag']['days'][0], ['Fri', '$12', '$12'])  # 50% / 45% of $40 capped at the $12 tag
+        self.assertEqual(data['tag']['days'][0], ['Fri', '$20', '$18'])  # 50% / 45% of $40, over the $12 tag
         self.assertEqual(data['tag']['days'][3], ['Mon', '$8', '$6'])
         self.assertEqual(data['tag']['days'][6], ['Thu', '$2', 'FREE'])
 

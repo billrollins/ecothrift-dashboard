@@ -1,20 +1,15 @@
-v2.377.1 — Clean up with AI works again, and Dash says when an AI job keeps failing
+v2.378.0 — THE BINS: no cap at the item's Price
 
-User-facing theme: **AI jobs: Clean up with AI works again, and Dash says when an AI job keeps failing**
+User-facing theme: **THE BINS: bin prices are the day's share of Retail, with no cap at the item's Price**
 
-> **For Bill:** Clean up with AI in Add item failed because Dash still called an AI model that was retired. It now uses Muse Ember, has room for longer answers, and says whether trying again can help. GPT-6.3 Astra and GPT-6.2 Sol can run every AI job. Your Owner page shows "AI jobs failing" when a job fails 3 times in a row.
+> **For Bill:** A bin price was held down to the item's regular Price, so an item priced low showed the same number Friday to Sunday. That cap is gone: the bins converter, the pink label and the register all use the day's share of Retail. Pink labels printed before this still show the old number.
 
-### Fixed
+### Changed
 
-- **Clean up with AI** in Add item (Dash Update #325) failed because Dash still called a retired model (`muse-spark-1.3-contributor`). Code that names a model itself now reads one constant, `ai_config.VOLUME_MODEL` (Muse Ember 1.1). The answer limit went from 1,500 to 3,000 tokens, and the message says whether trying again can help.
-- OpenAI models go through `/v1/responses`: GPT-6.3 Astra and GPT-6.2 Sol failed every job that uses tools. Gemini tool schemas fixed.
-
-### Added
-
-- The AI router logs every failed call, and `apps/core/services/ai_health.py` feeds the Owner page's Needs you: "AI jobs failing" after 3 failures in a row, cleared once the job works.
+- **THE BINS** (Dash Update #322, owner 12-18): a bin price is no longer capped at the item's Price. `bins.day_price` is the share of Retail for the day, also when that is more than the Price; the register rings that price (`CartLine.sale_off` goes below zero on such a line). Labels printed before this show the capped price.
 
 ### Tests
 
-- `test_ai_health.py` (new), `test_llm_router.py`, `test_ai_settings.py`, `test_add_item_clean_up.py`, `test_product_from_page.py`.
+- `apps/pos/tests/test_bins.py`: the three cap tests now expect the uncapped price. Not run before this release, on the owner's order ("no testing no nothing just as fast as you can").
 
 Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
