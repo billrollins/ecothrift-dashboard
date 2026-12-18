@@ -32,6 +32,7 @@ import { LOAD_PINK, printBinTag } from '../../../printing/binTag';
 import { usePrintPrefs } from '../../../printing/usePrintPrefs';
 import { cardFor, labelWords } from '../../../printing/workspace';
 import { usePrinterCards } from '../../../components/printing/useWorkspace';
+import { formatCurrency } from '../../../utils/format';
 import { BinGuidelines } from './BinGuidelines';
 
 const DAYS = ['Fri', 'Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu'];
@@ -277,7 +278,7 @@ function AddPanel({ today, prefs, covered, onItem }: {
           <Box>
             <Typography fontWeight={700} noWrap>{item.title || item.sku}</Typography>
             <Typography variant="body2" color="text.secondary" noWrap>
-              {item.sku} · Price ${item.price} · Retail {item.retail ? `$${item.retail}` : 'none (2 x Price)'}
+              {item.sku} · Price {formatCurrency(item.price)} · Retail {item.retail ? formatCurrency(item.retail) : 'none (2 x Price)'}
               {item.in_bins ? ' · in THE BINS' : ''}
             </Typography>
           </Box>
@@ -411,7 +412,7 @@ export default function BinsPage() {
                         {r.sku}{r.status === 'sold' ? ' · sold' : ''}{r.by ? ` · ${r.by}` : ''}
                       </Typography>
                     </TableCell>
-                    <TableCell align="right">${r.price}</TableCell>
+                    <TableCell align="right">{formatCurrency(r.price)}</TableCell>
                     <TableCell align="right">{binMoney(r.today_non_member)}</TableCell>
                     <TableCell align="right" sx={{ fontWeight: 800 }}>{binMoney(r.today_member)}</TableCell>
                     <TableCell align="right">

@@ -31,6 +31,9 @@ describe('bin guidelines', () => {
     expect(poor.high).toEqual({ state: 'against', fact: '$64.99' });
     expect(marks(item({ condition: 'unknown', units: 3, high: 'retail' }, { retail: '180.00' })))
       .toMatchObject({ new: { state: 'none', fact: '' }, high: { state: 'against', fact: 'Retail $180' } });
+    // Money over $999 reads with a comma, as everywhere on the page.
+    expect(marks(item({ condition: 'good', units: 2, high: 'price' }, { price: '1850.50' })).high.fact).toBe('$1,850.50');
+    expect(marks(item({ condition: 'good', units: 2, high: 'retail' }, { retail: '2499.99' })).high.fact).toBe('Retail $2,500');
   });
 
   it('draws the same six boxes with or without a scan', () => {

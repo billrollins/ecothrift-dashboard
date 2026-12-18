@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.379.1] -->
-<!-- Last reviewed: 2026-12-18 (2.379.1) -->
+<!-- Line 1 release: ## [2.379.2] -->
+<!-- Last reviewed: 2026-12-18 (2.379.2) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,16 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.379.2] - 2026-12-18
+
+User-facing theme: **THE BINS: prices read with a comma**
+
+> **For Bill:** Prices on THE BINS page read with a comma: "$1,850.00".
+
+### Fixed
+
+- **THE BINS** (Dash Update #322): the list's Price, the scanned item's Price and Retail, and the high-dollar fact in the guidelines band use the shared money format with a thousands comma. `BinsPage.tsx`, `BinGuidelines.tsx`.
 
 ## [2.379.1] - 2026-12-18
 

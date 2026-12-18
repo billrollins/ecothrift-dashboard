@@ -31,13 +31,14 @@ const NONE: GuideMark = { state: 'none', fact: '' };
 const CONDITION: Record<string, string> = {
   new: 'New', like_new: 'Like new', very_good: 'Very good', good: 'Good', fair: 'Fair', salvage: 'Salvage',
 };
-/** "65.00" -> "$65"; "13.99" -> "$13.99". */
+/** "65.00" -> "$65"; "13.99" -> "$13.99"; "1850.50" -> "$1,850.50". */
 const dollars = (value: string | null) => {
   const n = Number(value ?? 0);
-  return `$${Number.isInteger(n) ? n.toLocaleString() : n.toFixed(2)}`;
+  const cents = Number.isInteger(n) ? undefined : { minimumFractionDigits: 2, maximumFractionDigits: 2 };
+  return `$${n.toLocaleString('en-US', cents)}`;
 };
-/** "546.66" -> "$547". */
-const wholeDollars = (value: string | null) => `$${Math.round(Number(value ?? 0)).toLocaleString()}`;
+/** "546.66" -> "$547"; "2499.99" -> "$2,500". */
+const wholeDollars = (value: string | null) => `$${Math.round(Number(value ?? 0)).toLocaleString('en-US')}`;
 
 export const GUIDELINES: Guideline[] = [
   {
