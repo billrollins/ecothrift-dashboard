@@ -1150,6 +1150,7 @@ class CartViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         qs = Cart.objects.select_related(
             'drawer', 'cashier', 'receipt', 'card_type_fixed_by', 'voided_by', 'tax_exempt_by', 'cover__cashier',
+            'id_checked_by',
         ).prefetch_related('lines').all()
         # Practice sales on the training register stay out of the Transactions list (they showed as
         # "Completed" under All). The terminal still finds its own open cart by asking for its drawer.
@@ -1388,16 +1389,6 @@ class CartViewSet(viewsets.ModelViewSet):
                 status=400,
             )
 
-        # Thrift+ (live registers only): an 18+ item needs a member verified 18+ on the sale.
-        from apps.thriftplus.services.register import RegisterError, check_item
-        try:
-            check_item(cart, item)
-        except RegisterError as exc:
-            return Response(
-                {'detail': str(exc), 'code': exc.code, 'item_id': item.pk, 'sku': item.sku, 'title': item.product.title},
-                status=400,
-            )
-
         # Online Sales hold guard: block ordinary sale of actively held linked Items.
         from apps.webstore.models import Reservation
         from apps.webstore.services.reservations import active_holds_for_item
@@ -1577,13 +1568,6 @@ class CartViewSet(viewsets.ModelViewSet):
                 },
                 status=400,
             )
-
-        # Thrift+ (live registers only): the copy is the same product, so the same 18+ rule.
-        from apps.thriftplus.services.register import RegisterError, check_item
-        try:
-            check_item(cart, src)
-        except RegisterError as exc:
-            return Response({'detail': str(exc), 'code': exc.code}, status=400)
 
         with transaction.atomic():
             new_item = duplicate_item_for_resale(request.user, src)
@@ -2454,6 +2438,12 @@ class CartViewSet(viewsets.ModelViewSet):
                 status=400,
             )
 
+        # An 18+ item on the sale (owner 2026-12-18, #327): payment waits for the "ID checked" tap. Every register.
+        from apps.pos.services import id_check
+
+        if id_check.needed(cart):
+            return Response({'detail': id_check.NEEDED_MESSAGE, 'code': id_check.NEEDED_CODE}, status=400)
+
         # A training register (owner, 2026-10-10): the same checks, then nothing real is written.
         training = _is_training_cart(cart)
 
@@ -2677,6 +2667,20 @@ class CartViewSet(viewsets.ModelViewSet):
         # coin): the register says so, and the cashier uses what is there.
         data['change_short'] = change_short
         return Response(data)
+
+    @action(detail=True, methods=['post'], url_path='id-checked')
+    def id_checked(self, request, pk=None):
+        """An 18+ item is on the sale and the cashier looked at the customer's ID (owner 2026-12-18, #327): one tap,
+        once per sale. Records who and when on the sale; nothing from the ID is kept. Any cashier; open sales only."""
+        from apps.pos.services import id_check
+
+        cart = self.get_object()
+        refused = _finished_sale_response(cart)
+        if refused is not None:
+            return refused
+        id_check.confirm(cart, request.user)
+        cart = self.get_queryset().get(pk=cart.pk)
+        return Response(CartSerializer(cart, context=self.get_serializer_context()).data)
 
     @action(detail=True, methods=['post'], url_path='tax-exempt')
     def tax_exempt(self, request, pk=None):

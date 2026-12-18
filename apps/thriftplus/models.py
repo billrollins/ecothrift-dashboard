@@ -441,7 +441,8 @@ class LedgerEntry(models.Model):
 
 
 class RestrictedProduct(models.Model):
-    """A product that sells only to a verified 18+ card while Thrift+ is live at the register."""
+    """An 18+ product: the one 18+ list. Every register flags its line and asks for an ID check, member or not
+    (owner 2026-12-18, #327; rulebook J7); THE BINS stop before its label; it is in no public feed."""
 
     product = models.OneToOneField('inventory.Product', on_delete=models.CASCADE, primary_key=True, related_name='thrift_restriction')
     reason = models.CharField(max_length=120, blank=True, default='')
@@ -450,6 +451,23 @@ class RestrictedProduct(models.Model):
 
     def __str__(self):
         return f'18+ product {self.product_id}'
+
+
+class RestrictedLine(models.Model):
+    """An 18+ manifest line marked in Preprocessing before it has a product (owner 2026-12-18, #327). Kept by order and
+    row number, so it lasts through a new Preprocessing run and Send; check-in moves it onto the product
+    (``RestrictedProduct``), which is what the register, the website and THE BINS read."""
+
+    purchase_order = models.ForeignKey('inventory.PurchaseOrder', on_delete=models.CASCADE, related_name='restricted_lines')
+    row_number = models.PositiveIntegerField()
+    marked_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    marked_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['purchase_order', 'row_number'], name='restricted_line_once')]
+
+    def __str__(self):
+        return f'18+ line {self.purchase_order_id}:{self.row_number}'
 
 
 class SalePhoto(models.Model):

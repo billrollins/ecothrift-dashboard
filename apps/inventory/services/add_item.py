@@ -957,6 +957,7 @@ def check_in(user, data: dict, *, photo=None, photos=None) -> dict[str, Any]:
             'brand': product.brand or '',
             'model': product.model or '',
             'category': product.category.name if product.category_id else '',
+            **({'age_18': data.get('age_18')} if 'age_18' in data else {}),  # the 18+ switch (#327)
         }
         row_id = processing_add_item(user, order, payload)['processing_row_id']
         result = processing_row_check_in(user, order, row_id, payload)

@@ -57,7 +57,8 @@ export const GUIDELINES: Guideline[] = [
   },
   { key: 'theft', name: 'Not a theft risk', more: '' },
   { key: 'fragile', name: 'Not fragile', more: 'no loose parts' },
-  { key: 'adult', name: 'Not 18+', more: '' },
+  // 18+ (#327): marked in Preprocessing or Processing. This one also stops the scan before the label (AddPanel).
+  { key: 'adult', name: 'Not 18+', more: '', check: (_g, item) => (item.age_18 == null ? NONE : item.age_18 ? { state: 'against', fact: '18+' } : { state: 'fits', fact: '' }) },
 ];
 
 /** The mark for one guideline: nothing scanned, no data or no check = a plain reminder. */

@@ -557,6 +557,14 @@ def _check_in_processing_row(
     from apps.inventory.services.intake_standard import on_check_in
 
     on_check_in(product.id, row.preprocessing_row_id)
+    # 18+ (#327): the check-in form's switch, or the mark the line got in Preprocessing, goes onto the product.
+    from apps.thriftplus.services import restricted
+
+    restricted.at_check_in(
+        product.id, user, order_id=order.pk,
+        row_number=row.manifest_row.row_number if row.manifest_row_id else None,
+        choice=restricted.as_choice(data.get('age_18')),
+    )
 
     # The first check-in of this product on the row starts from the row; a later one from the last check-in (#223).
     last = last_check_in_defaults(row, product.id)

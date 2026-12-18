@@ -86,10 +86,12 @@ function takesTyping(el: Element | null): boolean {
 
 const errorText = (err: unknown, fallback: string) =>
   (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ?? fallback;
+const errorCode = (err: unknown) => (err as { response?: { data?: { code?: string } } })?.response?.data?.code ?? '';
 
 // ── Scanning ──────────────────────────────────────────────────────────────────
 
-type ScanState = 'working' | 'printed' | 'added' | 'error';
+// `stopped`: an 18+ item (#327). Nothing went in and nothing printed; the row's button is the one-tap override.
+type ScanState = 'working' | 'printed' | 'added' | 'error' | 'stopped';
 interface ScanRow {
   id: number;
   code: string;
@@ -99,10 +101,10 @@ interface ScanRow {
 }
 
 const STATE_WORDS: Record<ScanState, string> = {
-  working: '…', printed: 'In + printed', added: 'In, no label', error: 'Not added',
+  working: '…', printed: 'In + printed', added: 'In, no label', error: 'Not added', stopped: '18+ stopped',
 };
 const STATE_COLOR: Record<ScanState, string> = {
-  working: 'text.secondary', printed: 'success.main', added: 'warning.main', error: 'error.main',
+  working: 'text.secondary', printed: 'success.main', added: 'warning.main', error: 'error.main', stopped: 'error.main',
 };
 
 /** The line under a scan that went in: a new item names the tag it replaces; "anyway" says why it printed again. */
@@ -196,23 +198,45 @@ function AddPanel({ today, prefs, covered, onItem }: {
   const setRow = (id: number, change: Partial<ScanRow>) =>
     setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...change } : r)));
 
+  /** Put it in and print, in scan order, on the row `id`. An 18+ item stops here (nothing in, nothing printed) unless
+   * `allow18` (the row's one-tap override). */
+  const putInAndPrint = (id: number, raw: string, asScanned: BinPrefs, allow18 = false) => {
+    queue.current = queue.current.then(async () => {
+      try {
+        const done = await addToBins(raw, asScanned.onProblem, allow18);
+        setItem(done);
+        qc.invalidateQueries({ queryKey: ['bins'] });
+        const printError = await printBinTag(done.tag, `Bin-${done.sku}`, { anyway: asScanned.onProblem === 'anyway' });
+        setRow(id, { title: done.title || done.sku, state: printError ? 'added' : 'printed',
+          note: [howNote(done), allow18 ? '18+ override' : '', printError].filter(Boolean).join(' · ') });
+      } catch (err: unknown) {
+        if (errorCode(err) === 'AGE_18') {
+          setRow(id, { state: 'stopped', note: '' });
+          try {
+            const info = await getBinItem(raw); // the item on screen, with its 18+ guideline lit
+            setItem(info);
+            setRow(id, { title: info.title || info.sku });
+          } catch { /* the row still says 18+ stopped */ }
+          return;
+        }
+        setRow(id, { state: 'error', note: errorText(err, 'No item with that tag.') });
+      }
+    });
+  };
+
   /** Print on scan: put it in and print, one after another in scan order; the box is free for the next scan at once. */
   const scanAndPrint = (raw: string) => {
     const id = nextId.current++;
     const asScanned = prefsRef.current; // the choices at the moment of the scan, even if changed while it waits
     setRows((prev) => [{ id, code: raw, title: '', state: 'working' as ScanState, note: '' }, ...prev].slice(0, RECENT));
-    queue.current = queue.current.then(async () => {
-      try {
-        const done = await addToBins(raw, asScanned.onProblem);
-        setItem(done);
-        qc.invalidateQueries({ queryKey: ['bins'] });
-        const printError = await printBinTag(done.tag, `Bin-${done.sku}`, { anyway: asScanned.onProblem === 'anyway' });
-        setRow(id, { title: done.title || done.sku, state: printError ? 'added' : 'printed',
-          note: [howNote(done), printError].filter(Boolean).join(' · ') });
-      } catch (err: unknown) {
-        setRow(id, { state: 'error', note: errorText(err, 'No item with that tag.') });
-      }
-    });
+    putInAndPrint(id, raw, asScanned);
+  };
+
+  /** The one-tap override on a stopped 18+ row: it goes in and its label prints. */
+  const override18 = (r: ScanRow) => {
+    setRow(r.id, { state: 'working' });
+    putInAndPrint(r.id, r.code, prefsRef.current, true);
+    refocus();
   };
 
   const look = async (raw: string) => {
@@ -241,10 +265,10 @@ function AddPanel({ today, prefs, covered, onItem }: {
     try {
       // A label again for an item already in (Warn): no change, just the label.
       const done: BinAdded = item.in_bins && prefs.onProblem === 'warn'
-        ? { ...item, how: 'anyway', scanned: item.sku } : await addToBins(item.sku, prefs.onProblem);
+        ? { ...item, how: 'anyway', scanned: item.sku } : await addToBins(item.sku, prefs.onProblem, stop18);
       const printError = await printBinTag(done.tag, `Bin-${done.sku}`, { anyway: prefs.onProblem === 'anyway' });
       setRows((prev) => [{ id, code: done.sku, title: done.title || done.sku, state: (printError ? 'added' : 'printed') as ScanState,
-        note: [howNote(done), printError].filter(Boolean).join(' · ') }, ...prev].slice(0, RECENT));
+        note: [howNote(done), stop18 ? '18+ override' : '', printError].filter(Boolean).join(' · ') }, ...prev].slice(0, RECENT));
       setItem(null);
       qc.invalidateQueries({ queryKey: ['bins'] });
     } catch (err: unknown) {
@@ -257,7 +281,10 @@ function AddPanel({ today, prefs, covered, onItem }: {
 
   const full = item != null && !item.in_bins && item.product_in_bins >= item.product_most;
   const problem = item != null && (item.in_bins || item.status === 'sold' || full);
-  const words = !problem ? 'Put in THE BINS + print label'
+  // 18+ (#327): the usual button is not offered; the red one is the override (one tap, recorded).
+  const stop18 = item != null && !!item.age_18 && !(item.in_bins && prefs.onProblem !== 'new');
+  const words = stop18 && !(problem && prefs.onProblem === 'warn' && !item?.in_bins) ? '18+ item: put in anyway + print'
+    : !problem ? 'Put in THE BINS + print label'
     : prefs.onProblem === 'new' && !full ? 'Make a new item + print label'
       : prefs.onProblem === 'warn' && !item?.in_bins ? (full ? 'THE BINS are full for this product' : 'Marked sold: not added')
         : 'Print bin label again';
@@ -301,7 +328,8 @@ function AddPanel({ today, prefs, covered, onItem }: {
       ) : (
         <Button
           fullWidth variant="contained" size="large" disabled={!item || busy || (problem && prefs.onProblem === 'warn' && !item?.in_bins)} onClick={add}
-          sx={{ height: 42, bgcolor: PINK, '&:hover': { bgcolor: '#b81d66' } }}
+          data-testid="bins-add" color={stop18 ? 'error' : 'primary'}
+          sx={{ height: 42, ...(stop18 ? {} : { bgcolor: PINK, '&:hover': { bgcolor: '#b81d66' } }) }}
         >
           {words}
         </Button>
@@ -315,6 +343,13 @@ function AddPanel({ today, prefs, covered, onItem }: {
             <Typography variant="body2" fontWeight={700} sx={{ color: STATE_COLOR[r.state], whiteSpace: 'nowrap' }}>
               {STATE_WORDS[r.state]}
             </Typography>
+            {r.state === 'stopped' ? (
+              // The row keeps its height; the tap is recorded on the item.
+              <Button size="small" color="error" variant="outlined" onClick={() => override18(r)} data-testid={`bins-override-${r.id}`}
+                sx={{ height: 22, py: 0, minWidth: 0, whiteSpace: 'nowrap', textTransform: 'none', fontWeight: 700 }}>
+                Put in anyway
+              </Button>
+            ) : null}
           </Stack>
         ))}
       </Box>

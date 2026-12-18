@@ -108,6 +108,10 @@ const STRINGS = {
   dropRest: { en: 'Drop the rest', es: 'Deposita el resto' },
   coinsDollars: { en: 'coins', es: 'monedas' },
   shortForTill: { en: "Short for tomorrow's till by", es: 'Falta para la caja de mañana:' },
+  // 18+ items (#327)
+  checkId: { en: 'Check ID', es: 'Revisar ID' },
+  idChecked: { en: 'ID checked', es: 'ID revisada' },
+  notNow: { en: 'Not now', es: 'Ahora no' },
 } as const;
 
 export type PosStringKey = keyof typeof STRINGS;

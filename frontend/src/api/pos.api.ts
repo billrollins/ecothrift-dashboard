@@ -733,6 +733,11 @@ export function removeCartLine(cartId: number, lineId: number): Promise<{ data: 
   return api.delete(`/pos/carts/${cartId}/lines/${lineId}/`);
 }
 
+/** 18+ (#327): the cashier looked at the customer's ID. One tap, once per sale; the sale comes back. */
+export function confirmIdChecked(cartId: number): Promise<{ data: Cart }> {
+  return api.post<Cart>(`/pos/carts/${cartId}/id-checked/`, {});
+}
+
 export function completeCart(cartId: number, data: Record<string, unknown>): Promise<{ data: Cart }> {
   return api.post<Cart>(`/pos/carts/${cartId}/complete/`, data);
 }

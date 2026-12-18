@@ -267,6 +267,8 @@ class CartSerializer(serializers.ModelSerializer):
     savings = serializers.SerializerMethodField()
     thrift_plus = serializers.SerializerMethodField()
     thrift_row = serializers.SerializerMethodField()
+    # 18+ (#327): the sale's 18+ lines, whether payment waits for the ID check, and who checked.
+    id_check = serializers.SerializerMethodField()
 
     class Meta:
         model = Cart
@@ -283,7 +285,7 @@ class CartSerializer(serializers.ModelSerializer):
             'voided_at', 'voided_by', 'voided_by_name', 'void_reason',
             'tax_exempt_org', 'tax_exempt_number', 'tax_exempt_photo_url', 'tax_exempt_by', 'tax_exempt_by_name',
             'tax_exempt_at', 'cover', 'covering_for_name',
-            'lines', 'receipt', 'savings', 'thrift_credit', 'thrift_plus', 'thrift_row',
+            'lines', 'receipt', 'savings', 'thrift_credit', 'thrift_plus', 'thrift_row', 'id_check',
         ]
         # Lock the till (2026-10-21): status and money change only through the register's actions (complete, void,
         # suspend), never by writing the sale record. The only field a create or edit takes is the drawer.
@@ -321,6 +323,14 @@ class CartSerializer(serializers.ModelSerializer):
             return None
         from apps.thriftplus.services.register import cart_block
         return cart_block(obj)
+
+    def get_id_check(self, obj):
+        """Open sales only in a list (the register finds its sale again that way); a finished sale in a list has none."""
+        view = self.context.get('view')
+        if view is not None and getattr(view, 'action', None) == 'list' and obj.status != 'open':
+            return None
+        from apps.pos.services.id_check import block
+        return block(obj)
 
     def get_thrift_row(self, obj):
         """The Thrift+ columns on the Transactions list: who, ThriftBucks kept, used, and taken off instantly.

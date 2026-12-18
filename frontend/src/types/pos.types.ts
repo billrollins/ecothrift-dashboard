@@ -337,6 +337,15 @@ export interface Cart {
   thrift_row?: { member: string; person_id?: number; earned: string; used: string; credit_used: string; instant: string } | null;
   /** add-item only: the scanned tag was sold or already on the sale, so the register rang the next unit of it. */
   unit_swapped?: { scanned_sku: string; added_sku: string };
+  /** 18+ (#327): the sale's 18+ lines, whether payment waits for the "ID checked" tap, and who tapped. */
+  id_check?: IdCheck | null;
+}
+
+export interface IdCheck {
+  line_ids: number[];
+  needed: boolean;
+  checked_at: string | null;
+  checked_by: string;
 }
 
 /** One sale set aside at the register (Suspend, owner 2026-10-20): a bookmark tab. */

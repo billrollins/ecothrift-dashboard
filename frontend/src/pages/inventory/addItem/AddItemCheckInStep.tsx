@@ -10,6 +10,7 @@ import type { ItemCondition } from '../../../types/inventory.types';
 import { CheckInQtyStepper, CompactMoneyField, SegmentedOptionButtons } from '../workbench/CheckInDetailsLayout';
 import { PROCESSING_ITEM_CONDITION_OPTIONS } from '../processing/processingItemFormOptions';
 import { MAX_CHECK_IN_QUANTITY } from '../processing/largeCheckIn';
+import { Age18Toggle } from '../../../components/inventory/Age18Toggle';
 import { ProductPhoto } from './AddItemFindStep';
 import { RestorationRequestFields } from '../restorationRequest/RestorationRequestFields';
 import {
@@ -222,6 +223,9 @@ export function AddItemCheckInStep({
         <Typography variant="caption" color={problems.length ? 'warning.main' : 'text.secondary'} sx={{ flex: 1, minHeight: 18 }}>
           {problems[0] ?? `${qty} item${qty === 1 ? '' : 's'} · Misfit · tags print the Processing way`}
         </Typography>
+        {picked.kind === 'existing'
+          ? <Age18Toggle productId={picked.product.product_id} disabled={busy} />
+          : <Age18Toggle value={!!form.age18} onChange={(on) => set({ age18: on })} disabled={busy} />}
         <Button variant="outlined" disabled={busy || problems.length > 0} onClick={() => onSubmit(false)}>
           Check in without printing
         </Button>

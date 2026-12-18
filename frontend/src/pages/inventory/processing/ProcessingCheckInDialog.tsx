@@ -38,6 +38,7 @@ import { checkInStart, retailDiffersFromRow, type CheckInStart } from './process
 import { formatCurrency } from '../../../utils/format';
 import { NewPackSizeDialog } from './NewPackSizeDialog';
 import type { NewPackResult } from '../../../api/productPacks.api';
+import { Age18Toggle } from '../../../components/inventory/Age18Toggle';
 import { PhotoSheetButton } from '../../../components/photoSheets/PhotoSheetButton';
 import { effectiveRowQty } from './processingQueueCellText';
 import { LargeCheckInConfirmDialog } from './LargeCheckInConfirmDialog';
@@ -555,6 +556,8 @@ export function ProcessingCheckInDialog({
         </Button>
         {/* A sheet of photos and the title for a closed box (Dash Update #95); it opens on top and never holds up the check-in. */}
         <PhotoSheetButton product={productId} disabled={busy} data-testid="check-in-photo-sheet" />
+        {/* 18+ (#327): the mark is on the product, so identical units get it too. */}
+        <Age18Toggle productId={productId} processingRowId={row.processing_row_id} disabled={busy} />
         <Typography variant="caption" color="warning.main" sx={{ mr: 'auto', minWidth: 0 }}>
           {restorationIssues[0] ?? ''}
         </Typography>

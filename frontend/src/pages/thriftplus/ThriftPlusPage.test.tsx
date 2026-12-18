@@ -297,9 +297,9 @@ describe('Thrift+ overview', () => {
     expect(document.body.textContent).not.toMatch(/card/i); // no cards-issued or blanks-left tile
   });
 
-  it('says 18+ products need a member verified 18+, never a card', async () => {
+  it('says 18+ products get an ID check at the register, never a card', async () => {
     renderPage('/thrift-plus?tab=register');
-    expect(await screen.findByText(/needs a Thrift\+ member verified 18\+/)).toBeInTheDocument();
+    expect(await screen.findByText(/gets an ID check at the register/)).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/card/i);
   });
 });

@@ -38,8 +38,8 @@ kept, instant, ThriftBucks used, money paid and its tax, the 3-day return mark a
 receipts read. **Voiding** reverses the rows. **Re-ring** (a member within 30 minutes of a sale): the trip's
 ThriftBucks are kept, usable from tomorrow; no instant redemption, no credit (owner 10-14).
 
-**18+:** products in ``RestrictedProduct`` sell only to a member verified 18+, checked when the item is added and again
-when the sale completes.
+**18+:** not a Thrift+ rule since 2026-12-18 (#327): every register checks ID for an 18+ item, member or not
+(``apps.pos.services.id_check``; rulebook J7 "ID every time"). ``restricted_line_ids`` stays in the cart block.
 """
 from __future__ import annotations
 
@@ -585,18 +585,6 @@ def is_restricted(item) -> bool:
     return RestrictedProduct.objects.filter(product_id=item.product_id).exists()
 
 
-def check_item(cart, item) -> None:
-    """Before an item goes on a live sale: an 18+ item needs a member verified 18+ on the sale."""
-    if not is_restricted(item) or not is_live(cart):  # one query for the usual, unmarked item
-        return
-    member = member_of(cart)
-    if member is None or not member.person.verified_18:
-        raise RegisterError(
-            'AGE_RESTRICTED',
-            'This item is 18+. It sells only to a Thrift+ member who was ID-checked as 18 or older.',
-        )
-
-
 def restricted_lines(cart) -> list[int]:
     lines = _item_lines(cart)
     marked = set(RestrictedProduct.objects.filter(product_id__in=[l.item.product_id for l in lines]).values_list('product_id', flat=True))
@@ -783,8 +771,8 @@ def touches(cart) -> bool:
 
 
 def before_complete(cart) -> None:
-    """Checks that can refuse the sale: 18+ lines need a member verified 18+, and the credit and ThriftBucks on the
-    sale must still be there (the other adult may have spent them since). When they aren't, the sale is priced again.
+    """Checks that can refuse the sale: the credit and ThriftBucks on the sale must still be there (the other adult may
+    have spent them since). When they aren't, the sale is priced again. (18+ is the register's own ID check.)
     Anything unexpected refuses with a message (never a server error)."""
     try:
         _before_complete(cart)
@@ -798,8 +786,6 @@ def before_complete(cart) -> None:
 
 def _before_complete(cart) -> None:
     member = member_of(cart)
-    if restricted_lines(cart) and (member is None or not member.person.verified_18):
-        raise RegisterError('AGE_RESTRICTED', 'An 18+ item is on this sale. It needs a Thrift+ member verified 18+, or take it off.')
     line = bucks_line(cart)
     if member is None:
         if cart.thrift_credit:

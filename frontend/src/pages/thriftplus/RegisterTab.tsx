@@ -31,7 +31,7 @@ import { IconDelete as DeleteOutline } from '../../icons/ecoIcons';
 
 /**
  * Thrift+ at the register, the staff side (thrift_plus_rewards Phase 3):
- * - **18+ products:** they sell only to a member verified 18+ while Thrift+ is live.
+ * - **18+ products:** every register asks for an ID check when one is rung up, member or not (#327, owner 12-18).
  * - **Returned items:** Thrift+ 3-day returns (the Thrift+ credit already given; ThriftBucks back and taken
  *   back) waiting for staff to decide what happens to the item.
  */
@@ -57,7 +57,7 @@ export default function RegisterTab() {
       <Paper variant="outlined" sx={{ p: 2 }}>
         <Typography variant="subtitle1" fontWeight={800}>18+ products</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-          Scan an item to mark its product 18+. Every unit of that product then needs a Thrift+ member verified 18+ at the register.
+          Scan an item to mark its product 18+. Every unit of that product then gets an ID check at the register.
           Adult items need the maker&apos;s seal intact.
         </Typography>
         <Stack

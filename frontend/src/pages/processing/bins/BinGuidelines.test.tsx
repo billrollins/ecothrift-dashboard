@@ -36,6 +36,12 @@ describe('bin guidelines', () => {
     expect(marks(item({ condition: 'good', units: 2, high: 'retail' }, { retail: '2499.99' })).high.fact).toBe('Retail $2,500');
   });
 
+  it('lights the 18+ box from the item (#327)', () => {
+    const g: BinGuide = { condition: 'good', units: 3, high: '' };
+    expect(marks(item(g, { age_18: true })).adult).toEqual({ state: 'against', fact: '18+' });
+    expect(marks(item(g, { age_18: false })).adult).toEqual({ state: 'fits', fact: '' });
+  });
+
   it('draws the same six boxes with or without a scan', () => {
     const { rerender } = render(<BinGuidelines item={null} />);
     expect(screen.getByText('A good bin item is')).toBeTruthy();

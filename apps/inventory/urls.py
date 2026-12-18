@@ -2,6 +2,7 @@ from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from .api_row_disputes import row_dispute_undo_view, row_disputes_view
 from .api_move_added_line import bring_here_view, move_added_line_view
+from .api_age18 import age18_lines_view, age18_view
 from .api_add_item import (
     add_item_ai_fill_view, add_item_check_in_view, add_item_clean_up_view, add_item_find_view, add_item_price_view, add_item_taxonomy_view,
     restoration_request_settings_view,
@@ -91,6 +92,8 @@ urlpatterns = [
     path('add-item/ai-fill/', add_item_ai_fill_view, name='add-item-ai-fill'),
     path('add-item/clean-up/', add_item_clean_up_view, name='add-item-clean-up'),
     path('add-item/check-in/', add_item_check_in_view, name='add-item-check-in'),
+    path('age18/', age18_view, name='age18'),
+    path('age18/lines/', age18_lines_view, name='age18-lines'),
     path('restoration-request/settings/', restoration_request_settings_view, name='restoration-request-settings'),
     path('floor-issues/', floor_issue_report_view, name='floor-issue-report'),
     path('floor-issues/lookup/', floor_issue_lookup_view, name='floor-issue-lookup'),

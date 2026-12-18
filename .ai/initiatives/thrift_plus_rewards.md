@@ -82,7 +82,7 @@ A member returns a dead lamp within 3 days for store credit, and the lamp's rewa
 - Guests: all sales final.
 
 **Age-restricted:**
-- 18+ items sell only to cards flagged verified 18+.
+- 18+ items sell only to cards flagged verified 18+. (Replaced 12-18, #327: every register asks for an ID check, member or not; rulebook J7.)
 - Adult items: the manufacturer seal must be intact, or the item is trashed.
 
 **Receipts:**
@@ -208,7 +208,7 @@ The POS handles members:
 - **Store sales don't stack:** on a Labor Day or Summer line, the member gets the better of the sale and the reward, never both. So the 10% floor holds.
 - **18+:**
   - Products are marked in `thriftplus.RestrictedProduct` (staff mark them in Dash).
-  - While live, adding a marked item needs a member whose card holder is verified 18+. Guests can't buy them.
+  - While live, adding a marked item needs a member whose card holder is verified 18+. Guests can't buy them. (Replaced 12-18, #327: anyone may buy after the cashier's "ID checked" tap.)
   - Completing the sale re-checks this.
 - **Ledgers** are `thriftplus.LedgerEntry` rows, never edited: the cover (per month), the bank and store credit.
   - **When they are written:** completing a sale writes the cover and bank entries per line (so a return reverses exactly that line), and records `reward_at_close` on the item's reward. Voiding a sale reverses them.

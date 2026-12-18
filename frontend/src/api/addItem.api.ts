@@ -148,6 +148,8 @@ export interface AddItemCheckInPayload {
   retail_check?: 'confirm' | 'fix' | 'none';
   notes?: string;
   restoration?: RestorationRequestPayload;
+  /** 18+ (#327): mark the product this check-in makes. */
+  age_18?: boolean;
 }
 
 export interface AddItemCheckInResult {

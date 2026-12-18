@@ -40,6 +40,8 @@ export interface BinItemInfo {
   product_in_bins: number;
   product_most: number;
   guide?: BinGuide;
+  /** 18+ (#327): the converter stops before the label; one tap overrides. */
+  age_18?: boolean;
 }
 
 export interface BinRow {
@@ -61,7 +63,9 @@ export const getBinItem = (code: string) =>
 /** What to do when a scan has a problem (already in THE BINS, marked sold, product full): refuse, a new item, or anyway. */
 export type BinOnProblem = 'warn' | 'new' | 'anyway';
 export type BinAdded = BinItemInfo & { how: 'added' | 'new' | 'anyway'; scanned: string };
-export const addToBins = (sku: string, onProblem: BinOnProblem = 'warn') =>
-  api.post<BinAdded>('/pos/bins/add/', { sku, on_problem: onProblem }).then((r) => r.data);
+/** `allow18`: the one-tap override for an 18+ item (refused with code AGE_18 without it). */
+export const addToBins = (sku: string, onProblem: BinOnProblem = 'warn', allow18 = false) =>
+  api.post<BinAdded>('/pos/bins/add/', { sku, on_problem: onProblem, ...(allow18 ? { allow_18: true } : {}) })
+    .then((r) => r.data);
 export const removeFromBins = (sku: string) =>
   api.post<{ sku: string }>('/pos/bins/remove/', { sku }).then((r) => r.data);

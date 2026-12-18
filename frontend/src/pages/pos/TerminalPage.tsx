@@ -60,6 +60,7 @@ import { DiscountDialog, type DiscountSubmitPayload } from '../../components/pos
 import { useManagerOk } from '../../components/pos/ManagerOkDialog';
 import TaxExemptDialog, { taxExemptText, type TaxExemptInput } from '../../components/pos/TaxExemptDialog';
 import CashWindow from '../../components/pos/CashWindow';
+import IdCheckDialog from '../../components/pos/IdCheckDialog';
 import DrawerContentsDialog, { DrawerChip } from '../../components/pos/DrawerContentsDialog';
 import { useObjectModal } from '../../components/objects/ObjectModal';
 import { tp } from '../../i18n/pos';
@@ -117,6 +118,7 @@ import { canAccess } from '../../auth/access';
 import { useAuth } from '../../contexts/AuthContext';
 import {
   getCarts,
+  confirmIdChecked,
   getCartCardPreview,
   getStaffPurchaseSettings,
   logOpenDrawer,
@@ -301,6 +303,10 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
   const [typeCash, setTypeCash] = useState(false);
   /** The cash window (2026-11-02): open for Cash or for the cash part of a Split. */
   const [cashWindow, setCashWindow] = useState<'cash' | 'split' | null>(null);
+  // 18+ (#327): the Check ID window. It comes up by itself once for each 18+ item rung; paying brings it back.
+  const [idCheckOpen, setIdCheckOpen] = useState(false);
+  const [idCheckBusy, setIdCheckBusy] = useState(false);
+  const idAskedRef = useRef('');
   const [drawerViewOpen, setDrawerViewOpen] = useState(false);
   const { openObject } = useObjectModal();
   // After a cash sale: what Dash says to give back, until the next sale starts.
@@ -1481,6 +1487,10 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
       enqueueSnackbar('Add at least one item before completing the sale.', { variant: 'warning' });
       return;
     }
+    if (cart.id_check?.needed) {  // an 18+ item: payment waits for the ID check
+      setIdCheckOpen(true);
+      return;
+    }
     // Thrift+ pays it all (Bill, 2026-10-21): nothing to take, no cash or card step, the drawer stays shut.
     if (thriftCoversSale(cart)) {
       await postComplete({ payment_method: 'thrift' });
@@ -1585,6 +1595,10 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
   /** Cash or Split opens the cash window. A Split reopened after its card step was backed out keeps its taps;
    * anything else starts clean. */
   const openCashWindow = (mode: 'cash' | 'split') => {
+    if (cart?.id_check?.needed) {  // an 18+ item: payment waits for the ID check
+      setIdCheckOpen(true);
+      return;
+    }
     if (!(mode === 'split' && paymentMethod === 'split')) setCashTendered('');
     setPaymentMethod(mode);
     setCashWindow(mode);
@@ -1592,6 +1606,33 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
   const closeCashWindow = () => {
     setCashWindow(null);
     setCashTendered('');
+  };
+  // 18+ (#327): an 18+ item was just rung and nobody has checked ID on this sale yet.
+  const idNeeded = Boolean(cart?.id_check?.needed);
+  const idAskKey = cart && idNeeded ? `${cart.id}:${(cart.id_check?.line_ids ?? []).join(',')}` : '';
+  useEffect(() => {
+    if (!idAskKey) {
+      setIdCheckOpen(false);
+      return;
+    }
+    if (idAskedRef.current !== idAskKey) {
+      idAskedRef.current = idAskKey;
+      setIdCheckOpen(true);
+    }
+  }, [idAskKey]);
+  const idChecked = async () => {
+    if (!cart || idCheckBusy) return;
+    setIdCheckBusy(true);
+    try {
+      const { data } = await confirmIdChecked(cart.id);
+      commitCart(data as unknown as Cart, { scroll: false });
+      setIdCheckOpen(false);
+    } catch {
+      enqueueSnackbar('Could not save the ID check. Tap it again.', { variant: 'error' });
+    } finally {
+      setIdCheckBusy(false);
+      skuInputRef.current?.focus();
+    }
   };
   const payByCard = () => {
     setCashTendered('');
@@ -1865,6 +1906,7 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
       case 'active_sale': {
         const cartLines = (cart?.lines ?? []) as CartLine[];
         const hasItems = cartLines.length > 0;
+        const idCheck = cart?.id_check ?? null;  // 18+ (#327)
 
         return (
           <Grid
@@ -2058,6 +2100,11 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
                               if (el) lineElRefs.current.set(line.id, el);
                               else lineElRefs.current.delete(line.id);
                             }}
+                            // 18+ (#327): the line is highlighted (red until the ID is checked, then green).
+                            sx={idCheck?.line_ids?.includes(line.id) ? {
+                              bgcolor: idCheck.needed ? 'rgba(211, 47, 47, 0.10)' : 'rgba(46, 125, 50, 0.08)',
+                              boxShadow: (th) => `inset 4px 0 0 ${idCheck?.needed ? th.palette.error.main : th.palette.success.main}`,
+                            } : undefined}
                             secondaryAction={
                               // The Thrift+ ThriftBucks line belongs to the server's sync: no edit, no delete.
                               isBucksLine(cart, line) ? undefined : (
@@ -2094,6 +2141,18 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
                                   <Typography component="span" sx={{ fontWeight: 500 }}>
                                     {line.description}
                                   </Typography>
+                                  {idCheck?.line_ids?.includes(line.id) && (
+                                    // 18+ (#327): red until the ID is checked, then green with who checked.
+                                    <Chip
+                                      size="small"
+                                      color={idCheck.needed ? 'error' : 'success'}
+                                      label={idCheck.needed ? '18+ · Check ID'
+                                        : `18+ · ID checked${idCheck.checked_by ? ` · ${idCheck.checked_by}` : ''}`}
+                                      onClick={idCheck.needed ? () => setIdCheckOpen(true) : undefined}
+                                      data-testid={`age18-line-${line.id}`}
+                                      sx={{ height: 22, fontWeight: 800 }}
+                                    />
+                                  )}
                                   {line.line_kind === 'discount' && (
                                     isBucksLine(cart, line)
                                       ? <Chip size="small" label="Thrift+" color="success" sx={{ height: 22 }} />
@@ -3452,6 +3511,18 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
         note={returnsPopup?.note}
         onClose={() => {
           setReturnsPopup(null);
+          skuInputRef.current?.focus();
+        }}
+      />
+
+      <IdCheckDialog
+        open={idCheckOpen && idNeeded}
+        items={(cart?.lines ?? []).filter((l) => cart?.id_check?.line_ids?.includes(l.id)).map((l) => l.description)}
+        pending={idCheckBusy}
+        lang={lang}
+        onChecked={() => void idChecked()}
+        onLater={() => {
+          setIdCheckOpen(false);
           skuInputRef.current?.focus();
         }}
       />

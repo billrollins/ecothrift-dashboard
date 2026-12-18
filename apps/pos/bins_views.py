@@ -29,6 +29,7 @@ def _info(item) -> dict:
         'retail': f'{item.retail:.2f}' if item.retail is not None else None, 'status': item.status,
         'in_bins': row is not None, 'week': bins.ladder(item), 'tag': bins.tag_data(item),
         'product_in_bins': now, 'product_most': most, 'guide': bins.guide(item),
+        'age_18': bins.is_18(item),  # 18+ (#327): the converter stops before the label
     }
 
 
@@ -66,12 +67,14 @@ def bins_item_view(request):
 @permission_classes([IsAuthenticated, IsEmployee])
 def bins_add_view(request):
     """Step 2: put the item in THE BINS; answers the item that went in (a new copy with ``on_problem: new``) with its
-    label to print, ``how`` (added, new, anyway) and ``scanned`` (the SKU scanned)."""
+    label to print, ``how`` (added, new, anyway) and ``scanned`` (the SKU scanned). An 18+ item is refused with
+    ``AGE_18`` until the request says ``allow_18: true`` (the one-tap override, any staff member; #327)."""
     item = _item(request.data.get('sku'))
     if item is None:
         return Response({'detail': 'No item with that tag.', 'code': 'NOT_FOUND'}, status=status.HTTP_404_NOT_FOUND)
     try:
-        row, how = bins.convert(item, request.user, on_problem=str(request.data.get('on_problem') or 'warn'))
+        row, how = bins.convert(item, request.user, on_problem=str(request.data.get('on_problem') or 'warn'),
+                                allow_18=request.data.get('allow_18') is True)
     except bins.BinError as exc:
         return Response({'detail': str(exc), 'code': exc.code}, status=status.HTTP_400_BAD_REQUEST)
     return Response({**_info(row.item), 'how': how, 'scanned': item.sku})

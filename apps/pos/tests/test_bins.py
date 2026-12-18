@@ -231,3 +231,32 @@ class BinsRegisterTests(TestCase):
             cur.execute(f"SELECT count(*) FROM {Item._meta.db_table} i WHERE i.id = %s AND {_not_wrapped('i.id')}",
                         [self.item.pk])
             self.assertEqual(cur.fetchone()[0], 0)
+
+    # ── 18+ (#327, owner 12-18): stops before the label, one tap overrides, who is recorded ─────────────────────────
+
+    def test_an_18_plus_item_stops_until_one_tap_overrides_it(self):
+        from apps.inventory.models import ItemHistory
+        from apps.thriftplus.models import RestrictedProduct
+
+        RestrictedProduct.objects.create(product=self.product)
+        self.assertTrue(self.client.get('/api/pos/bins/item/', {'code': self.item.sku}).json()['age_18'])
+        for how in ('warn', 'new', 'anyway'):  # whatever this computer does with a problem scan
+            r = self._again(how)
+            self.assertEqual((r.status_code, r.json()['code']), (400, 'AGE_18'), how)
+        self.assertFalse(BinItem.objects.exists())
+        self.assertFalse(ItemHistory.objects.filter(item=self.item).exists())
+
+        r = self.client.post('/api/pos/bins/add/', {'sku': self.item.sku, 'allow_18': True}, format='json')
+        self.assertEqual((r.status_code, r.json()['how'], r.json()['age_18']), (200, 'added', True))
+        note = ItemHistory.objects.get(item=self.item, new_value='THE BINS')
+        self.assertEqual((note.note, note.created_by), ('Put in THE BINS (weekly): 18+ item, overridden', self.user))
+        # Its label again needs no second override; a new copy of it is a new item going in, so it stops.
+        self.assertEqual(self._again('anyway').json()['how'], 'anyway')
+        self.assertEqual(self._again('new').json()['code'], 'AGE_18')
+
+    def test_the_stop_leaves_other_items_alone(self):
+        from apps.inventory.models import ItemHistory
+
+        data = self._add()
+        self.assertFalse(data['age_18'])
+        self.assertEqual(ItemHistory.objects.get(item=self.item, new_value='THE BINS').note, 'Put in THE BINS (weekly)')

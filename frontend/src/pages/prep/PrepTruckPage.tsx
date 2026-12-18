@@ -7,6 +7,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Box, ButtonBase, CircularProgress, InputBase, Popover } from '@mui/material';
+import { getAge18Lines, setAge18Line } from '../../api/age18.api';
 import { prepTruckApi, type FinalManifest, type FinalRow, type PrepStatus, type TruckOrder } from '../../api/prepTruck.api';
 import { PageHead } from '../../components/layout/PageHead';
 import { useObjectModal } from '../../components/objects/ObjectModal';
@@ -295,16 +296,21 @@ const MARK_BG: Record<string, string> = { person: 'rgba(237,108,2,.14)', ai: 'rg
 type GridRow = { row: number; values: string[]; marks?: Record<string, Mark> };
 type GridData = { headers: string[]; keys?: string[]; sources?: string[]; rows: GridRow[] };
 type SortSpec = { layer: Layer; col: number; dir: 1 | -1 } | null;
+// 18+ (#327): the manifest lines marked 18+, and the tick that marks one. The mark follows the product.
+type Age18 = { rows: Set<number>; toggle: (row: number, on: boolean) => void };
+const AGE_W = 40;
 
 // One table for every layer. It stays mounted when the layer changes and gets the same rows in the same order,
 // so switching Raw / Standard keeps every row where it was. Sorting is only a view; it keeps the row order of the
 // layer it was made in until another sort is picked.
 // `ours` (Standard): our own fixed columns, so a column with nothing in it is left out until a person shows it, and
 // the columns are squeezed to fit the window (the title keeps the most room) instead of scrolling sideways.
-function GridTable({ layer, data, order, sort, onSort, menuExtra, cellMarks, ours, empty, edit }: {
+function GridTable({ layer, data, order, sort, onSort, menuExtra, cellMarks, ours, empty, edit, age18 }: {
   layer: Layer; data: GridData; order: number[]; sort: SortSpec; onSort: (s: SortSpec) => void;
   menuExtra?: (col: number, close: () => void) => React.ReactNode; cellMarks: boolean; ours?: boolean; empty?: boolean[]; edit?: CellEdit;
+  age18?: Age18;
 }) {
+  const ageW = age18 ? AGE_W : 0;
   // The cell open for a change (Final): double-click opens it; Enter or leaving it saves, Esc puts it back.
   const [editing, setEditing] = useState<{ row: number; c: number } | null>(null);
   const headers = data.headers;
@@ -350,7 +356,7 @@ function GridTable({ layer, data, order, sort, onSort, menuExtra, cellMarks, our
   const fitted = useMemo(() => {
     if (!ours || !room) return auto;
     const free = cols.filter((c) => lay.widths[c] == null);
-    const space = room - 56 - cols.filter((c) => lay.widths[c] != null).reduce((a, c) => a + lay.widths[c], 0);
+    const space = room - 56 - ageW - cols.filter((c) => lay.widths[c] != null).reduce((a, c) => a + lay.widths[c], 0);
     if (free.reduce((a, c) => a + auto[c], 0) <= space) return auto;
     const share = (c: number) => (data.keys?.[c] === 'title' ? 2.6 : 1);
     let lo = 64, hi = 360;  // the widest a column may be: the largest cap that still fits
@@ -360,7 +366,7 @@ function GridTable({ layer, data, order, sort, onSort, menuExtra, cellMarks, our
     }
     return auto.map((w, c) => (free.includes(c) ? Math.min(w, Math.floor(lo * share(c))) : w));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ours, room, auto, lay, data.keys, empty]);
+  }, [ours, room, auto, lay, data.keys, empty, ageW]);
   const width = (c: number) => lay.widths[c] ?? fitted[c];
   const startResize = (c: number, e: React.MouseEvent) => {
     e.preventDefault();
@@ -375,8 +381,8 @@ function GridTable({ layer, data, order, sort, onSort, menuExtra, cellMarks, our
   const mine = sort && sort.layer === layer ? sort : null;
   // Click a header: A to Z, then Z to A, then back to the file's order.
   const clickSort = (c: number) => onSort(!mine || mine.col !== c ? { layer, col: c, dir: 1 } : mine.dir === 1 ? { layer, col: c, dir: -1 } : null);
-  const grid = `56px ${cols.map((c) => `${width(c)}px`).join(' ')}`;
-  const total = 56 + cols.reduce((a, c) => a + width(c), 0);
+  const grid = `56px ${age18 ? `${AGE_W}px ` : ''}${cols.map((c) => `${width(c)}px`).join(' ')}`;
+  const total = 56 + ageW + cols.reduce((a, c) => a + width(c), 0);
   const tip = (c: number) => {
     const src = data.sources?.[c];
     return `${headers[c]}${src ? ` ← ${src}` : data.sources ? ' ← a rule' : ''} · click: sort · right-click: field menu · drag: move · edge: size`;
@@ -388,6 +394,7 @@ function GridTable({ layer, data, order, sort, onSort, menuExtra, cellMarks, our
           <Box sx={{ position: 'sticky', top: 0, zIndex: 2, display: 'grid', gridTemplateColumns: grid, height: 28, alignItems: 'center',
             background: T.head, borderBottom: `2px solid ${T.strong}`, fontSize: 11, fontWeight: 700, color: T.soft }}>
             <Box onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }); }} title="Right-click: field menu" sx={{ px: 1, textAlign: 'right' }}>Row</Box>
+            {age18 && <Box title="18+ item: the register asks for ID" sx={{ textAlign: 'center' }}>18+</Box>}
             {cols.map((c) => (
               <Box
                 key={c}
@@ -416,8 +423,15 @@ function GridTable({ layer, data, order, sort, onSort, menuExtra, cellMarks, our
               const r = rows[vi.index];
               return (
                 <Box key={vi.key} sx={{ position: 'absolute', top: vi.start, left: 0, right: 0, height: ROW_H, display: 'grid', gridTemplateColumns: grid, alignItems: 'center',
-                  fontSize: '0.72rem', color: T.ink, borderBottom: `1px solid ${T.line}`, bgcolor: vi.index % 2 ? T.stripe : '#fff', '&:hover': { bgcolor: T.hover } }}>
+                  fontSize: '0.72rem', color: T.ink, borderBottom: `1px solid ${T.line}`,
+                  bgcolor: age18?.rows.has(r.row) ? 'rgba(211,47,47,.10)' : vi.index % 2 ? T.stripe : '#fff', '&:hover': { bgcolor: age18?.rows.has(r.row) ? 'rgba(211,47,47,.16)' : T.hover } }}>
                   <Box sx={{ px: 1, textAlign: 'right', color: T.faint, fontVariantNumeric: 'tabular-nums' }}>{r.row}</Box>
+                  {age18 && (
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%' }}>
+                      <input type="checkbox" aria-label={`Row ${r.row} is 18+`} data-testid={`age18-row-${r.row}`} checked={age18.rows.has(r.row)}
+                        onChange={(e) => age18.toggle(r.row, e.target.checked)} style={{ width: 15, height: 15, margin: 0, cursor: 'pointer', accentColor: '#d32f2f' }} />
+                    </Box>
+                  )}
                   {cols.map((c) => {
                     const v = String(r.values[c] ?? '');
                     const key = data.keys?.[c] || '';
@@ -559,6 +573,19 @@ export default function PrepTruckPage() {
   const std = stdQ.data;
   const fin = finQ.data;
   const qc = useQueryClient();
+  // 18+ (#327): tick a line in any layer. Kept by order and row, so it lasts through Final, Send and check-in.
+  const age18Q = useQuery({ queryKey: ['age18-lines', id], queryFn: () => getAge18Lines(id as number), enabled: !!id, staleTime: 30_000 });
+  const age18 = useMemo<Age18 | undefined>(() => (id ? {
+    rows: new Set(age18Q.data?.rows ?? []),
+    toggle: (row, on) => {
+      const key = ['age18-lines', id];
+      const before = qc.getQueryData<{ rows: number[] }>(key);
+      const now = new Set(before?.rows ?? []);
+      if (on) now.add(row); else now.delete(row);
+      qc.setQueryData(key, { rows: [...now] });  // shown at once; the server's answer replaces it
+      setAge18Line(id, row, on).then((saved) => qc.setQueryData(key, saved)).catch(() => qc.setQueryData(key, before));
+    },
+  } : undefined), [id, age18Q.data, qc]);
   const [finMsg, setFinMsg] = useState('');
   const [undoStack, setUndoStack] = useState<number[]>([]);
   const [starting, setStarting] = useState(false);
@@ -717,7 +744,7 @@ export default function PrepTruckPage() {
               : !order.length ? <Box sx={{ p: 4, color: T.soft }}>No rows match the search.</Box>
                 : data && <GridTable layer={layer} data={data} order={order} sort={sort} onSort={setSort} cellMarks={cellMarks}
                   menuExtra={layer === 'standard' ? stdMenu : undefined} ours={layer !== 'raw'} empty={layer === 'standard' ? stdEmpty : layer === 'final' ? finEmpty : undefined}
-                  edit={layer === 'final' ? finEdit : undefined} />}
+                  edit={layer === 'final' ? finEdit : undefined} age18={age18} />}
     </Box>
   );
 }

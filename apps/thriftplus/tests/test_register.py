@@ -137,7 +137,6 @@ class RegisterTests(RegisterBase):
         self.assertEqual((cart['subtotal'], cart['total'], cart['thrift_credit']), ('80.00', '85.60', '0.00'))
         r = self._attach(cart['id'])
         self.assertEqual((r.status_code, r.json()['code']), (400, 'NOT_LIVE'))
-        RestrictedProduct.objects.create(product=self.lamp.product)
         self.assertEqual(self.api.post(f"/api/pos/carts/{cart['id']}/add-item/", {'sku': 'ITMTPVASE'}, format='json').status_code, 200)
         done = self._complete(cart['id'])
         self.assertEqual(done.status_code, 200, done.content)
@@ -278,18 +277,21 @@ class RegisterTests(RegisterBase):
         self.assertEqual(Cart.objects.get(pk=cart['id']).thrift_credit, D('0.00'))  # priced again
         self.assertEqual(self._complete(cart['id']).status_code, 200)
 
-    def test_18_plus_items_need_a_verified_card(self):
+    def test_18_plus_is_the_id_check_for_everyone_never_a_member_rule(self):
+        # Owner 2026-12-18 (#327; rulebook J7 "ID every time"): a guest may buy an 18+ item, and a member verified 18+
+        # is ID-checked like anyone. Payment waits for the one "ID checked" tap.
         RestrictedProduct.objects.create(product=self.lamp.product)
-        cart = self.api.post('/api/pos/carts/', {'drawer': self.drawer.pk}, format='json').json()
-        blocked = self.api.post(f"/api/pos/carts/{cart['id']}/add-item/", {'sku': 'ITMTPLAMP'}, format='json')
-        self.assertEqual((blocked.status_code, blocked.json()['code']), (400, 'AGE_RESTRICTED'))
-        self._attach(cart['id'], self.codes[1])  # Bo: not verified 18+
-        self.assertEqual(self.api.post(f"/api/pos/carts/{cart['id']}/add-item/", {'sku': 'ITMTPLAMP'}, format='json').status_code, 400)
+        cart = self._cart()  # a guest rings the 18+ lamp: nothing refuses the scan
+        self.assertEqual(cart['thrift_plus']['restricted_line_ids'], [cart['lines'][0]['id']])
+        self.assertTrue(cart['id_check']['needed'])
         self._attach(cart['id'])  # Ana: verified 18+
-        self.assertEqual(self.api.post(f"/api/pos/carts/{cart['id']}/add-item/", {'sku': 'ITMTPLAMP'}, format='json').status_code, 200)
-        self.api.post('/api/thriftplus/register/detach/', {'cart': cart['id']}, format='json')
         refused = self._complete(cart['id'])
-        self.assertEqual((refused.status_code, refused.json()['code']), (400, 'AGE_RESTRICTED'))
+        self.assertEqual((refused.status_code, refused.json()['code']), (400, 'ID_CHECK_NEEDED'))
+        self.assertEqual(self.api.post(f"/api/pos/carts/{cart['id']}/id-checked/", {}, format='json').status_code, 200)
+        self.api.post('/api/thriftplus/register/detach/', {'cart': cart['id']}, format='json')
+        done = self._complete(cart['id'])  # a guest again: the sale goes through
+        self.assertEqual(done.status_code, 200, done.content)
+        self.assertEqual(Cart.objects.get(pk=cart['id']).id_checked_by, self.clerk)
 
     def test_a_store_sale_scales_the_tag_and_the_reward_alike(self):
         cart = self._cart()

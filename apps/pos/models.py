@@ -421,6 +421,11 @@ class Cart(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='tax_exempt_carts',
     )
     tax_exempt_at = models.DateTimeField(null=True, blank=True)
+    # An 18+ item on the sale (owner 2026-12-18, #327): who tapped "ID checked" and when. Nothing from the ID is kept.
+    id_checked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='id_checked_carts',
+    )
+    id_checked_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

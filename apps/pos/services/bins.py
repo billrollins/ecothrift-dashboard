@@ -180,8 +180,15 @@ def cap_for(item) -> tuple[int, int]:
 ON_PROBLEM = ('warn', 'new', 'anyway')
 
 
-def convert(item, user, on_problem: str = 'warn'):
+AGE_18 = 'AGE_18'
+
+
+def convert(item, user, on_problem: str = 'warn', *, allow_18: bool = False):
     """Put ``item`` in THE BINS (weekly). Its Price stays; it leaves the website. Answers ``(row, how)``.
+
+    An 18+ item (owner 12-18, #327: "Blockers that do stop before print and need a manual overide would be 18+ items")
+    is refused with ``AGE_18`` whatever ``on_problem`` says, also with Print on scan. ``allow_18`` is the override:
+    one tap by any staff member, and the item's history says who.
 
     A scan with a problem (owner 12-17: "when we need to get 500 items done errors like this with no work around are
     horrible"): the tag is already a pink bin tag, the item is marked sold (often wrong, owner 11-24), or the product is
@@ -200,6 +207,10 @@ def convert(item, user, on_problem: str = 'warn'):
     if WrappedGift.objects.filter(item=item).exists():
         raise BinError(f'{item.sku} is a White Elephant gift. Unwrap it first.', 'ITEM_WRAPPED')
     existing = BinItem.objects.filter(item=item).first()
+    age_18 = is_18(item)
+    # A label again for an 18+ item already in the bins was overridden when it went in; anything that adds stops.
+    if age_18 and not allow_18 and (existing is None or on_problem == 'new'):
+        raise BinError(f'{item.sku} is an 18+ item. It was not put in THE BINS.', AGE_18)
     problem = None
     if existing is not None:
         problem = BinError(f'{item.sku} is already in THE BINS.', 'ALREADY_IN')
@@ -213,21 +224,29 @@ def convert(item, user, on_problem: str = 'warn'):
         if on_problem == 'warn':
             raise problem
         if on_problem == 'new' and problem.code != 'BINS_FULL':
-            return _add(new_copy(item, user, why=str(problem)), user), 'new'
+            return _add(new_copy(item, user, why=str(problem)), user, override_18=age_18), 'new'
         if existing is not None:
             return existing, 'anyway'
-        return _add(item, user), 'anyway'
-    return _add(item, user), 'added'
+        return _add(item, user, override_18=age_18), 'anyway'
+    return _add(item, user, override_18=age_18), 'added'
 
 
-def _add(item, user):
+def is_18(item) -> bool:
+    """The item's product is on the 18+ list (marked in Preprocessing or Processing)."""
+    from apps.thriftplus.services.restricted import is_18 as product_is_18
+
+    return product_is_18(item.product_id)
+
+
+def _add(item, user, *, override_18: bool = False):
     from apps.inventory.models import ItemHistory
     from apps.pos.models import BinItem
 
     with transaction.atomic():
         row = BinItem.objects.create(item=item, created_by=user)
-        ItemHistory.objects.create(item=item, event_type='note', old_value='', new_value='THE BINS',
-                                   note='Put in THE BINS (weekly)', created_by=user)
+        ItemHistory.objects.create(
+            item=item, event_type='note', old_value='', new_value='THE BINS', created_by=user,
+            note='Put in THE BINS (weekly): 18+ item, overridden' if override_18 else 'Put in THE BINS (weekly)')
     return row
 
 

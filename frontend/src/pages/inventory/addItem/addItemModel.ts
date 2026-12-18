@@ -54,6 +54,8 @@ export interface CheckInForm extends RestorationRequestForm {
   /** Where the retail came from: the product's own usual retail, an estimate (AI or a similar product), or typed. */
   retailFrom: 'product' | 'estimate' | 'typed' | '';
   notes: string;
+  /** 18+ (#327), for a new product: it is marked when the check-in makes it. A product on file is marked at once. */
+  age18?: boolean;
 }
 
 export function money(value: string | null | undefined): number | null {
@@ -124,6 +126,7 @@ export function buildCheckInPayload(picked: PickedProduct, form: CheckInForm): A
   if (form.destination === 'restoration') {
     payload.restoration = requestPayload(form);
   }
+  if (picked.kind === 'new' && form.age18) payload.age_18 = true;
   return payload;
 }
 
