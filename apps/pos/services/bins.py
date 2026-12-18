@@ -133,6 +133,37 @@ def find(code: str):
     return BinItem.objects.select_related('item__product').filter(item__sku__iexact=code[len(PREFIX):]).first()
 
 
+def units_of(item) -> int:
+    """Unsold units of the item's product (the item itself counts); 1 for an item with no product."""
+    from apps.inventory.models import Item
+
+    if not item.product_id:
+        return 1
+    return Item.objects.filter(product_id=item.product_id).exclude(status='sold').count()
+
+
+# The bin guidelines (owner 12-18: "We want to know if this is a good item to bin ... these should not BLOCK just be
+# guidelines"). Dash marks the three it can tell from data; theft risk, fragile and 18+ are reminders on the page.
+HIGH_PRICE = Decimal('50')    # "not a specialized or super high dollar item": a Price from $50 ... (guessed 12-18)
+HIGH_RETAIL = Decimal('150')  # ... or a Retail from $150 (guessed 12-18)
+
+
+def guide(item) -> dict:
+    """What Dash can tell about the bin guidelines for ``item``. Facts for the converter's panel only: nothing here
+    ever refuses a scan or a label.
+
+    - ``condition``: the item's condition (``new`` goes against "not new if possible"; ``unknown`` says nothing);
+    - ``units``: unsold units of its product, the count the cap uses ("several identical"; 1 goes against it);
+    - ``high``: ``price`` when the Price is $50 or more, else ``retail`` when the Retail is $150 or more, else ``''``.
+    """
+    price, retail = Decimal(item.price or 0), Decimal(item.retail or 0)
+    return {
+        'condition': item.condition or 'unknown',
+        'units': units_of(item),
+        'high': 'price' if price >= HIGH_PRICE else 'retail' if retail >= HIGH_RETAIL else '',
+    }
+
+
 def cap_for(item) -> tuple[int, int]:
     """(in the bins now, most allowed) for the item's product: max(10, 10% of its unsold units)."""
     from apps.inventory.models import Item
@@ -140,7 +171,7 @@ def cap_for(item) -> tuple[int, int]:
 
     if not item.product_id:
         return 0, 10
-    units = Item.objects.filter(product_id=item.product_id).exclude(status='sold').count()
+    units = units_of(item)
     now = (BinItem.objects.filter(item__product_id=item.product_id).exclude(item__status='sold')
            .exclude(item_id=item.pk).count())
     return now, max(10, math.ceil(units * 0.10))

@@ -154,6 +154,21 @@ class BinsRegisterTests(TestCase):
         self._add()
         self.assertEqual(why_as_is(self.item, price=Decimal('40')), 'THE BINS: final sale.')
 
+    def test_guidelines_are_facts_and_never_block(self):  # owner 12-18: "these should not BLOCK just be guidelines"
+        get = lambda: self.client.get('/api/pos/bins/item/', {'code': self.item.sku}).json()['guide']  # noqa: E731
+        self.assertEqual(get(), {'condition': 'unknown', 'units': 1, 'high': ''})
+        Item.objects.create(sku='ITM0999323', product=self.product, price=Decimal('12'), status='on_shelf')
+        Item.objects.create(sku='ITM0999324', product=self.product, price=Decimal('12'), status='sold')
+        self.item.condition, self.item.price = 'new', Decimal('50.00')
+        self.item.save()
+        self.assertEqual(get(), {'condition': 'new', 'units': 2, 'high': 'price'})
+        self.item.price, self.item.retail = Decimal('49.99'), Decimal('150.00')
+        self.item.save()
+        self.assertEqual(get()['high'], 'retail')
+        data = self._add()  # new, a high Retail: it still goes in, and the answer carries the same facts
+        self.assertTrue(data['in_bins'])
+        self.assertEqual(data['guide'], {'condition': 'new', 'units': 2, 'high': 'retail'})
+
     def test_cap_per_product(self):
         for n in range(10):
             BinItem.objects.create(item=Item.objects.create(sku=f'ITM08{n:05d}', product=self.product,

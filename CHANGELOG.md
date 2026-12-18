@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.378.1] -->
-<!-- Last reviewed: 2026-12-18 (2.378.1) -->
+<!-- Line 1 release: ## [2.379.0] -->
+<!-- Last reviewed: 2026-12-18 (2.379.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,20 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.379.0] - 2026-12-18
+
+User-facing theme: **THE BINS: the six bin guidelines on the converter**
+
+> **For Bill:** THE BINS page now shows what makes a good bin item, above the scan box: not new, one of several, not high dollar or specialized, not a theft risk, not fragile, not 18+. Scan an item and Dash marks the three it can tell: green fits, amber goes against it (condition New, only 1 unit, Price $50 or more or Retail $150 or more). Nothing is blocked; scanning and Print on scan work as before.
+
+### Added
+
+- **THE BINS** (Dash Update #322, owner 12-18): a guidelines band on the converter (`BinGuidelines.tsx`), six equal boxes that never change size. `bins.guide(item)` answers condition, unsold units of the product and whether the Price ($50+) or Retail ($150+) is high; `/pos/bins/item/` and `/pos/bins/add/` carry it as `guide`. Guidelines only: `bins.convert` is unchanged. 18+ is a reminder until row #327.
+
+### Tests
+
+- `apps/pos/tests/test_bins.py` (19 pass), `BinGuidelines.test.tsx` (3).
 
 ## [2.378.1] - 2026-12-18
 

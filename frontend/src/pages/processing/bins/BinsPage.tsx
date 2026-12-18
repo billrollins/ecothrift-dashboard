@@ -32,6 +32,7 @@ import { LOAD_PINK, printBinTag } from '../../../printing/binTag';
 import { usePrintPrefs } from '../../../printing/usePrintPrefs';
 import { cardFor, labelWords } from '../../../printing/workspace';
 import { usePrinterCards } from '../../../components/printing/useWorkspace';
+import { BinGuidelines } from './BinGuidelines';
 
 const DAYS = ['Fri', 'Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu'];
 const PINK = '#e0267d';
@@ -138,11 +139,18 @@ function WeekTable({ week, today }: { week: BinDay[] | null; today: string }) {
   );
 }
 
-function AddPanel({ today, prefs, covered }: { today: string; prefs: BinPrefs; covered: boolean }) {
+function AddPanel({ today, prefs, covered, onItem }: {
+  today: string; prefs: BinPrefs; covered: boolean; onItem: (item: BinItemInfo | null) => void;
+}) {
   const qc = useQueryClient();
   const scanRef = useRef<HTMLInputElement>(null);
   const [code, setCode] = useState('');
-  const [item, setItem] = useState<BinItemInfo | null>(null);
+  const [item, setItemState] = useState<BinItemInfo | null>(null);
+  // The page shows the bin guidelines for the item on screen (BinGuidelines).
+  const setItem = (next: BinItemInfo | null) => {
+    setItemState(next);
+    onItem(next);
+  };
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [rows, setRows] = useState<ScanRow[]>([]);
@@ -321,6 +329,7 @@ export default function BinsPage() {
   const [prefs, setPrefsState] = useState<BinPrefs>(readBinPrefs);
   const { prefs: print } = usePrintPrefs();
   const [printing, setPrinting] = useState(false);
+  const [scanned, setScanned] = useState<BinItemInfo | null>(null);
   const cards = usePrinterCards();
   const pink = cards && cardFor('weekly_bins', cards);
   const noPink = !!cards && !pink;
@@ -373,8 +382,9 @@ export default function BinsPage() {
         </Stack>
       </PageHead>
       <PrintingDialog open={printing} onClose={() => setPrinting(false)} />
+      <BinGuidelines item={scanned} />
       <Stack direction="row" spacing={2} alignItems="stretch">
-        <AddPanel today={data?.day ?? ''} prefs={prefs} covered={printing} />
+        <AddPanel today={data?.day ?? ''} prefs={prefs} covered={printing} onItem={setScanned} />
         <Paper variant="outlined" sx={{ p: 2, flex: 1, minWidth: 0 }}>
           <Typography variant="h6" fontWeight={800}>In THE BINS ({data?.count ?? 0})</Typography>
           <Box sx={{ height: 640, overflow: 'auto', mt: 1 }}>

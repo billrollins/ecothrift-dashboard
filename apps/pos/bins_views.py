@@ -28,7 +28,7 @@ def _info(item) -> dict:
         'sku': item.sku, 'title': item.product.title if item.product_id else '', 'price': f'{item.price:.2f}',
         'retail': f'{item.retail:.2f}' if item.retail is not None else None, 'status': item.status,
         'in_bins': row is not None, 'week': bins.ladder(item), 'tag': bins.tag_data(item),
-        'product_in_bins': now, 'product_most': most,
+        'product_in_bins': now, 'product_most': most, 'guide': bins.guide(item),
     }
 
 

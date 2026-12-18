@@ -17,6 +17,16 @@ export interface BinDay {
   non_member: string;
 }
 
+/** What Dash can tell about the bin guidelines (owner 12-18; guidelines, never blockers): `bins.guide` in Dash. */
+export interface BinGuide {
+  /** new, like_new, very_good, good, fair, salvage or unknown. */
+  condition: string;
+  /** Unsold units of the item's product (the count the cap uses). */
+  units: number;
+  /** Why it counts as high dollar: its Price, its Retail, or '' when it does not. */
+  high: 'price' | 'retail' | '';
+}
+
 /** The scanned item: its week of bin prices and whether it is in THE BINS. */
 export interface BinItemInfo {
   sku: string;
@@ -29,6 +39,7 @@ export interface BinItemInfo {
   tag: BinTagData;
   product_in_bins: number;
   product_most: number;
+  guide?: BinGuide;
 }
 
 export interface BinRow {
