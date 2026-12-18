@@ -32,6 +32,8 @@ Newest first. One row per ship (`ship.md`) and per deploy (`deploy.md`). A deplo
 
 | Date | Event | Version | Commit | Heroku release | Machine | Session |
 |---|---|---|---|---|---|---|
+| 2026-12-18 | ship | v2.380.1 | (this version's commit) | — | Bench | Eco-Thrift - Mainline |
+| 2026-12-18 | deploy | v2.380.0 | 9a4233a1 | v783 | Bench | Eco-Thrift - Mainline |
 | 2026-12-18 | ship | v2.380.0 | (this version's commit) | — | Bench | Eco-Thrift - Mainline |
 | 2026-12-18 | deploy | v2.379.2 | 8d6e845a | v782 | Bench | Eco-Thrift - Mainline |
 | 2026-12-18 | ship | v2.379.2 | (this version's commit) | — | Bench | Eco-Thrift - Mainline |

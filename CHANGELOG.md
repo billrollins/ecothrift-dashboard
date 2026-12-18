@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.380.0] -->
-<!-- Last reviewed: 2026-12-18 (2.380.0) -->
+<!-- Line 1 release: ## [2.380.1] -->
+<!-- Last reviewed: 2026-12-18 (2.380.1) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,16 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.380.1] - 2026-12-18
+
+User-facing theme: **THE BINS: "In THE BINS" is never cut off**
+
+> **For Bill:** On THE BINS page, "In THE BINS" now sits beside the item's name under the scan box, so it is never cut off on an expensive item.
+
+### Fixed
+
+- **THE BINS** (Dash Update #322): the scanned item's "In THE BINS" mark is on the title line and never shortens; the Price and Retail line no longer pushes it out of view. `BinsPage.tsx` only.
 
 ## [2.380.0] - 2026-12-18
 

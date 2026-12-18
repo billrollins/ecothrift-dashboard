@@ -303,10 +303,18 @@ function AddPanel({ today, prefs, covered, onItem }: {
       <Box sx={{ height: 52, mt: 1.5 }}>
         {error ? <Alert severity="error" sx={{ py: 0 }}>{error}</Alert> : item ? (
           <Box>
-            <Typography fontWeight={700} noWrap>{item.title || item.sku}</Typography>
+            {/* "In THE BINS" sits at the end of the title line and never shortens: on the grey line a four-digit Price
+                and Retail pushed it out of view. The title shortens instead. */}
+            <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1 }}>
+              <Typography fontWeight={700} noWrap sx={{ flex: 1, minWidth: 0 }}>{item.title || item.sku}</Typography>
+              {item.in_bins ? (
+                <Typography variant="body2" fontWeight={800} noWrap data-testid="bins-in-mark" sx={{ flexShrink: 0, color: PINK }}>
+                  In THE BINS
+                </Typography>
+              ) : null}
+            </Box>
             <Typography variant="body2" color="text.secondary" noWrap>
               {item.sku} · Price {formatCurrency(item.price)} · Retail {item.retail ? formatCurrency(item.retail) : 'none (2 x Price)'}
-              {item.in_bins ? ' · in THE BINS' : ''}
             </Typography>
           </Box>
         ) : <Typography color="text.secondary">Scan an item to see its week.</Typography>}

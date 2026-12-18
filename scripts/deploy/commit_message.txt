@@ -1,25 +1,11 @@
-v2.380.0 — 18+ items: mark them, ID check at the register, stop before a bin label
+v2.380.1 — THE BINS: In THE BINS is never cut off
 
-User-facing theme: **18+ items: marked in Preprocessing and Processing, an ID check at the register, and a stop before a bin label**
+User-facing theme: **THE BINS: "In THE BINS" is never cut off**
 
-> **For Bill:** Staff can now mark an item 18+: a tick on its line in Preprocessing, or the 18+ button in the check-in window and in Add item. The mark is on the product, so every identical unit has it. At the register the line turns red and Check ID comes up when the item is rung up; payment waits for one tap on ID checked, once per sale, and the sale keeps who tapped. It works for members and non-members on every register. In THE BINS an 18+ item stops before the label prints, also with Print on scan; one tap on Put in anyway overrides it and the item's history says who. X-rated White Elephant tags are not included yet: that part is built but switched off until you say yes (they sell about 100 times on a Saturday). This replaces the old rule that only a Thrift+ member verified 18+ could buy an 18+ item.
+> **For Bill:** On THE BINS page, "In THE BINS" now sits beside the item's name under the scan box, so it is never cut off on an expensive item.
 
-### Added
+### Fixed
 
-- **18+ mark** (Dash Update #327, owner 12-18): one list, `thriftplus.RestrictedProduct`. New `thriftplus.RestrictedLine` (order + row number) holds a mark set in Preprocessing before the line has a product; check-in carries it to the product (`thriftplus/services/restricted.py`, `processing_ops._check_in_processing_row`). `GET/POST /inventory/age18/` (a product) and `/inventory/age18/lines/` (an order's lines), staff only. Screens: an 18+ column in the Preprocessing grid (`PrepTruckPage.tsx`), `Age18Toggle` in the check-in window and Add item (a known product saves at once; a new product is marked at check-in via `age_18`).
-- **Register ID check**: `Cart.id_checked_by` / `id_checked_at`; `pos/services/id_check.py`; `POST /pos/carts/<id>/id-checked/`; the sale carries `id_check` (18+ line ids, needed, who, when). `complete` refuses with `ID_CHECK_NEEDED` until the tap. `IdCheckDialog` on the register: a scanner's Enter never counts as the tap. Built but off, waiting for the owner: X-rated White Elephant lines (`SpecialItem.tag_cheeky`) count as 18+ lines only when the AppSetting `pos.id_check_x_white_elephant` is true (no row = off). The refusal's words tell a register screen opened before this release to refresh.
-- **THE BINS**: `bins.convert(..., allow_18=False)` refuses an 18+ item with `AGE_18` whatever the problem choice is; `allow_18` is the override and writes "18+ item, overridden" with the user on the item's history. `/pos/bins/item/` and `/pos/bins/add/` carry `age_18`; the Not 18+ guideline box lights from it; the scan row shows 18+ stopped with Put in anyway, and the big button becomes the override.
-
-### Changed
-
-- **Thrift+ register rule removed**: `register.check_item` and the `AGE_RESTRICTED` refusal are gone (a guest with ID was refused; other registers checked nothing). Every register now uses the ID check above (rulebook J7). Thrift+ > Register wording updated.
-
-### Migrations
-
-- `pos.0059_id_check`, `thriftplus.0036_restricted_line` (both add only).
-
-### Tests
-
-- `apps/pos/tests/test_id_check.py` (6), `apps/inventory/tests/test_age18.py` (6), `apps/pos/tests/test_bins.py` (+2), `apps/thriftplus/tests/test_register.py`; `TerminalPage.idcheck.test.tsx` (4), `Age18Toggle.test.tsx` (2), `BinsPage.age18.test.tsx` (2), `BinGuidelines.test.tsx` (+1).
+- **THE BINS** (Dash Update #322): the scanned item's "In THE BINS" mark is on the title line and never shortens; the Price and Retail line no longer pushes it out of view. `BinsPage.tsx` only.
 
 Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
