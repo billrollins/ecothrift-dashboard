@@ -131,6 +131,7 @@ import type { DeliveryAddressSuggestion } from '../../api/pos.api';
 import { localPrintService, printErrorMessage } from '../../services/localPrintService';
 import type { CardPreview, Cart, CartLine, Drawer, PaymentMethod, POSDeviceConfig, Register } from '../../types/pos.types';
 import { deriveTerminalState } from './terminalState';
+import { useScanFocus } from './useScanFocus';
 import { testTerminalDeviceConfig } from '../../utils/testTerminal';
 import type { CountCheck, DenominationBreakdown } from '../../types/pos.types';
 import {
@@ -445,6 +446,9 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
     userId: user?.id,
     sharedDrawer: testMode,
   });
+  // The one focus rule (#329): the scan box has the focus whenever nothing else rightly holds it, after any window,
+  // button, pink tag, Thrift+ member step, or a return to this page. No more hand-placed focus calls.
+  useScanFocus(skuInputRef, terminalState === 'ready' || terminalState === 'active_sale');
 
   const markRegisterActivity = useCallback(() => {
     if (registerId != null) writeLastActivity(registerId, new Date().toISOString());
@@ -597,8 +601,14 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
     const input = skuFromScan(skuInput); // a Thrift+ Perks tag's QR link scans as its SKU
     if (!input) return;
     // The same scan again (Enter pressed twice, a re-scan) while the first is still on its way: the first one adds it.
-    if (scanInFlightRef.current === input) return;
+    if (scanInFlightRef.current === input) {
+      setSkuInput('');
+      return;
+    }
     scanInFlightRef.current = input;
+    // The box empties the moment the scan is taken (#329): the next scan can start while this one is on its way, and
+    // this one's answer never wipes it.
+    setSkuInput('');
     try {
       let activeCart = cart ?? cartRef.current;
       if (!activeCart) {
@@ -644,8 +654,6 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
           if (pending) setMemberDialog({ open: true, personId: pending.person_id });
           else enqueueSnackbar(thriftErrorMessage(err), { variant: 'error' });
         }
-        setSkuInput('');
-        skuInputRef.current?.focus();
         return;
       }
 
@@ -666,15 +674,12 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
             sku: parsed.sku,
             title: parsed.title,
           });
-          setSkuInput('');
           return;
         }
         enqueueSnackbar(parsed.message, {
           variant: snackbarVariantForPosAddItemError(parsed.kind),
         });
       }
-      setSkuInput('');
-      skuInputRef.current?.focus();
     } finally {
       scanInFlightRef.current = '';
     }
@@ -804,7 +809,6 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
         setUnscannableDialogOpen(false);
         setManualDescription(DEFAULT_MANUAL_LINE_TITLE);
         setManualUnitPrice(DEFAULT_MANUAL_LINE_PRICE);
-        skuInputRef.current?.focus();
       } catch {
         enqueueSnackbar('Failed to add line', { variant: 'error' });
       }
@@ -890,7 +894,6 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
         if (!updated) return;
         commitCart(updated as unknown as Cart);
         setDiscountDialogOpen(false);
-        skuInputRef.current?.focus();
       } catch (err: unknown) {
         const detail =
           (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ??
@@ -1144,11 +1147,7 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
         commitCart(updated as unknown as Cart);
         setDeliveryDialogOpen(false);
         setEditingDeliveryLineId(null);
-        if (scheduleLater) {
-          setDeliveryUnscheduledReminderOpen(true);
-        } else {
-          skuInputRef.current?.focus();
-        }
+        if (scheduleLater) setDeliveryUnscheduledReminderOpen(true);
       } catch (err: unknown) {
         const detail =
           (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ??
@@ -1631,7 +1630,6 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
       enqueueSnackbar('Could not save the ID check. Tap it again.', { variant: 'error' });
     } finally {
       setIdCheckBusy(false);
-      skuInputRef.current?.focus();
     }
   };
   const payByCard = () => {
@@ -2363,7 +2361,6 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
                     sx={{ mt: 0.5 }}
                     onClick={() => {
                       setReringArmed((v) => !v);
-                      skuInputRef.current?.focus();
                     }}
                   >
                     {reringArmed ? 'Cancel re-ring' : 'Re-ring as a member'}
@@ -2861,7 +2858,6 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
         open={!!soldScanDialog}
         onClose={() => {
           setSoldScanDialog(null);
-          skuInputRef.current?.focus();
         }}
         maxWidth="sm"
         fullWidth
@@ -2887,7 +2883,6 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
           <Button
             onClick={() => {
               setSoldScanDialog(null);
-              skuInputRef.current?.focus();
             }}
           >
             Cancel
@@ -2908,7 +2903,6 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
               } catch {
                 enqueueSnackbar('Could not create resale copy. Try again.', { variant: 'error' });
               }
-              skuInputRef.current?.focus();
             }}
           >
             {addResaleCopyMutation.isPending ? 'Working…' : 'Create copy and add to cart'}
@@ -2920,7 +2914,6 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
         open={unscannableDialogOpen}
         onClose={() => {
           setUnscannableDialogOpen(false);
-          skuInputRef.current?.focus();
         }}
         maxWidth="xs"
         fullWidth
@@ -2997,7 +2990,6 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
               type="button"
               onClick={() => {
                 setUnscannableDialogOpen(false);
-                skuInputRef.current?.focus();
               }}
             >
               Cancel
@@ -3019,7 +3011,6 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
         pending={addDiscountMutation.isPending}
         onClose={() => {
           setDiscountDialogOpen(false);
-          skuInputRef.current?.focus();
         }}
         onSubmit={handleSubmitDiscount}
       />
@@ -3029,7 +3020,6 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
         onClose={() => {
           setDeliveryDialogOpen(false);
           setEditingDeliveryLineId(null);
-          skuInputRef.current?.focus();
         }}
         maxWidth="sm"
         fullWidth
@@ -3279,7 +3269,6 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
               onClick={() => {
                 setDeliveryDialogOpen(false);
                 setEditingDeliveryLineId(null);
-                skuInputRef.current?.focus();
               }}
             >
               Cancel
@@ -3310,7 +3299,6 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
         open={deliveryUnscheduledReminderOpen}
         onClose={() => {
           setDeliveryUnscheduledReminderOpen(false);
-          skuInputRef.current?.focus();
         }}
         maxWidth="sm"
         fullWidth
@@ -3342,7 +3330,6 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
             variant="contained"
             onClick={() => {
               setDeliveryUnscheduledReminderOpen(false);
-              skuInputRef.current?.focus();
             }}
           >
             Got it
@@ -3470,7 +3457,6 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
         personId={memberDialog.personId}
         onClose={() => {
           setMemberDialog({ open: false, personId: null });
-          skuInputRef.current?.focus();
         }}
         cart={cart}
         ensureCart={ensureSale}
@@ -3488,7 +3474,6 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
         open={thriftSignupOpen}
         onClose={() => {
           setThriftSignupOpen(false);
-          skuInputRef.current?.focus();
         }}
         cart={cart}
         lastSale={lastSale?.live && Date.now() - lastSale.at < RERING_WINDOW_MS ? lastSale : null}
@@ -3503,7 +3488,6 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
         onClose={() => {
           setReturnOpen(false);
           markRegisterActivity(); // a return is the register at work: the idle prompt starts counting again
-          skuInputRef.current?.focus();
         }}
       />
       <ReturnsPopup
@@ -3511,7 +3495,6 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
         note={returnsPopup?.note}
         onClose={() => {
           setReturnsPopup(null);
-          skuInputRef.current?.focus();
         }}
       />
 
@@ -3523,7 +3506,6 @@ export default function TerminalPage({ testRegister }: { testRegister?: Register
         onChecked={() => void idChecked()}
         onLater={() => {
           setIdCheckOpen(false);
-          skuInputRef.current?.focus();
         }}
       />
 

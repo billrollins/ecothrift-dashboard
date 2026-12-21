@@ -1,4 +1,28 @@
-<!-- Line 1 release: ## [2.380.1] -->
+<!-- Line 1 release: ## [2.380.2] -->
+<!-- Last reviewed: 2026-12-21 (2.380.2) -->
+# Changelog
+
+All notable changes to this project are documented here at the **version level**.
+Commit-level detail belongs in commit messages, not here.
+
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+Versioning follows [Semantic Versioning](https://semver.org/).
+
+---
+
+## [Unreleased]
+
+## [2.380.2] - 2026-12-21
+
+User-facing theme: **Register: the scan box always gets the focus back**
+
+> **For Bill:** Scan, use any window (pink tag, Thrift+ member, discount, cash, void, return), close it any way: the next scan goes straight into the box. Reload the register page once to get it.
+
+### Fixed
+
+- **Register: the scan box always gets the focus back** (Dash Update #329, Bill 2026-12-21). One rule (`pages/pos/useScanFocus.ts`) replaces 22 hand-placed focus calls: after any window closes (its button, Cancel, Escape, a click outside, closing by itself after it saved), after the pink tag and every Thrift+ member step, after any button click, after leaving the page and coming back, and when the browser window or tab is shown again, the cursor is back in the scan box. It never takes the focus from a box being typed in or from an open window, and Tab still moves through the page. A scan that starts while the focus is on a button or on a closing window lands whole in the scan box, and a second scan typed while a slow first one is on its way is no longer wiped. `TerminalPage.tsx`, `useScanFocus.ts` and tests only; nothing on screen changes.
+
+## [2.380.1] -->
 <!-- Last reviewed: 2026-12-18 (2.380.1) -->
 # Changelog
 

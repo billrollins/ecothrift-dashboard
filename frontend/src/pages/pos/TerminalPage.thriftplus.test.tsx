@@ -14,6 +14,9 @@ import type { Cart, ThriftPlusCartBlock } from '../../types/pos.types';
 const m = vi.hoisted(() => ({
   refresh: vi.fn(),
   complete: vi.fn(),
+  manual: vi.fn(),
+  addItem: vi.fn(),
+  detach: vi.fn(),
   cart: null as unknown,
 }));
 
@@ -31,7 +34,7 @@ vi.mock('../../hooks/usePOS', async (importOriginal) => {
       },
       isLoading: false,
     }),
-    useCreateCart: mutation, useAddItemToCart: mutation, useAddManualLineToCart: mutation, useAddAssemblyToCart: mutation,
+    useCreateCart: mutation, useAddItemToCart: () => ({ mutateAsync: m.addItem, isPending: false }), useAddManualLineToCart: () => ({ mutateAsync: m.manual, isPending: false }), useAddAssemblyToCart: mutation,
     useAddDiscountToCart: mutation, useAddDeliveryToCart: mutation, useAddResaleCopyToCart: mutation, useSetCartLineSale: mutation,
     useSyncCartSale: mutation, useSetLaborDayOverride: mutation, useUpdateCartLine: mutation, useRemoveCartLine: mutation,
     useVoidCart: mutation, useOpenDrawer: mutation, useOpenTrainingDrawer: mutation, useDrawerTakeover: mutation,
@@ -67,6 +70,7 @@ vi.mock('../../api/thriftplusRegister.api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/thriftplusRegister.api')>()),
   getThriftRegisterStatus: async () => ({ live: true }),
   refreshCart: m.refresh,
+  detachThriftCard: m.detach,
   getMemberCard: async () => ({
     person: {
       person_id: 5, account_id: 1, first_name: 'Ana', last_name: 'Bell', name: 'Ana Bell', email: '', joined_at: '', code_last4: '0008',
@@ -138,6 +142,9 @@ beforeEach(() => {
   })) as unknown as typeof window.matchMedia;
   m.refresh.mockReset();
   m.complete.mockReset();
+  m.manual.mockReset();
+  m.addItem.mockReset();
+  m.detach.mockReset();
   m.cart = cartWith(block());
 });
 
@@ -178,6 +185,7 @@ describe('Returns on the Register (#71, Bill 2026-11-04)', () => {
     expect(within(win).getByTestId('returns-search')).toHaveFocus();
     await user.click(within(win).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByTestId('return-window')).not.toBeInTheDocument());
+    await waitFor(() => expect(scanBox()).toHaveFocus());
   });
 
   it('?return=1 (the old /pos/returns address) opens it, and the address is tidied', async () => {
@@ -332,5 +340,76 @@ describe('Cash, Card, Split (Bill, 2026-11-02)', () => {
     await user.click(await screen.findByTestId('pay-cash'));
     expect(await screen.findByTestId('cash-summary')).toHaveTextContent('Received $0.00');
     expect(m.complete).not.toHaveBeenCalled();
+  });
+});
+
+// The one focus rule (Bill 2026-12-21, #329): after the pink tag and the Thrift+ member steps, the scan box has the focus.
+const scanBox = () => screen.getByPlaceholderText('Scan a SKU or a Thrift+ member QR');
+
+describe('The scan box gets the focus back (#329)', () => {
+  it('after a pink tag is added', async () => {
+    const user = userEvent.setup();
+    m.manual.mockResolvedValue(cartWith(block()));
+    renderTerminal();
+    await waitFor(() => expect(scanBox()).toHaveFocus());
+    await user.click(screen.getByRole('button', { name: /Pink tag/ }));
+    await waitFor(() => expect(screen.getByLabelText('Description')).toHaveFocus());
+    await user.click(screen.getByRole('button', { name: 'OK' }));
+    expect(m.manual).toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByLabelText('Description')).not.toBeInTheDocument());
+    await waitFor(() => expect(scanBox()).toHaveFocus());
+  });
+
+  it('after the pink tag window is cancelled', async () => {
+    const user = userEvent.setup();
+    renderTerminal();
+    await user.click(await screen.findByRole('button', { name: /Pink tag/ }));
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(scanBox()).toHaveFocus());
+  });
+
+  it('after the Thrift+ member card is closed with Done or Escape', async () => {
+    const user = userEvent.setup();
+    renderTerminal();
+    await user.click(await screen.findByTestId('thrift-member-button'));
+    await screen.findByTestId('member-card-name');
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(scanBox()).toHaveFocus());
+
+    await user.click(screen.getByTestId('thrift-member-open'));
+    await screen.findByTestId('member-card-name');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByTestId('thrift-member-dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(scanBox()).toHaveFocus());
+  });
+
+  it('after the member is removed from the sale', async () => {
+    const user = userEvent.setup();
+    m.detach.mockResolvedValue(cartWith(null));
+    renderTerminal();
+    await user.click(await screen.findByTestId('thrift-member-button'));
+    await user.click(await screen.findByRole('button', { name: 'Remove from sale' }));
+    expect(m.detach).toHaveBeenCalledWith(3);
+    await waitFor(() => expect(screen.queryByTestId('thrift-member-dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(scanBox()).toHaveFocus());
+  });
+});
+
+describe('A scan is never lost (#329)', () => {
+  it('a second scan typed while the first is still on its way stays in the box', async () => {
+    const user = userEvent.setup();
+    let answer: (cart: Cart) => void = () => undefined;
+    m.addItem.mockImplementation(() => new Promise<Cart>((resolve) => { answer = resolve; }));
+    renderTerminal();
+    await waitFor(() => expect(scanBox()).toHaveFocus());
+    await user.keyboard('SKU0001{Enter}');
+    expect(m.addItem).toHaveBeenCalledWith({ cartId: 3, sku: 'SKU0001' });
+    expect(scanBox()).toHaveValue('');
+    await user.keyboard('SKU0002');
+    answer(cartWith(block()));
+    await waitFor(() => expect(m.addItem).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(scanBox()).toHaveValue('SKU0002');
+    expect(scanBox()).toHaveFocus();
   });
 });

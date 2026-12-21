@@ -1,11 +1,11 @@
-v2.380.1 — THE BINS: In THE BINS is never cut off
+v2.380.2 — Register: the scan box always gets the focus back
 
-User-facing theme: **THE BINS: "In THE BINS" is never cut off**
+User-facing theme: **Register: the scan box always gets the focus back**
 
-> **For Bill:** On THE BINS page, "In THE BINS" now sits beside the item's name under the scan box, so it is never cut off on an expensive item.
+> **For Bill:** Scan, use any window (pink tag, Thrift+ member, discount, cash, void, return), close it any way: the next scan goes straight into the box. Reload the register page once to get it.
 
 ### Fixed
 
-- **THE BINS** (Dash Update #322): the scanned item's "In THE BINS" mark is on the title line and never shortens; the Price and Retail line no longer pushes it out of view. `BinsPage.tsx` only.
+- **Register: the scan box always gets the focus back** (Dash Update #329, Bill 2026-12-21). One rule (`pages/pos/useScanFocus.ts`) replaces 22 hand-placed focus calls: after any window closes (its button, Cancel, Escape, a click outside, closing by itself after it saved), after the pink tag and every Thrift+ member step, after any button click, after leaving the page and coming back, and when the browser window or tab is shown again, the cursor is back in the scan box. It never takes the focus from a box being typed in or from an open window, and Tab still moves through the page. A scan that starts while the focus is on a button or on a closing window lands whole in the scan box, and a second scan typed while a slow first one is on its way is no longer wiped. `TerminalPage.tsx`, `useScanFocus.ts` and tests only; nothing on screen changes.
 
 Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>

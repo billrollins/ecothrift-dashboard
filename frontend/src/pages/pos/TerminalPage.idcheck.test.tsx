@@ -135,6 +135,8 @@ describe('18+ items at the register (#327)', () => {
     renderTerminal();
     await user.click(await screen.findByTestId('id-check-later'));
     await waitFor(() => expect(screen.queryByTestId('id-check-dialog')).not.toBeInTheDocument());
+    // #329: the scan box has the focus again for the next item.
+    await waitFor(() => expect(screen.getByPlaceholderText('Scan or type SKU')).toHaveFocus());
     await user.click(screen.getByTestId('pay-cash'));
     expect(await screen.findByTestId('id-check-dialog')).toBeInTheDocument();
     expect(screen.queryByTestId('cash-hundreds')).not.toBeInTheDocument();
