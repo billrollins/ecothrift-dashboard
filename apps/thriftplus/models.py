@@ -289,8 +289,9 @@ class RewardRun(models.Model):
 class ItemReward(models.Model):
     """
     One floor item's reward: what a member takes off the tag price. Written only by the nightly
-    recompute (``services/rewards.py``), which never lowers it (a retag below the reward is the
-    one exception, and is logged). A guest always pays the tag.
+    recompute (``services/rewards.py``), which never lowers it (a markdown is the one exception,
+    and is logged), and by ``rewards.reset_now`` (Quick reprice "% off retail", #328). A guest
+    always pays the tag.
     """
 
     STATUS_WAITING = 'waiting'

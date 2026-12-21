@@ -28,6 +28,7 @@ import {
 import LocalOffer from '@mui/icons-material/LocalOffer';
 import CheckCircleOutline from '@mui/icons-material/CheckCircleOutline';
 import ArrowDownward from '@mui/icons-material/ArrowDownward';
+import ArrowUpward from '@mui/icons-material/ArrowUpward';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import { useSnackbar } from 'notistack';
 import {
@@ -35,6 +36,7 @@ import {
   quickReprice,
   duplicateItemForResale,
   markSoldItemOnShelf,
+  type QuickRepriceType,
 } from '../../api/inventory.api';
 import type { Item, ItemStatus } from '../../types/inventory.types';
 import { printPriceTags } from '../../printing/printTags';
@@ -62,6 +64,28 @@ interface RepriceResult {
   new_price: string;
   discount_amount: string;
   discount_type: string;
+  discount_value?: string;
+  retail?: string | null;
+  thriftbucks?: string | null;
+}
+
+/** The three choices: % off the Price, $ off the Price, and the Price set to % off Retail (#328). */
+const MODE_LABELS: Record<QuickRepriceType, string> = {
+  percent: '% off',
+  fixed: '$ off',
+  retail_percent: '% off retail',
+};
+const MODE_DEFAULT: Record<QuickRepriceType, string> = { percent: '10', fixed: '5', retail_percent: '40' };
+const MODE_CHIPS: Record<QuickRepriceType, string[]> = {
+  percent: ['10', '25', '50'],
+  fixed: ['1', '5', '10'],
+  retail_percent: ['30', '40', '50'],
+};
+const isPercentMode = (mode: QuickRepriceType) => mode !== 'fixed';
+
+/** Signed money: "−$5.00" for a cut, "+$4.00" when the Price went up. */
+export function signedOff(amount: number): string {
+  return `${amount < 0 ? '+' : '−'}$${Math.abs(amount).toFixed(2)}`;
 }
 
 interface SessionEntry {
@@ -113,7 +137,7 @@ export default function QuickRepricePage({ embedded = false }: { embedded?: bool
   const isManager = canAccess(user, ['inventory.inventories:manage', 'inventory:manage']);
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [discountType, setDiscountType] = useState<'percent' | 'fixed'>('percent');
+  const [discountType, setDiscountType] = useState<QuickRepriceType>('percent');
   const [discountValue, setDiscountValue] = useState('10');
   const [minPrice, setMinPrice] = useState('0.50');
   const [skuInput, setSkuInput] = useState('');
@@ -206,6 +230,9 @@ export default function QuickRepricePage({ embedded = false }: { embedded?: bool
         new_price: result.new_price,
         discount_amount: result.discount_amount,
         discount_type: result.discount_type,
+        discount_value: result.discount_value,
+        retail: result.retail,
+        thriftbucks: result.thriftbucks,
       });
       setSessionEntries(prev => [
         {
@@ -302,7 +329,7 @@ export default function QuickRepricePage({ embedded = false }: { embedded?: bool
       return;
     }
     const val = Number(discountValue);
-    if (discountType === 'percent' && (val <= 0 || val > 100)) {
+    if (isPercentMode(discountType) && (val <= 0 || val > 100)) {
       setError('Percent discount must be between 1 and 100.');
       return;
     }
@@ -376,7 +403,7 @@ export default function QuickRepricePage({ embedded = false }: { embedded?: bool
         value={skuInput}
         onChange={setSkuInput}
         onSubmit={() => void handleScan()}
-        label="Scan to mark down"
+        label="Scan to reprice"
         placeholder={isConfigured ? 'Ready to scan' : 'Set the markdown below first'}
         actionLabel={loading ? 'Repricing…' : 'Apply'}
         actionDisabled={!isConfigured || !skuInput.trim() || loading}
@@ -384,7 +411,9 @@ export default function QuickRepricePage({ embedded = false }: { embedded?: bool
         ready={!!isConfigured}
         helper={
           isConfigured
-            ? `Each scan takes ${discountType === 'percent' ? `${discountValue}%` : `$${Number(discountValue).toFixed(2)}`} off, never below $${(Number(minPrice) || 0.5).toFixed(2)}, and prints the new tag.`
+            ? discountType === 'retail_percent'
+              ? `Each scan sets the Price to ${discountValue}% off Retail, never below $${(Number(minPrice) || 0.5).toFixed(2)}, ThriftBucks to 0, and prints the new tag.`
+              : `Each scan takes ${discountType === 'percent' ? `${discountValue}%` : `$${Number(discountValue).toFixed(2)}`} off, never below $${(Number(minPrice) || 0.5).toFixed(2)}, and prints the new tag.`
             : undefined
         }
       />
@@ -395,34 +424,37 @@ export default function QuickRepricePage({ embedded = false }: { embedded?: bool
             size="small"
             exclusive
             value={discountType}
-            onChange={(_e, next: 'percent' | 'fixed' | null) => {
+            onChange={(_e, next: QuickRepriceType | null) => {
               if (!next) return;
               setDiscountType(next);
-              setDiscountValue(next === 'percent' ? '10' : '5');
+              setDiscountValue(MODE_DEFAULT[next]);
             }}
             aria-label="Markdown type"
           >
-            <ToggleButton value="percent" sx={{ textTransform: 'none', px: 2 }}>% off</ToggleButton>
-            <ToggleButton value="fixed" sx={{ textTransform: 'none', px: 2 }}>$ off</ToggleButton>
+            {(Object.keys(MODE_LABELS) as QuickRepriceType[]).map((mode) => (
+              <ToggleButton key={mode} value={mode} sx={{ textTransform: 'none', px: 1, whiteSpace: 'nowrap' }}>
+                {MODE_LABELS[mode]}
+              </ToggleButton>
+            ))}
           </ToggleButtonGroup>
-          {(discountType === 'percent' ? ['10', '25', '50'] : ['1', '5', '10']).map((v) => (
+          {MODE_CHIPS[discountType].map((v) => (
             <Chip
               key={v}
-              label={discountType === 'percent' ? `${v}%` : `$${v}`}
+              label={isPercentMode(discountType) ? `${v}%` : `$${v}`}
               color={Number(discountValue) === Number(v) ? 'primary' : 'default'}
               variant={Number(discountValue) === Number(v) ? 'filled' : 'outlined'}
               onClick={() => setDiscountValue(v)}
-              sx={{ fontWeight: 700, minWidth: 52, height: 36 }}
+              sx={{ fontWeight: 700, width: 58, height: 36 }}
             />
           ))}
           <TextField
-            label={discountType === 'percent' ? 'Percent' : 'Amount'}
+            label={isPercentMode(discountType) ? 'Percent' : 'Amount'}
             value={discountValue}
             onChange={e => setDiscountValue(e.target.value)}
             type="number"
-            inputProps={{ min: 0.01, step: discountType === 'percent' ? 1 : 0.01, inputMode: 'decimal' }}
-            InputProps={{ startAdornment: <InputAdornment position="start">{discountType === 'percent' ? '%' : '$'}</InputAdornment> }}
-            sx={{ width: 120, '& input': { fontSize: 16 } }}
+            inputProps={{ min: 0.01, step: isPercentMode(discountType) ? 1 : 0.01, inputMode: 'decimal' }}
+            InputProps={{ startAdornment: <InputAdornment position="start">{isPercentMode(discountType) ? '%' : '$'}</InputAdornment> }}
+            sx={{ width: 104, '& input': { fontSize: 16 } }}
             size="small"
           />
           <TextField
@@ -432,7 +464,7 @@ export default function QuickRepricePage({ embedded = false }: { embedded?: bool
             type="number"
             inputProps={{ min: 0, step: 0.01, inputMode: 'decimal' }}
             InputProps={{ startAdornment: <InputAdornment position="start">$</InputAdornment> }}
-            sx={{ width: 120, '& input': { fontSize: 16 } }}
+            sx={{ width: 104, '& input': { fontSize: 16 } }}
             size="small"
           />
         </Stack>
@@ -475,27 +507,59 @@ export default function QuickRepricePage({ embedded = false }: { embedded?: bool
                 <Chip size="small" label={formatStatusLabel(lastResult.status)} variant="outlined" />
               )}
             </Stack>
-            <Stack direction="row" spacing={{ xs: 2, sm: 3 }} alignItems="center" flexWrap="wrap" useFlexGap>
-              <Box textAlign="center">
-                <Typography variant="caption" color="text.secondary">Old Price</Typography>
-                <Typography variant="h6" sx={{ textDecoration: 'line-through', color: 'text.secondary' }}>
-                  ${Number(lastResult.old_price).toFixed(2)}
-                </Typography>
-              </Box>
-              <ArrowDownward color="success" sx={{ fontSize: 28 }} />
-              <Box textAlign="center">
-                <Typography variant="caption" color="success.main">New Price</Typography>
-                <Typography variant="h4" fontWeight={700} color="success.main">
-                  ${Number(lastResult.new_price).toFixed(2)}
-                </Typography>
-              </Box>
-              <Box textAlign="center">
-                <Typography variant="caption" color="text.secondary">Discount</Typography>
-                <Typography variant="h6" color="error.main">
-                  −${Number(lastResult.discount_amount).toFixed(2)}
-                </Typography>
-              </Box>
-            </Stack>
+            {lastResult.discount_type === 'retail_percent' ? (
+              <Stack direction="row" spacing={{ xs: 2, sm: 3 }} alignItems="center" flexWrap="wrap" useFlexGap>
+                <Box textAlign="center">
+                  <Typography variant="caption" color="text.secondary">Old Price</Typography>
+                  <Typography variant="h6" sx={{ textDecoration: 'line-through', color: 'text.secondary' }}>
+                    ${Number(lastResult.old_price).toFixed(2)}
+                  </Typography>
+                </Box>
+                <Box textAlign="center">
+                  <Typography variant="caption" color="text.secondary">Retail</Typography>
+                  <Typography variant="h6">${Number(lastResult.retail).toFixed(2)}</Typography>
+                </Box>
+                <Box textAlign="center">
+                  <Typography variant="caption" color="text.secondary">Off retail</Typography>
+                  <Typography variant="h6">{Number(lastResult.discount_value)}%</Typography>
+                </Box>
+                {Number(lastResult.new_price) > Number(lastResult.old_price)
+                  ? <ArrowUpward color="success" sx={{ fontSize: 28 }} />
+                  : <ArrowDownward color="success" sx={{ fontSize: 28 }} />}
+                <Box textAlign="center">
+                  <Typography variant="caption" color="success.main">New Price</Typography>
+                  <Typography variant="h4" fontWeight={700} color="success.main">
+                    ${Number(lastResult.new_price).toFixed(2)}
+                  </Typography>
+                </Box>
+                <Box textAlign="center">
+                  <Typography variant="caption" color="text.secondary">ThriftBucks</Typography>
+                  <Typography variant="h6">{Number(lastResult.thriftbucks ?? 0).toFixed(2)}</Typography>
+                </Box>
+              </Stack>
+            ) : (
+              <Stack direction="row" spacing={{ xs: 2, sm: 3 }} alignItems="center" flexWrap="wrap" useFlexGap>
+                <Box textAlign="center">
+                  <Typography variant="caption" color="text.secondary">Old Price</Typography>
+                  <Typography variant="h6" sx={{ textDecoration: 'line-through', color: 'text.secondary' }}>
+                    ${Number(lastResult.old_price).toFixed(2)}
+                  </Typography>
+                </Box>
+                <ArrowDownward color="success" sx={{ fontSize: 28 }} />
+                <Box textAlign="center">
+                  <Typography variant="caption" color="success.main">New Price</Typography>
+                  <Typography variant="h4" fontWeight={700} color="success.main">
+                    ${Number(lastResult.new_price).toFixed(2)}
+                  </Typography>
+                </Box>
+                <Box textAlign="center">
+                  <Typography variant="caption" color="text.secondary">Discount</Typography>
+                  <Typography variant="h6" color="error.main">
+                    −${Number(lastResult.discount_amount).toFixed(2)}
+                  </Typography>
+                </Box>
+              </Stack>
+            )}
           </CardContent>
         </Card>
       )}
@@ -543,7 +607,7 @@ export default function QuickRepricePage({ embedded = false }: { embedded?: bool
               </Box>
               <Box>
                 <Typography variant="h5" fontWeight={700} color="error.main">
-                  −${sessionSavings.toFixed(2)}
+                  {signedOff(sessionSavings)}
                 </Typography>
                 <Typography variant="caption" color="text.secondary">Total Discounted</Typography>
               </Box>

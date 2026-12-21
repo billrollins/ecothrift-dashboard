@@ -31,7 +31,8 @@ The rules (owner's design, 2026-09-25; the rate and the launch start since 2026-
 - **A markdown resets** (rulebook P3a, owner 2026-11-19): when the tag is lowered, the reward goes to 0 and the wait
   starts again that day (``reset_on``); after it the reward grows on the new tag. Nothing carries over a markdown.
   The register and the scanner give 0 at once, before the nightly run sees it. A tag that is raised keeps its
-  clock, and the day-90 exit clock never restarts.
+  clock, and the day-90 exit clock never restarts. Quick reprice "% off retail" (#328) resets at once either way
+  (``reset_now``).
 - **Day 90:** the item goes on the exit list (bundle, dollar bin, donate or scrap). Its reward
   keeps its rules.
 - **Consignment** items are excluded: their price is the consignor's.
@@ -391,8 +392,12 @@ def step(unit: Unit, prior: Prior | None, on: date, pace: Pace | None, rules_: R
     if exit_on is None and n >= HORIZON:
         exit_on = first_day(floor_date, rules_) + timedelta(days=HORIZON - 1)
     detail: dict = {'day': n}
-    # Rulebook P3a (owner 2026-11-19): a markdown sends the reward to 0 and the wait starts again tonight.
-    markdown = prior is not None and marked_down(price, prior.starting_price)
+    # Rulebook P3a (owner 2026-11-19): a markdown sends the reward to 0 and the wait starts again tonight. A reset
+    # stamped since the last run (``reset_now``: % off retail, #328) counts as one, whichever way the tag moved.
+    markdown = prior is not None and (
+        marked_down(price, prior.starting_price)
+        or (prior.reset_on is not None and prior.reset_on > prior.computed_on)
+    )
     reward_before = prev_reward
     reset_on = prior.reset_on if prior else None
     if markdown:
@@ -636,6 +641,39 @@ def _close(rows: list[dict], run: RewardRun, on: date, now: datetime) -> int:
                 for r in part
             ], batch_size=CHUNK)
     return len(rows)
+
+
+def reset_now(item, *, why: str) -> Decimal | None:
+    """Send one item's ThriftBucks to 0 at once and start a new 7-day wait today (rulebook P3a), whichever way its
+    Price moved: Quick reprice "% off retail" (#328, owner 2026-12-21) sets the Price from Retail, up or down.
+
+    An open state is written now (reward 0 on the new Price), so the register and the scanner read 0 right away. A
+    closed state (the item is off the floor) keeps the reward it left with for its old sale; its ``reset_on`` makes
+    the night it comes back a reset. No state: nothing has grown yet. Returns the reward before, or None when there
+    was no state to reset."""
+    s = ItemReward.objects.select_for_update().filter(item_id=item.pk).first()
+    if s is None or s.status == ItemReward.STATUS_EXCLUDED:
+        return None
+    today, before = timezone.localdate(), s.reward
+    if s.status == ItemReward.STATUS_CLOSED:
+        # computed_on before today, so the reset is still "since the last run" when it comes back today.
+        ItemReward.objects.filter(pk=s.pk).update(reset_on=today, grow_days=0, updated_at=timezone.now(),
+                                                  computed_on=min(s.computed_on, today - timedelta(days=1)))
+        return before
+    price = item.price or ZERO
+    floor_price = floor_for(price, rules().floor_share)
+    status, reason = ((ItemReward.STATUS_WAITING, 'days_1_to_7') if price > floor_price
+                      else (ItemReward.STATUS_NO_ROOM, 'no_room'))
+    ItemReward.objects.filter(pk=s.pk).update(
+        reward=ZERO, grow_days=0, reset_on=today, starting_price=price, floor_price=floor_price,
+        status=status, reason=reason, updated_at=timezone.now(),
+    )
+    RewardEvent.objects.create(
+        item_reward_id=s.pk, run=None, on=today, day=s.day, reward=ZERO, status=status, reason='markdown_reset',
+        detail={'why': why, 'reward_before': str(before), 'from': s.status,
+                'retag': {'from': str(s.starting_price), 'to': str(price), 'reset': True}},
+    )
+    return before
 
 
 # ── What the register reads (Phase 3) ──────────────────────────────────────────

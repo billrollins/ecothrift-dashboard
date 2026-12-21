@@ -2100,8 +2100,11 @@ export function estimateManifestPrices(orderId: number, overwrite = false): Prom
   return api.post(`/inventory/orders/${orderId}/estimate-prices/`, { overwrite });
 }
 
+/** 'retail_percent' (#328): the Price is set to Retail less the percent, and the ThriftBucks go to 0. */
+export type QuickRepriceType = 'percent' | 'fixed' | 'retail_percent';
+
 export interface QuickRepriceRequest {
-  discount_type: 'percent' | 'fixed';
+  discount_type: QuickRepriceType;
   discount_value: number;
   min_price?: number;
 }
@@ -2115,6 +2118,11 @@ export interface QuickRepriceResponse {
   discount_amount: string;
   discount_type: string;
   discount_value: string;
+  /** The Retail the Price was set from ('retail_percent'), else the item's Retail or null. */
+  retail?: string | null;
+  /** 'retail_percent' only: the ThriftBucks before the scan (null: none had grown) and now ('0.00'). */
+  thriftbucks_before?: string | null;
+  thriftbucks?: string | null;
   brand?: string;
   product_number?: string;
 }

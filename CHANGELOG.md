@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.380.2] -->
-<!-- Last reviewed: 2026-12-21 (2.380.2) -->
+<!-- Line 1 release: ## [2.381.0] -->
+<!-- Last reviewed: 2026-12-21 (2.381.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,16 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.381.0] - 2026-12-21
+
+User-facing theme: **Quick reprice: a % off retail choice**
+
+> **For Bill:** On PR Fix-it > Quick reprice there is a third choice, "% off retail". Set the percent once, then scan tags: each scan sets the Price to the item's Retail less that percent (40% off a $50.00 Retail = $30.00), sends its ThriftBucks to 0 with a new 7-day wait, and prints the new tag. An item with no Retail is refused and nothing changes.
+
+### Added
+
+- **PR Fix-it > Quick reprice: "% off retail"** (Dash Update #328, owner 2026-12-21): a third choice beside % off and $ off. Set the percent once, then scan: the Price is set to the item's Retail less the percent (40% off a $50.00 Retail = $30.00; it can go up as well as down), never below the floor, the ThriftBucks go to 0 at once with a new 7-day wait (rulebook P3a, `rewards.reset_now`; the register and the scanner read 0 right after the scan), one price_change history row says "40% off retail", and the new tag prints as the other two choices print it. No Retail: refused, nothing changes. The result card shows old Price, Retail, the percent, new Price and ThriftBucks 0. The controls keep one row and nothing moves when a choice is picked. `QuickRepricePage.tsx`, `inventory.api.ts`, `quick_reprice_view`, `thriftplus/services/rewards.py` (a reset stamped since the last nightly run counts as a markdown).
 
 ## [2.380.2] - 2026-12-21
 
@@ -21,20 +31,6 @@ User-facing theme: **Register: the scan box always gets the focus back**
 ### Fixed
 
 - **Register: the scan box always gets the focus back** (Dash Update #329, Bill 2026-12-21). One rule (`pages/pos/useScanFocus.ts`) replaces 22 hand-placed focus calls: after any window closes (its button, Cancel, Escape, a click outside, closing by itself after it saved), after the pink tag and every Thrift+ member step, after any button click, after leaving the page and coming back, and when the browser window or tab is shown again, the cursor is back in the scan box. It never takes the focus from a box being typed in or from an open window, and Tab still moves through the page. A scan that starts while the focus is on a button or on a closing window lands whole in the scan box, and a second scan typed while a slow first one is on its way is no longer wiped. `TerminalPage.tsx`, `useScanFocus.ts` and tests only; nothing on screen changes.
-
-## [2.380.1] -->
-<!-- Last reviewed: 2026-12-18 (2.380.1) -->
-# Changelog
-
-All notable changes to this project are documented here at the **version level**.
-Commit-level detail belongs in commit messages, not here.
-
-Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-Versioning follows [Semantic Versioning](https://semver.org/).
-
----
-
-## [Unreleased]
 
 ## [2.380.1] - 2026-12-18
 

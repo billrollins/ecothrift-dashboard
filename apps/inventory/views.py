@@ -8448,11 +8448,15 @@ def quick_reprice_view(request, pk):
 
     POST /api/inventory/items/:id/quick-reprice/
     Body: {
-        discount_type: 'percent' | 'fixed',
+        discount_type: 'percent' | 'fixed' | 'retail_percent',
         discount_value: number,    # e.g. 25 for 25% or 5.00 for $5
         min_price?: number         # floor - won't go below this (default 0.50)
     }
     Returns updated item data. Logs a price_change history event.
+
+    ``retail_percent`` (#328, owner 2026-12-21): the Price is SET to the item's Retail less the percent (up or down),
+    and its ThriftBucks go to 0 at once with a new 7-day wait (rulebook P3a, ``rewards.reset_now``). An item with no
+    Retail is refused and nothing changes.
     """
     try:
         item = Item.objects.select_related('product').get(pk=pk)
@@ -8476,9 +8480,9 @@ def quick_reprice_view(request, pk):
     discount_value = request.data.get('discount_value')
     min_price = Decimal(str(request.data.get('min_price', '0.50')))
 
-    if discount_type not in ('percent', 'fixed'):
+    if discount_type not in ('percent', 'fixed', 'retail_percent'):
         return Response(
-            {'detail': 'discount_type must be "percent" or "fixed".'},
+            {'detail': 'discount_type must be "percent", "fixed" or "retail_percent".'},
             status=status.HTTP_400_BAD_REQUEST,
         )
     try:
@@ -8487,26 +8491,48 @@ def quick_reprice_view(request, pk):
         return Response({'detail': 'discount_value must be a number.'}, status=status.HTTP_400_BAD_REQUEST)
 
     old_price = item.price
+    retail = item.retail if item.retail is not None and item.retail > 0 else None
     if discount_type == 'percent':
         if not (0 < discount_value <= 100):
             return Response({'detail': 'percent discount_value must be between 1 and 100.'}, status=400)
         discount_amount = (old_price * discount_value / 100).quantize(Decimal('0.01'))
+        new_price = max(old_price - discount_amount, min_price).quantize(Decimal('0.01'))
+    elif discount_type == 'retail_percent':
+        if not (0 < discount_value <= 100):
+            return Response({'detail': 'percent discount_value must be between 1 and 100.'}, status=400)
+        if retail is None:
+            return Response({'detail': f'{item.sku} has no Retail. Nothing changed.'}, status=400)
+        # Set from Retail, not off the current Price: it can go up as well as down.
+        new_price = max(
+            (retail * (100 - discount_value) / 100).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP), min_price,
+        ).quantize(Decimal('0.01'))
+        discount_amount = old_price - new_price
     else:
         discount_amount = discount_value.quantize(Decimal('0.01'))
+        new_price = max(old_price - discount_amount, min_price).quantize(Decimal('0.01'))
 
-    new_price = max(old_price - discount_amount, min_price).quantize(Decimal('0.01'))
+    thriftbucks_before = None
+    pct_label = f'{discount_value.normalize():f}'
+    with transaction.atomic():
+        item.price = new_price
+        item.save(update_fields=['price', 'updated_at'])
+        if discount_type == 'retail_percent':
+            from apps.thriftplus.services import rewards as thrift_rewards
 
-    item.price = new_price
-    item.save(update_fields=['price', 'updated_at'])
-
-    ItemHistory.objects.create(
-        item=item,
-        event_type='price_change',
-        old_value=str(old_price),
-        new_value=str(new_price),
-        note=f'Quick reprice: {discount_type} {discount_value} off',
-        created_by=request.user,
-    )
+            note = f'Quick reprice: {pct_label}% off retail (Retail ${retail:.2f}); ThriftBucks to 0'
+            thriftbucks_before = thrift_rewards.reset_now(
+                item, why=f'Quick reprice {pct_label}% off retail: rulebook P3a, a new Price resets the ThriftBucks',
+            )
+        else:
+            note = f'Quick reprice: {discount_type} {discount_value} off'
+        ItemHistory.objects.create(
+            item=item,
+            event_type='price_change',
+            old_value=str(old_price),
+            new_value=str(new_price),
+            note=note,
+            created_by=request.user,
+        )
 
     product_number = ''
     if item.product_id:
@@ -8524,6 +8550,10 @@ def quick_reprice_view(request, pk):
         'discount_amount': str(discount_amount),
         'discount_type': discount_type,
         'discount_value': str(discount_value),
+        'retail': f'{retail:.2f}' if retail is not None else None,
+        # % off retail only: the ThriftBucks the item had before, and now (0 at once, rulebook P3a).
+        'thriftbucks_before': str(thriftbucks_before) if thriftbucks_before is not None else None,
+        'thriftbucks': '0.00' if discount_type == 'retail_percent' else None,
         'brand': (item.product.brand if item.product_id else '') or '',
         'product_number': product_number,
     })
