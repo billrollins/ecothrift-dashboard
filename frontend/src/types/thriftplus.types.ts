@@ -115,7 +115,7 @@ export interface ExpiringBucks {
 export interface RewardPreview {
   day: string;
   switch_on: boolean;
-  rules: { floor_share: string; start: string | null; wait_days: number; horizon: number; group_min_units: number; supply_days: number; overstock_days: number };
+  rules: { floor_share: string; start: string | null; wait_days: number; horizon: number; group_min_units: number; supply_days: number; overstock_days: number; curve?: { start: string; cap: string; days: number } | null };
   totals: {
     units: number;
     with_reward: number;
@@ -279,7 +279,7 @@ export interface EngineSetting {
 
 export interface EngineState {
   saved: EngineSetting | null;
-  live: { floor_share: string; pct_per_day: string; wait_days: number; launch: string | null; age_factor: string; max_age: number | null; saved: boolean };
+  live: { floor_share: string; pct_per_day: string; wait_days: number; launch: string | null; age_factor: string; max_age: number | null; saved: boolean; curve?: { start: string; cap: string; days: number } | null };
   switch_on?: boolean;
 }
 

@@ -176,9 +176,10 @@ export default function RewardsTab() {
           />
         </Stack>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
+          {p.rules.curve ? `From its first night an item carries ${Number(p.rules.curve.start)}% of its Price, growing to ${Number(p.rules.curve.cap)}% in ${p.rules.curve.days} days, then it holds. A new Price starts it over. Items that already had more keep it.` : (<>
           Days 1 to {p.rules.wait_days}: nothing. From day {p.rules.wait_days + 1} the reward grows by the tag ÷ {p.rules.horizon} a day,
           until a member would pay {share}% of the tag. It never goes down, and never passes the tag.
-          Day 1 is {p.rules.start ? `no earlier than ${format(parseISO(p.rules.start), 'MMM d')}` : "each item's own floor date"}.
+          Day 1 is {p.rules.start ? `no earlier than ${format(parseISO(p.rules.start), 'MMM d')}` : "each item's own floor date"}.</>)}
         </Typography>
       </Box>
 

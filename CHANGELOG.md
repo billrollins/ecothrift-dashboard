@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.381.0] -->
-<!-- Last reviewed: 2026-12-21 (2.381.0) -->
+<!-- Line 1 release: ## [2.382.0] -->
+<!-- Last reviewed: 2026-12-22 (2.382.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,18 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.382.0] - 2026-12-22
+
+User-facing theme: **New Prices: 55% to start, 5% to 10% ThriftBucks, and THE BINS start at the Price**
+
+> **For Bill:** New trucks are priced at 55% of Retail, or 45% when there are 10 or more of the same thing. ThriftBucks start at 5% of the Price, reach 10% after 30 days and hold; a new Price starts them over at 5%. Items that already hold more keep it. In THE BINS nothing rings above its Price any more: Friday starts at the Price and it drops every day. Pink labels already printed can show a higher number; the register charges the lower one.
+
+### Changed
+
+- **Preprocessing Prices: 55% of Retail for few, 45% for deep** (owner 2026-12-22): one rule for every Type (1 to 9 identical units is few, 10 or more is deep; both still move with the truck target). It replaces the Type-by-Type shares, the Christmas season share and clothing's set $2, $3 and $5 Prices. Commodities still follow Pricing Standards. Trucks already sent are not touched.
+- **ThriftBucks: 5% of the Price, growing to 10% in 30 days, then they hold** (owner 2026-12-22, rulebook P3): behind the setting `thrift_plus_curve`. No wait and no pacing by supply. A new Price starts them over at 5% at once, at the register, the scanner and the website. An item that already holds more keeps it and stops growing. While it is on, the Calculator cannot save a new engine setting. The scanner's words no longer say "after 7 days" or "up to 95%".
+- **THE BINS: the day's percent is taken of Retail or 2 x the Price, whichever is lower** (owner 2026-12-22, rulebook P10): Friday starts at the Price for non-members and every day is lower. It replaces the 12-18 rule with no cap, which rang above the Price on weekends.
 
 ## [2.381.0] - 2026-12-21
 

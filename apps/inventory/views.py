@@ -8455,7 +8455,7 @@ def quick_reprice_view(request, pk):
     Returns updated item data. Logs a price_change history event.
 
     ``retail_percent`` (#328, owner 2026-12-21): the Price is SET to the item's Retail less the percent (up or down),
-    and its ThriftBucks go to 0 at once with a new 7-day wait (rulebook P3a, ``rewards.reset_now``). An item with no
+    and its ThriftBucks start over at once (rulebook P3a, ``rewards.reset_now``). An item with no
     Retail is refused and nothing changes.
     """
     try:
@@ -8511,7 +8511,7 @@ def quick_reprice_view(request, pk):
         discount_amount = discount_value.quantize(Decimal('0.01'))
         new_price = max(old_price - discount_amount, min_price).quantize(Decimal('0.01'))
 
-    thriftbucks_before = None
+    thriftbucks_before = thriftbucks_now = None
     pct_label = f'{discount_value.normalize():f}'
     with transaction.atomic():
         item.price = new_price
@@ -8519,10 +8519,11 @@ def quick_reprice_view(request, pk):
         if discount_type == 'retail_percent':
             from apps.thriftplus.services import rewards as thrift_rewards
 
-            note = f'Quick reprice: {pct_label}% off retail (Retail ${retail:.2f}); ThriftBucks to 0'
+            note = f'Quick reprice: {pct_label}% off retail (Retail ${retail:.2f}); ThriftBucks start over'
             thriftbucks_before = thrift_rewards.reset_now(
                 item, why=f'Quick reprice {pct_label}% off retail: rulebook P3a, a new Price resets the ThriftBucks',
             )
+            thriftbucks_now = thrift_rewards.member_price(item)[0]
         else:
             note = f'Quick reprice: {discount_type} {discount_value} off'
         ItemHistory.objects.create(
@@ -8551,9 +8552,9 @@ def quick_reprice_view(request, pk):
         'discount_type': discount_type,
         'discount_value': str(discount_value),
         'retail': f'{retail:.2f}' if retail is not None else None,
-        # % off retail only: the ThriftBucks the item had before, and now (0 at once, rulebook P3a).
+        # % off retail only: the ThriftBucks the item had before, and now (rulebook P3a).
         'thriftbucks_before': str(thriftbucks_before) if thriftbucks_before is not None else None,
-        'thriftbucks': '0.00' if discount_type == 'retail_percent' else None,
+        'thriftbucks': f'{thriftbucks_now:.2f}' if discount_type == 'retail_percent' else None,
         'brand': (item.product.brand if item.product_id else '') or '',
         'product_number': product_number,
     })

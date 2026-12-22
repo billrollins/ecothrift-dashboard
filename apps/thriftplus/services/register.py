@@ -307,8 +307,8 @@ def _discounts(cart_id: int, item_lines: list) -> tuple[dict[int, Decimal], dict
 
 
 def _rewards(item_ids: list[int], *, include_closed: bool = False) -> dict[int, Decimal]:
-    """Last night's reward per item. An item on the floor whose tag was marked down since then gives none (rulebook
-    P3a, owner 2026-11-19): the nightly run resets it, and until then the register does. A state that already closed
+    """Last night's reward per item. An item on the floor whose tag was marked down since then starts over (none, or 5% on
+    the 5 to 10% rule; rulebook P3a, owner 2026-11-19): the nightly run resets it, and until then the register does. A state that already closed
     (a sold line read again) keeps the reward it left with."""
     qs = ItemReward.objects.filter(item_id__in=item_ids).exclude(status=ItemReward.STATUS_EXCLUDED)
     # A wrapped White Elephant gift (#285) sells at its set price and collects no ThriftBucks.
@@ -318,10 +318,11 @@ def _rewards(item_ids: list[int], *, include_closed: bool = False) -> dict[int, 
     if not include_closed:
         qs = qs.exclude(status=ItemReward.STATUS_CLOSED)
     out: dict[int, Decimal] = {}
+    rules_ = rules()
     rows = qs.values_list('item_id', 'reward', 'status', 'starting_price', 'item__price')
     for item_id, reward, status, starting_price, price in rows:
         cut = status != ItemReward.STATUS_CLOSED and marked_down(price, starting_price)
-        out[item_id] = ZERO if cut else reward
+        out[item_id] = rules_.restart(price) if cut else reward
     return out
 
 

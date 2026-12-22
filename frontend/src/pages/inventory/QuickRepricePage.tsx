@@ -412,7 +412,7 @@ export default function QuickRepricePage({ embedded = false }: { embedded?: bool
         helper={
           isConfigured
             ? discountType === 'retail_percent'
-              ? `Each scan sets the Price to ${discountValue}% off Retail, never below $${(Number(minPrice) || 0.5).toFixed(2)}, ThriftBucks to 0, and prints the new tag.`
+              ? `Each scan sets the Price to ${discountValue}% off Retail, never below $${(Number(minPrice) || 0.5).toFixed(2)}, starts its ThriftBucks over, and prints the new tag.`
               : `Each scan takes ${discountType === 'percent' ? `${discountValue}%` : `$${Number(discountValue).toFixed(2)}`} off, never below $${(Number(minPrice) || 0.5).toFixed(2)}, and prints the new tag.`
             : undefined
         }

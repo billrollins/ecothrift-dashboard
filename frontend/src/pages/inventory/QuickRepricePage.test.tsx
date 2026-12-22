@@ -60,7 +60,7 @@ describe('QuickRepricePage: % off retail (#328)', () => {
     expect(screen.getByRole('button', { name: '% off retail' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByLabelText('Percent')).toHaveValue(40);
     expect(screen.getByText('30%')).toBeInTheDocument();
-    expect(screen.getByText(/sets the Price to 40% off Retail.*ThriftBucks to 0/)).toBeInTheDocument();
+    expect(screen.getByText(/sets the Price to 40% off Retail.*starts its ThriftBucks over/)).toBeInTheDocument();
 
     await scan(user);
     await waitFor(() => expect(api.quickReprice).toHaveBeenCalledWith(7, {

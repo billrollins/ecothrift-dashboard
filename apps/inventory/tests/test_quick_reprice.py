@@ -86,7 +86,7 @@ class RetailPercentRepriceTests(TestCase):
         self.assertEqual(rows.count(), 1)
         row = rows.get()
         self.assertEqual((row.old_value, row.new_value, row.created_by), ('45.00', '33.50', self.user))
-        self.assertEqual(row.note, 'Quick reprice: 33% off retail (Retail $50.00); ThriftBucks to 0')
+        self.assertEqual(row.note, 'Quick reprice: 33% off retail (Retail $50.00); ThriftBucks start over')
 
     def test_rounding_is_to_the_cent_and_the_floor_holds(self):
         self.item.retail = D('19.99')
@@ -145,3 +145,22 @@ class RetailPercentRepriceTests(TestCase):
         self.assertEqual((res.data['new_price'], res.data['thriftbucks']), ('40.50', None))
         self.assertEqual(ItemHistory.objects.get(item=self.item).note, 'Quick reprice: percent 10 off')
         self.assertEqual(ItemReward.objects.get(pk=self.item.pk).reward, D('12.00'))  # the engine's own markdown rule
+
+    def test_on_the_5_to_10_rule_it_starts_over_at_5_percent_at_once(self):  # owner 2026-12-22
+        from apps.core.models import AppSetting
+        from apps.thriftplus.services.scanner import reward_for
+
+        AppSetting.objects.create(key=rewards.CURVE_KEY, value={'start': '5', 'cap': '10', 'days': 30})
+        self._state()
+        res = self._post(40)
+        self.assertEqual((res.data['new_price'], res.data['thriftbucks_before'], res.data['thriftbucks']), ('30.00', '12.00', '1.50'))
+        self.assertEqual(_rewards([self.item.pk]), {self.item.pk: D('1.50')})
+        rewards.recompute(self.today)
+        self.assertEqual(ItemReward.objects.get(pk=self.item.pk).reward, D('1.50'))
+        rewards.recompute(self.today + timedelta(days=30))
+        self.assertEqual(ItemReward.objects.get(pk=self.item.pk).reward, D('3.00'))
+        # The other two choices: the register and the scanner read 5% of the new Price before the night too.
+        self.client.post(f'/api/inventory/items/{self.item.pk}/quick-reprice/', {'discount_type': 'percent', 'discount_value': 50}, format='json')
+        self.item.refresh_from_db()
+        self.assertEqual((_rewards([self.item.pk])[self.item.pk], reward_for(self.item, self.item.price),
+                          rewards.member_price(self.item)[0]), (D('0.75'), D('0.75'), D('0.75')))

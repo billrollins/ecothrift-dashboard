@@ -1,9 +1,8 @@
 """First Price by Type x Few/Deep at Preprocessing (Dash Update #257; Bill 2026-12-07 "Yes, next truck").
 
-Covered: the shares and set Prices, Christmas season, depth across lines and the floor, the switch (off = the old
+Covered: the one share for Few and for Deep, depth across lines and the floor, the switch (off = the old
 classes, untouched), Send carrying Type and Few/Deep onto Processing rows, and check-in putting them on the items.
 """
-from datetime import date
 from decimal import Decimal as D
 
 from django.test import SimpleTestCase, TestCase
@@ -21,35 +20,18 @@ USUAL = D('0.55')
 
 
 class ShareTests(SimpleTestCase):
-    def test_the_plan_table_at_the_usual_target(self):
-        def share(code):
-            return R.type_depth_share(code, USUAL, today=date(2026, 12, 7))
+    def test_few_55_deep_45_for_every_type(self):  # Bill 2026-12-22
+        for t in R.TYPES:
+            self.assertEqual((R.type_depth_share(f'{t}-F', USUAL), R.type_depth_share(f'{t}-D', USUAL)),
+                             (D('0.550'), D('0.450')), t)
+        self.assertIsNone(R.type_depth_share('GEN', USUAL))  # an old class is not a Type x Depth class
+        self.assertEqual(R.type_depth_price('APRL-D', D('40'), USUAL)[0], R.house_round(D('18'), D('40')))
 
-        self.assertEqual((share('EVRY-F'), share('EVRY-D')), (D('0.600'), D('0.450')))
-        self.assertEqual((share('TOYS-F'), share('TOYS-D')), (D('0.620'), D('0.500')))
-        self.assertEqual((share('HOME-F'), share('HOME-D')), (D('0.550'), D('0.400')))
-        # Deep Tech / Seasonal start at 40% (Mainline 12-07): a low first Price did not move slow stock.
-        self.assertEqual((share('TECH-F'), share('TECH-D')), (D('0.500'), D('0.400')))
-        self.assertEqual((share('SEAS-F'), share('SEAS-D')), (D('0.450'), D('0.400')))
-        self.assertEqual((share('UNSR-F'), share('UNSR-D')), (D('0.450'), D('0.300')))
-        self.assertIsNone(share('APRL-D'))  # a set Price
-        self.assertIsNone(share('GEN'))  # an old class is not a Type x Depth class
-
-    def test_shares_move_with_the_truck_target(self):
+    def test_shares_move_with_the_truck_target_and_only_commodities_are_fixed(self):
         self.assertEqual(R.type_depth_share('HOME-F', D('0.44')), D('0.440'))
         self.assertEqual(R.type_depth_share('TOYS-F', D('1.00')), D('1'))  # never over retail
-
-    def test_christmas_is_65_until_dec_20_then_seasonal(self):
-        self.assertEqual(R.type_depth_share('XMS-F', USUAL, today=date(2026, 12, 7)), D('0.650'))
-        self.assertEqual(R.type_depth_share('XMS-F', USUAL, today=date(2026, 12, 21)), D('0.450'))
-        self.assertEqual(R.type_depth_share('XMS-F', USUAL, today=date(2026, 10, 31)), D('0.450'))
-        self.assertEqual(R.type_depth_share('XMS-D', USUAL, today=date(2026, 12, 7)), D('0.400'))
-
-    def test_apparel_deep_set_prices_by_retail(self):
-        self.assertEqual([R.apparel_deep_price(D(r)) for r in ('0', '14.99', '15', '29.99', '30', '200')],
-                         [D('2.00'), D('2.00'), D('3.00'), D('3.00'), D('5.00'), D('5.00')])
-        self.assertTrue(R.is_fixed_price('APRL-D'))
-        self.assertFalse(R.is_fixed_price('APRL-F'))
+        self.assertTrue(R.is_fixed_price('S1'))
+        self.assertFalse(R.is_fixed_price('APRL-D'))
 
     def test_codes(self):
         self.assertEqual(R.split_code('HOME-D'), ('HOME', 'D'))

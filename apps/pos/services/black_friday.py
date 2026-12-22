@@ -202,7 +202,7 @@ def projected_bucks(unit, prior, pace, rules_, target: date, *, today: date) -> 
     # rewards.step keeps a closed item's floor date, ThriftBucks and days, so a "sold" item is priced as if it
     # never left the shelf.
     if prior is not None and prior.computed_on >= target:
-        return ZERO if marked_down(unit.price, prior.starting_price) else prior.reward
+        return rules_.restart(unit.price) if marked_down(unit.price, prior.starting_price) else prior.reward
     night = prior.computed_on + timedelta(days=1) if prior is not None else today
     key = f'p{unit.product_id}'
     reward = prior.reward if prior is not None else ZERO

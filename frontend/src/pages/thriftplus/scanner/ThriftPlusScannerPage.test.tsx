@@ -289,7 +289,7 @@ describe('Thrift+ trip scanner (owner 2026-10-13)', () => {
     const example = within(about).getByTestId('thriftbucks-example');
     expect(example).toHaveTextContent('Example · A normal item');
     expect(example).toHaveTextContent('Retail$200.00Our tag$100.00');
-    expect(example).toHaveTextContent('After 7 days on our floor, most items start to carry ThriftBucks. They grow every day.');
+    expect(example).toHaveTextContent('Most items carry ThriftBucks. They grow over an item');
     expect(example).toHaveTextContent('This one carries today: 20.00 ThriftBucks');
     expect(example).toHaveTextContent('Keep themPay $100.0020.00 ThriftBucks come off your next visit');
     expect(example).toHaveTextContent('Use them nowPay $90.00today');

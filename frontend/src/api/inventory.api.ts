@@ -2100,7 +2100,7 @@ export function estimateManifestPrices(orderId: number, overwrite = false): Prom
   return api.post(`/inventory/orders/${orderId}/estimate-prices/`, { overwrite });
 }
 
-/** 'retail_percent' (#328): the Price is set to Retail less the percent, and the ThriftBucks go to 0. */
+/** 'retail_percent' (#328): the Price is set to Retail less the percent, and the ThriftBucks start over. */
 export type QuickRepriceType = 'percent' | 'fixed' | 'retail_percent';
 
 export interface QuickRepriceRequest {

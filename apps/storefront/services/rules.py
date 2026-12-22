@@ -152,6 +152,7 @@ class Settings:
     day: str                 # storefront.day: normal | bf (bf while the Black Friday window is on, #220)
     refresh_seconds: int     # storefront.snapshot_seconds
     thrift_plus_open: bool
+    restart: object = None      # rewards.Rules.restart: what a unit marked down since last night carries (P3a)
     black_friday: bool = False  # the Black Friday window (pos.black_friday): one price, no ThriftBucks shown
 
 
@@ -171,6 +172,7 @@ def load_settings() -> Settings:
     from apps.pos.services import black_friday
     from apps.thriftplus.services.scanner import _sale_factor
 
+    reward_rules = rules()
     bf_on = black_friday.shown_live()  # shared by every visitor: never the owner's test
     day = 'bf' if bf_on else str(_setting(DAY_KEY) or 'normal').strip().lower()
     try:
@@ -178,7 +180,7 @@ def load_settings() -> Settings:
     except (TypeError, ValueError):
         seconds = DEFAULT_SECONDS
     return Settings(
-        factor=_sale_factor(), floor_share=rules().floor_share, retail_mode=tag_settings()['tags.retail_on_tag'],
+        factor=_sale_factor(), floor_share=reward_rules.floor_share, restart=reward_rules.restart, retail_mode=tag_settings()['tags.retail_on_tag'],
         use_profile=effective_category.is_enabled(), guide=guide(), day=day if day in DAYS else 'normal',
         refresh_seconds=min(3600, max(30, seconds)), thrift_plus_open=members.is_enabled(), black_friday=bf_on,
     )
@@ -250,7 +252,7 @@ def thriftbucks(tag: Decimal, *, source: str, reward: Decimal | None, starting_p
     if not reward or source == 'consignment' or tag <= 0:
         return ZERO
     if marked_down(tag, starting_price):
-        return ZERO
+        reward = s.restart(tag) if s.restart else ZERO
     value = min(reward, max(ZERO, tag - floor_for(tag, s.floor_share)))
     return (value * (Decimal('1') if s.black_friday else s.factor)).quantize(CENT, rounding=ROUND_DOWN)
 

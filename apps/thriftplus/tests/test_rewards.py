@@ -368,6 +368,38 @@ class MarkdownResetRequestTests(TestCase):
         self.assertEqual(done.result['items'], 0)
 
 
+CURVE = Rules(floor_share=D('0.05'), curve=(D('5'), D('10'), 30))
+
+
+class CurveTests(SimpleTestCase):
+    """Owner 2026-12-22: 5% of the Price from the first night, 10% after 30 days, then it holds."""
+
+    def test_5_percent_to_10_percent_in_30_days_then_holds(self):
+        nights = _walk(_unit(price='100.00'), 60, rules_=CURVE)
+        self.assertEqual([nights[i].reward for i in (0, 15, 30, 59)], [D('5.00'), D('7.50'), D('10.00'), D('10.00')])
+        self.assertEqual((nights[0].status, nights[30].status), (ItemReward.STATUS_CLIMBING, ItemReward.STATUS_CAPPED))
+        fine = _walk(_unit(price='100.00'), 31, pace=Pace(10, 13, 14), rules_=CURVE)[-1]
+        self.assertEqual(fine.reward, D('10.00'))  # no pacing by supply
+
+    def test_items_that_hold_more_keep_it_and_stop_growing(self):
+        start = _walk(_unit(), 60)[-1]
+        prior = _prior(start, DAY + timedelta(days=59))
+        later = rewards.step(_unit(), prior, DAY + timedelta(days=70), None, CURVE, 'p7')
+        self.assertEqual((later.reward, later.status), (start.reward, ItemReward.STATUS_CAPPED))
+
+    def test_a_new_price_starts_over_and_grows_again(self):
+        start = _walk(_unit(), 60)[-1]
+        on = DAY + timedelta(days=60)
+        cut = rewards.step(_unit(price='40.00'), _prior(start, on - timedelta(days=1)), on, None, CURVE, 'p7')
+        self.assertEqual((cut.reward, cut.reset_on), (D('2.00'), on))
+        later = rewards.step(_unit(price='40.00'), _prior(cut, on), on + timedelta(days=30), None, CURVE, 'p7')
+        self.assertEqual(later.reward, D('4.00'))
+
+    def test_no_price_and_consignment_get_nothing(self):
+        self.assertEqual(_walk(_unit(price='0.00'), 3, rules_=CURVE)[-1].status, ItemReward.STATUS_NO_ROOM)
+        self.assertEqual(_walk(_unit(source='consignment'), 3, rules_=CURVE)[-1].reward, D('0'))
+
+
 LAUNCH = date(2026, 10, 20)
 OWNER_SETTING = {'pct_per_day': '0.75', 'wait_days': 7, 'launch': LAUNCH.isoformat(), 'age_factor': '0.30', 'max_age': 45,
                  'floor_share': '0.05'}
@@ -406,6 +438,16 @@ class SavedSettingTests(TestCase):
             self.assertEqual(rewards.default_day(rewards.rules()), LAUNCH)
         with patch('django.utils.timezone.localdate', return_value=date(2026, 10, 25)):
             self.assertEqual(rewards.default_day(rewards.rules()), date(2026, 10, 25))
+
+    def test_the_curve_setting_switches_it_on_and_locks_the_calculator(self):
+        rewards.save_engine(OWNER_SETTING, user=self.boss)
+        row = AppSetting.objects.create(key=rewards.CURVE_KEY, value={'start': '5', 'cap': '10', 'days': 30})
+        self.assertEqual(rewards.rules().curve, (D('5'), D('10'), 30))
+        with self.assertRaises(ValueError):
+            rewards.save_engine(OWNER_SETTING, user=self.boss)
+        row.value = {'start': 'x'}
+        row.save()
+        self.assertIsNone(rewards.rules().curve)
 
     def test_bad_values_are_refused(self):
         with self.assertRaises(ValueError):

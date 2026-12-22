@@ -228,7 +228,7 @@ def _action_row(a: PrepAction) -> dict:
 
 def class_shares(share: Decimal) -> dict[str, float]:
     """Each Type x Few/Deep class's own share of retail at this truck target (the page's off-target mark, like
-    flags.line_flags). Set-Price classes (Apparel Deep) have none."""
+    flags.line_flags)."""
     out = {}
     for t in R.TYPES:
         for d in R.DEPTH_WORDS:

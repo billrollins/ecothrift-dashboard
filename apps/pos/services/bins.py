@@ -1,11 +1,11 @@
 """THE BINS (owner 2026-12-17, Dash Update #322; rulebook P10): a flushing mechanism. Stagnant stock goes into the pink
 weekly bins and gets cheaper every day until it is free.
 
-- **The week runs Friday to Thursday.** The price is a share of the item's Retail, "Weekend hold" (his pick 12-17):
+- **The week runs Friday to Thursday.** The price is a share of the item's Retail, or of 2 x its Price when that is lower
+  (owner 2026-12-22: so Friday's non-member price is never over the Price, and it drops every day), "Weekend hold" (his pick 12-17):
   members 45 / 40 / 35 / 15 / 10 / 5 / 0 % Fri to Thu; non-members always 5 points of Retail more (Thu 5%).
 - Whole dollars (half up) while the price is $1 or more; under $1 it is the exact cents (owner 12-17: "stay whole number
-  until < 1"). Only members on Thursday pay $0. Not capped at the tag Price (owner 12-18). No Retail on the item: Retail counts as
-  2 x the Price (so Friday's non-member price is the Price). (guessed 12-17)
+  until < 1"). Only members on Thursday pay $0. No Retail on the item: 2 x the Price; no Price: the Retail.
 - **The tag Price never changes** (nothing is ever marked down): the register takes the difference off as a store-sale
   line (``CartLine.sale_off``, label ``bins``), like Black Friday did.
 - No ThriftBucks collected (``thriftplus.services.register._rewards`` skips bin items); final sale (no 3-day returns).
@@ -53,12 +53,13 @@ def today() -> date:
     return timezone.localdate()
 
 
-def base_retail(item) -> Decimal:
-    """The Retail the bin price is a share of: the item's Retail, or 2 x its Price when it has none."""
-    retail = item.retail if item.retail is not None else None
-    if retail is not None and retail > 0:
-        return Decimal(retail)
-    return Decimal(item.price or 0) * 2
+def base(item) -> Decimal:
+    """What the day's percent is taken of: the lower of the item's Retail and 2 x its Price (owner 2026-12-22); the one
+    it has when the other is missing."""
+    retail, twice = Decimal(item.retail or 0), Decimal(item.price or 0) * 2
+    if retail > 0 and twice > 0:
+        return min(retail, twice)
+    return max(retail, twice)
 
 
 def percent(day: date, member: bool) -> int:
@@ -72,10 +73,8 @@ def day_price(item, day: date | None = None, *, member: bool) -> Decimal:
     pct = percent(day, member)
     if pct <= 0:
         return ZERO
-    exact = base_retail(item) * pct / Decimal('100')
+    exact = base(item) * pct / Decimal('100')
     price = exact.quantize(CENT, rounding=ROUND_HALF_UP) if exact < 1 else exact.quantize(Decimal('1'), rounding=ROUND_HALF_UP)
-    # No cap at the tag Price (owner 12-18: "it should not be like that"): the bin price is the share of Retail, even
-    # when that is more than the item's Price.
     return price.quantize(CENT)
 
 
@@ -112,7 +111,7 @@ def tag_data(item) -> dict:
     from apps.inventory.services.scan_code import tag_link
 
     title = item.product.title if item.product_id else item.sku
-    retail = base_retail(item) if (item.retail or 0) > 0 else None
+    retail = Decimal(item.retail) if (item.retail or 0) > 0 else None
     return {
         'title': title,
         'retail': f'${retail:,.0f}' if retail is not None else '',
@@ -330,7 +329,7 @@ def _sync(cart) -> None:
             qty = int(line.quantity or 1)
             tag = Decimal(line.unit_price or 0)
             price = day_price(line.item, day, member=member)
-            off = ((tag - price) * qty).quantize(CENT)  # below zero when the bin price is over the tag: the line rings higher
+            off = ((tag - price) * qty).quantize(CENT)  # below zero only by rounding to the whole dollar
             if (line.sale_label, line.sale_percent, line.sale_off, meta.get('bins')) != (
                     CartLine.SALE_LABEL_BINS, ZERO, off, True):
                 meta['bins'] = True

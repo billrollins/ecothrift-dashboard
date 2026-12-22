@@ -1021,20 +1021,20 @@ def rule_price(lines: Iterable[PrepLine], target: Decimal, force: bool = False, 
 
 TYPE_DEPTH_SETTING = 'prep_type_depth_pricing'
 DEEP_UNITS = 10
-# code: (Type key carried onto items, label, Few share, Deep share or None for a set Price), at the usual 55% target.
-# Deep Tech / Seasonal start at 40%, not the plan's 30% (Mainline 12-07): a low first Price barely moved slow stock
-# (#255 ml-report), so ThriftBucks do the rest. Next step: let #255's 3-lookup score (depth + subcategory speed +
-# retail) set the share inside a Type.
-TYPES: dict[str, tuple[str, str, Decimal, Decimal | None]] = {
-    'EVRY': ('everyday', 'Everyday', Decimal('0.60'), Decimal('0.45')),
-    'TOYS': ('toys', 'Toys', Decimal('0.62'), Decimal('0.50')),
-    'BIG': ('big', 'Big', Decimal('0.55'), Decimal('0.45')),
-    'HOME': ('home', 'Home', Decimal('0.55'), Decimal('0.40')),
-    'TECH': ('tech', 'Tech', Decimal('0.50'), Decimal('0.40')),
-    'SEAS': ('seasonal', 'Seasonal', Decimal('0.45'), Decimal('0.40')),
-    'XMS': ('seasonal', 'Christmas', Decimal('0.65'), Decimal('0.40')),  # 65% until Dec 20, then Seasonal's 45%
-    'APRL': ('apparel', 'Apparel', Decimal('0.45'), None),  # Deep: a set Price by retail
-    'UNSR': ('unsure', 'Not sure what it is', Decimal('0.45'), Decimal('0.30')),
+# code: (Type key carried onto items, label, Few share, Deep share), at the usual 55% target. One rule for every Type
+# (Bill 2026-12-22): Few 55% of Retail, Deep 45%. A lower first Price did not sell faster (37,480 items, 12-22); depth
+# is what slows an item. The Types stay: items carry them for reports. Commodities follow Pricing Standards.
+FEW, DEEP = Decimal('0.55'), Decimal('0.45')
+TYPES: dict[str, tuple[str, str, Decimal, Decimal]] = {
+    'EVRY': ('everyday', 'Everyday', FEW, DEEP),
+    'TOYS': ('toys', 'Toys', FEW, DEEP),
+    'BIG': ('big', 'Big', FEW, DEEP),
+    'HOME': ('home', 'Home', FEW, DEEP),
+    'TECH': ('tech', 'Tech', FEW, DEEP),
+    'SEAS': ('seasonal', 'Seasonal', FEW, DEEP),
+    'XMS': ('seasonal', 'Christmas', FEW, DEEP),
+    'APRL': ('apparel', 'Apparel', FEW, DEEP),
+    'UNSR': ('unsure', 'Not sure what it is', FEW, DEEP),
 }
 TYPE_OF_CATEGORY = {
     'Household & cleaning': 'EVRY', 'Health, beauty & personal care': 'EVRY', 'Pet supplies': 'EVRY',
@@ -1048,9 +1048,6 @@ TYPE_OF_CATEGORY = {
     'Apparel & accessories': 'APRL',
     MIXED: 'UNSR',
 }
-XMAS_SEASON = ((11, 1), (12, 20))  # Christmas items take the higher Few share from Nov 1 to Dec 20
-# Apparel Deep set Prices by retail (Mainline 12-07): under $15 -> $2, $15-30 -> $3, $30+ -> $5. (below, Price) rows.
-APPAREL_DEEP = ((Decimal('15'), Decimal('2.00')), (Decimal('30'), Decimal('3.00')), (None, Decimal('5.00')))
 DEPTH_WORDS = {'F': 'few', 'D': 'deep'}
 
 
@@ -1117,36 +1114,19 @@ def run_depths(lines: list[PrepLine]) -> dict[int, int]:
     return depth_units(list(PrepLine.objects.filter(run_id__in=run_ids)))
 
 
-def type_depth_share(code: str, target: Decimal, today=None) -> Decimal | None:
-    """The share of retail for a Type x Depth class, moved with the truck target. None: a set Price (Apparel Deep)."""
-    from django.utils import timezone
-
+def type_depth_share(code: str, target: Decimal) -> Decimal | None:
+    """The share of retail for a Type x Depth class, moved with the truck target. None: not such a class."""
     t, d = split_code(code)
     if not t:
         return None
     _key, _label, few, deep = TYPES[t]
-    if t == 'XMS' and d == 'F':
-        today = today or timezone.localdate()
-        start, end = XMAS_SEASON
-        if not (start <= (today.month, today.day) <= end):
-            few = TYPES['SEAS'][2]
     base = few if d == 'F' else deep
-    if base is None:
-        return None
     return min(Decimal('1'), (base * target / USUAL)).quantize(Decimal('0.001'))
 
 
-def apparel_deep_price(retail: Decimal | None) -> Decimal:
-    r = Decimal(retail or 0)
-    for below, price in APPAREL_DEEP:
-        if below is None or r < below:
-            return price
-    return APPAREL_DEEP[-1][1]
-
-
 def is_fixed_price(code: str) -> bool:
-    """Prices a truck target never scales: commodities and Apparel Deep's set Prices."""
-    return code in COMMODITY or code == 'APRL-D'
+    """Prices a truck target never scales: commodities."""
+    return code in COMMODITY
 
 
 def type_depth_price(code: str, retail, target: Decimal) -> tuple[Decimal | None, str]:
@@ -1154,9 +1134,6 @@ def type_depth_price(code: str, retail, target: Decimal) -> tuple[Decimal | None
     t, d = split_code(code)
     label = TYPES[t][1]
     depth = 'Deep' if d == 'D' else 'Few'
-    if code == 'APRL-D':
-        price = apparel_deep_price(retail)
-        return price, f'{label} {depth}: set Price ${price}'
     if not retail:
         return None, 'No retail: price it at check-in'
     share = type_depth_share(code, target)

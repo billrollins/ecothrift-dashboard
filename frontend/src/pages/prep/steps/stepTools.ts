@@ -9,7 +9,7 @@ export const PRICE_CLASSES = [
   'S1', 'PL', 'XMAS', 'TOY', 'HBA', 'TOOL', 'GEN', 'FURN', 'APP', 'HOLD', 'DEEP', 'UNK',
 ];
 /** Classes whose Price is set, not a share of retail: never "off target". */
-export const FIXED_PRICE_CLASSES = ['S1', 'PL', 'APRL-D'];
+export const FIXED_PRICE_CLASSES = ['S1', 'PL'];
 
 export interface Tool {
   name: string;

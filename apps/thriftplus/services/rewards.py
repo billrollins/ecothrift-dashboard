@@ -33,6 +33,10 @@ The rules (owner's design, 2026-09-25; the rate and the launch start since 2026-
   The register and the scanner give 0 at once, before the nightly run sees it. A tag that is raised keeps its
   clock, and the day-90 exit clock never restarts. Quick reprice "% off retail" (#328) resets at once either way
   (``reset_now``).
+- **The 5 to 10% rule** (``thrift_plus_curve``, owner 2026-12-22; rulebook P3). While that setting is saved it replaces the
+  wait, the % a day and the pacing by supply: an item carries ``start`` % (5) of its Price from its first night, grows
+  evenly to ``cap`` % (10) in ``days`` (30), then holds. A new Price starts it over at 5%, at once. An item that already
+  holds more keeps it and stops growing (owner 2026-12-08: nobody's ThriftBucks are cut). Setting gone: the old rule.
 - **Day 90:** the item goes on the exit list (bundle, dollar bin, donate or scrap). Its reward
   keeps its rules.
 - **Consignment** items are excluded: their price is the consignor's.
@@ -77,6 +81,7 @@ CHUNK = 2000
 FLOOR_SHARE_KEY = 'thrift_plus_floor_share'
 START_KEY = 'thrift_plus_rewards_start'
 ENGINE_KEY = 'thrift_plus_engine'
+CURVE_KEY = 'thrift_plus_curve'  # {"start": "5", "cap": "10", "days": 30}
 DEFAULT_FLOOR_SHARE = Decimal('0.10')
 
 PRICE_BANDS = [(ZERO, Decimal('10'), 'Under $10'), (Decimal('10'), Decimal('30'), '$10 to $30'),
@@ -98,6 +103,17 @@ class Rules:
     group_min_units: int = GROUP_MIN_UNITS
     supply_days: int = SUPPLY_DAYS
     overstock_days: int = OVERSTOCK_DAYS
+    curve: tuple[Decimal, Decimal, int] | None = None  # (start %, cap %, days between them); None = the old rule
+
+    def curve_reward(self, price: Decimal, days: int) -> Decimal:
+        """The 5 to 10% rule: the reward ``days`` days after the clock started (0 = its first day)."""
+        start, cap, ramp = self.curve
+        pct = start + (cap - start) * min(max(0, days), ramp) / ramp
+        return (price * pct / 100).quantize(CENT, rounding=ROUND_DOWN)
+
+    def restart(self, price: Decimal | None) -> Decimal:
+        """What a unit carries the moment its Price is new (rulebook P3a): the start % on the 5 to 10% rule, else 0."""
+        return self.curve_reward(price, 0) if self.curve and price and price > 0 else ZERO
 
     def first_day(self, floor_date: date) -> date:
         """Day 1 for an item: its floor date, or for stock on the floor before launch, launch day less a share of
@@ -138,6 +154,7 @@ class Rules:
             'launch': self.launch.isoformat() if self.launch else None, 'age_factor': str(self.age_factor),
             'max_age': self.max_age, 'saved': self.saved, 'horizon': HORIZON,
             'group_min_units': self.group_min_units, 'supply_days': self.supply_days, 'overstock_days': self.overstock_days,
+            'curve': {'start': str(self.curve[0]), 'cap': str(self.curve[1]), 'days': self.curve[2]} if self.curve else None,
         }
 
 
@@ -158,6 +175,9 @@ def saved_engine() -> dict | None:
 def save_engine(values: dict, *, user) -> dict:
     """Save the calculator's setting for the engine (owner 2026-10-13), and the floor share with it."""
     from apps.core.models import AppSetting, AppSettingHistory
+
+    if rules().curve:  # a save rebuilds every item from nothing, which would take the ThriftBucks items already hold
+        raise ValueError('ThriftBucks run on the 5% to 10% rule. The Calculator is for trying numbers only.')
 
     def num(key, lo, hi, cast=Decimal):
         try:
@@ -200,11 +220,24 @@ def save_engine(values: dict, *, user) -> dict:
     return setting
 
 
+def _curve(value) -> tuple[Decimal, Decimal, int] | None:
+    if not value:
+        return None
+    try:
+        start, cap, days = Decimal(str(value['start'])), Decimal(str(value['cap'])), int(value['days'])
+        if not (ZERO <= start <= cap <= 95 and days >= 1):
+            raise ValueError
+    except (KeyError, InvalidOperation, ValueError, TypeError):
+        logger.warning('%s is not a usable rule: %r', CURVE_KEY, value)
+        return None
+    return start, cap, days
+
+
 def rules() -> Rules:
     """The owner settings, read fresh; a bad value falls back to the default and is logged."""
     from apps.core.models import AppSetting
 
-    values = dict(AppSetting.objects.filter(key__in=[FLOOR_SHARE_KEY, START_KEY, ENGINE_KEY]).values_list('key', 'value'))
+    values = dict(AppSetting.objects.filter(key__in=[FLOOR_SHARE_KEY, START_KEY, ENGINE_KEY, CURVE_KEY]).values_list('key', 'value'))
     share = DEFAULT_FLOOR_SHARE
     try:
         raw = values.get(FLOOR_SHARE_KEY)
@@ -222,6 +255,7 @@ def rules() -> Rules:
             start = date.fromisoformat(raw_start)
         except ValueError:
             logger.warning('%s is not a date: %r', START_KEY, raw_start)
+    curve = _curve(values.get(CURVE_KEY))
     engine = values.get(ENGINE_KEY)
     if isinstance(engine, dict):
         try:
@@ -232,11 +266,11 @@ def rules() -> Rules:
                 max_age=int(engine['max_age']) if engine.get('max_age') else None, saved=True,
                 group_min_units=int(engine.get('group_min_units') or GROUP_MIN_UNITS),
                 supply_days=int(engine.get('supply_days') or SUPPLY_DAYS),
-                overstock_days=int(engine.get('overstock_days') or OVERSTOCK_DAYS),
+                overstock_days=int(engine.get('overstock_days') or OVERSTOCK_DAYS), curve=curve,
             )
         except (KeyError, InvalidOperation, ValueError, TypeError):
             logger.warning('%s is not a usable engine setting: %r', ENGINE_KEY, engine)
-    return Rules(floor_share=share, start=start)
+    return Rules(floor_share=share, start=start, curve=curve)
 
 
 # ── The math (pure) ────────────────────────────────────────────────────────────
@@ -408,6 +442,17 @@ def step(unit: Unit, prior: Prior | None, on: date, pace: Pace | None, rules_: R
 
     if unit.source == 'consignment':
         floor_price, reward, status, reason = price, ZERO, ItemReward.STATUS_EXCLUDED, 'consignment'
+    elif rules_.curve:
+        floor_price = floor_for(price, rules_.floor_share)
+        ramp = rules_.curve[2]
+        grow_days = min(ramp, max(0, n - 1 - ahead))  # days since its clock started; the ThriftBucks follow the clock
+        reward = min(max(ZERO, price - floor_price), max(prev_reward, rules_.curve_reward(price, grow_days)))
+        if price <= 0:
+            status, reason = ItemReward.STATUS_NO_ROOM, 'no_room'
+        elif grow_days >= ramp or prev_reward >= rules_.curve_reward(price, ramp) > 0:
+            status, reason = ItemReward.STATUS_CAPPED, 'reached_floor'
+        else:
+            status, reason = ItemReward.STATUS_CLIMBING, 'one_unit'
     else:
         floor_price = floor_for(price, rules_.floor_share)
         cap = max(ZERO, price - floor_price)
@@ -647,7 +692,7 @@ def reset_now(item, *, why: str) -> Decimal | None:
     """Send one item's ThriftBucks to 0 at once and start a new 7-day wait today (rulebook P3a), whichever way its
     Price moved: Quick reprice "% off retail" (#328, owner 2026-12-21) sets the Price from Retail, up or down.
 
-    An open state is written now (reward 0 on the new Price), so the register and the scanner read 0 right away. A
+    An open state is written now (0, or 5% on the 5 to 10% rule), so the register and the scanner read it right away. A
     closed state (the item is off the floor) keeps the reward it left with for its old sale; its ``reset_on`` makes
     the night it comes back a reset. No state: nothing has grown yet. Returns the reward before, or None when there
     was no state to reset."""
@@ -661,15 +706,18 @@ def reset_now(item, *, why: str) -> Decimal | None:
                                                   computed_on=min(s.computed_on, today - timedelta(days=1)))
         return before
     price = item.price or ZERO
-    floor_price = floor_for(price, rules().floor_share)
-    status, reason = ((ItemReward.STATUS_WAITING, 'days_1_to_7') if price > floor_price
-                      else (ItemReward.STATUS_NO_ROOM, 'no_room'))
+    rules_ = rules()
+    floor_price = floor_for(price, rules_.floor_share)
+    reward = rules_.restart(price)
+    status, reason = ((ItemReward.STATUS_NO_ROOM, 'no_room') if price <= floor_price
+                      else (ItemReward.STATUS_CLIMBING, 'one_unit') if rules_.curve
+                      else (ItemReward.STATUS_WAITING, 'days_1_to_7'))
     ItemReward.objects.filter(pk=s.pk).update(
-        reward=ZERO, grow_days=0, reset_on=today, starting_price=price, floor_price=floor_price,
+        reward=reward, grow_days=0, reset_on=today, starting_price=price, floor_price=floor_price,
         status=status, reason=reason, updated_at=timezone.now(),
     )
     RewardEvent.objects.create(
-        item_reward_id=s.pk, run=None, on=today, day=s.day, reward=ZERO, status=status, reason='markdown_reset',
+        item_reward_id=s.pk, run=None, on=today, day=s.day, reward=reward, status=status, reason='markdown_reset',
         detail={'why': why, 'reward_before': str(before), 'from': s.status,
                 'retag': {'from': str(s.starting_price), 'to': str(price), 'reset': True}},
     )
@@ -686,9 +734,12 @@ def member_price(item) -> tuple[Decimal, Decimal]:
         status__in=[ItemReward.STATUS_CLOSED, ItemReward.STATUS_EXCLUDED],
     ).values_list('reward', 'starting_price').first()
     last_night = row[0] if row else None
-    if not last_night or item.source == 'consignment' or marked_down(price, row[1]):
+    if not last_night or item.source == 'consignment':
         return ZERO, price
-    reward = max(ZERO, min(last_night, price - floor_for(price, rules().floor_share)))
+    rules_ = rules()
+    if marked_down(price, row[1]):
+        last_night = rules_.restart(price)
+    reward = max(ZERO, min(last_night, price - floor_for(price, rules_.floor_share)))
     return reward, price - reward
 
 

@@ -104,9 +104,10 @@ def reward_for(item, tag: Decimal, factor: Decimal = Decimal('1')) -> Decimal:
     state = row[0] if row else None
     if not state or item.source == 'consignment' or tag <= 0:
         return ZERO
+    rules_ = rules()
     if marked_down(item.price, row[1]):
-        return ZERO  # marked down since last night: none until its new wait has run (rulebook P3a)
-    reward = min(state, max(ZERO, tag - floor_for(tag, rules().floor_share)))
+        state = rules_.restart(tag)  # marked down since last night: it starts over (rulebook P3a)
+    reward = min(state, max(ZERO, tag - floor_for(tag, rules_.floor_share)))
     return (reward * factor).quantize(CENT, rounding=ROUND_DOWN)
 
 

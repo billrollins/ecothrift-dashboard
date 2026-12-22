@@ -237,7 +237,9 @@ export default function CalculatorTab() {
   return (
     <Box>
       <Alert severity={saved ? 'success' : 'info'} sx={{ mb: 2 }}>
-        {saved ? (
+        {engine.data?.live.curve ? (
+          <>ThriftBucks run on {Number(engine.data.live.curve.start)}% of the Price, growing to {Number(engine.data.live.curve.cap)}% in {engine.data.live.curve.days} days. The numbers here are only for trying; they cannot be saved.</>
+        ) : saved ? (
           <>
             The engine runs on the saved setting: wait {saved.wait_days} days, then {Number(saved.pct_per_day)}% of the tag a day; stock on the floor
             before {format(parseISO(saved.launch), 'MMM d')} counts at {Math.round(Number(saved.age_factor) * 100)}% of its real age

@@ -373,10 +373,9 @@ class ApiTests(TestCase):
 class ClassShareTests(SimpleTestCase):
     """The page's off-target mark aims a Type x Few/Deep line at its class's own share (Dash #242)."""
 
-    def test_class_shares_come_from_the_pricing_rule_and_skip_set_prices(self):
+    def test_class_shares_come_from_the_pricing_rule(self):
         got = S.class_shares(D('0.55'))
-        self.assertEqual(got['UNSR-D'], 0.3)
-        self.assertEqual(got['TECH-D'], 0.4)
-        self.assertNotIn('APRL-D', got)  # a set Price, never off target
-        self.assertEqual(set(got), {f'{t}-{d}' for t in R.TYPES for d in 'FD'} - {'APRL-D'})
+        self.assertEqual(got['UNSR-D'], 0.45)
+        self.assertEqual(got['TECH-F'], 0.55)
+        self.assertEqual(set(got), {f'{t}-{d}' for t in R.TYPES for d in 'FD'})
         self.assertEqual(S.class_shares(D('0.66'))['UNSR-D'], float(R.type_depth_share('UNSR-D', D('0.66'))))

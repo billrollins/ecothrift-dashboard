@@ -1,4 +1,4 @@
-"""THE BINS (#322, rulebook P10): the Weekend hold ladder on Retail, the register charges the day's bin price with the
+"""THE BINS (#322, rulebook P10): the Weekend hold ladder on the lower of Retail and 2 x the Price, the register charges the day's bin price with the
 tag unchanged, no ThriftBucks, final sale, off the website, and the cap per product."""
 from datetime import date
 from decimal import Decimal
@@ -35,20 +35,22 @@ class LadderTests(SimpleTestCase):
         self.assertEqual(bins.day_price(item, THU, member=False), Decimal('0.30'))
         self.assertEqual(bins.day_price(item, THU, member=True), Decimal('0.00'))
         self.assertEqual(bins.day_price(item, TUE, member=False), Decimal('0.90'))  # 15% of $6
-        self.assertEqual(bins.day_price(self._item('25', '10'), TUE, member=True), Decimal('3.00'))  # 2.50 half up
+        self.assertEqual(bins.day_price(self._item('25', '12.50'), TUE, member=True), Decimal('3.00'))  # 2.50 half up
 
-    def test_over_the_tag_is_allowed_and_no_retail_is_two_prices(self):
-        self.assertEqual(bins.day_price(self._item('100', '30'), FRI, member=False), Decimal('50.00'))  # tag $30, no cap
+    def test_the_lower_of_retail_and_two_prices(self):  # owner 2026-12-22
+        boots = self._item('44.98', '13.99')
+        got = [(bins.day_price(boots, d, member=False), bins.day_price(boots, d, member=True))
+               for d in (FRI, SAT, SUN, MON, TUE, WED, THU)]
+        self.assertEqual(got, [(Decimal(a), Decimal(b)) for a, b in (  # it drops every day, and starts at the Price
+            ('14', '13'), ('13', '11'), ('11', '10'), ('6', '4'), ('4', '3'), ('3', '1'), ('1', '0'))])
+        self.assertEqual(bins.day_price(self._item('100', '60'), FRI, member=False), Decimal('50.00'))  # Retail is lower
+        self.assertEqual(bins.day_price(self._item('100', '0'), FRI, member=False), Decimal('50.00'))  # no Price
         self.assertEqual(bins.day_price(self._item(None, '10'), FRI, member=False), Decimal('10.00'))
         self.assertEqual(bins.day_price(self._item(None, '10'), MON, member=True), Decimal('3.00'))
 
     def test_money_reads_dollars_then_cents(self):
         self.assertEqual([bins.money(v) for v in ('14.00', '1.00', '0.30', '0.05', '0.00')],
                          ['$14', '$1', '30¢', '5¢', 'FREE'])
-
-    def test_not_capped_at_the_tag(self):  # owner 12-18
-        self.assertEqual(bins.day_price(self._item('100', '12.99'), FRI, member=False), Decimal('50.00'))
-        self.assertEqual(bins.day_price(self._item('10', '0.75'), FRI, member=False), Decimal('5.00'))
 
     def test_week_starts_friday(self):
         self.assertEqual([bins.week_start(d) for d in (FRI, MON, THU)], [FRI, FRI, FRI])
@@ -90,9 +92,10 @@ class BinsRegisterTests(TestCase):
         self.assertEqual(self.item.price, Decimal('12.00'))
         self.assertTrue(data['in_bins'])
         self.assertEqual(data['tag']['qr'], 'HTTPS://ECOTHRIFT.US/I/BN-ITM0999322')
-        self.assertEqual(data['tag']['days'][0], ['Fri', '$20', '$18'])  # 50% / 45% of $40, over the $12 tag
-        self.assertEqual(data['tag']['days'][3], ['Mon', '$8', '$6'])
-        self.assertEqual(data['tag']['days'][6], ['Thu', '$2', 'FREE'])
+        self.assertEqual(data['tag']['days'][0], ['Fri', '$12', '$11'])  # 50% / 45% of $24 (2 x the $12 Price)
+        self.assertEqual(data['tag']['retail'], '$40')
+        self.assertEqual(data['tag']['days'][3], ['Mon', '$5', '$4'])
+        self.assertEqual(data['tag']['days'][6], ['Thu', '$1', 'FREE'])
 
     def test_register_rings_the_day_price_off_the_tag(self):
         self._add()
@@ -100,44 +103,45 @@ class BinsRegisterTests(TestCase):
             cid = self._cart()
             self._scan(cid, 'https://ecothrift.us/i/bn-itm0999322')
         line = CartLine.objects.get(cart_id=cid)
-        self.assertEqual((line.unit_price, line.line_total, line.sale_label), (Decimal('12.00'), Decimal('8.00'), 'bins'))
+        self.assertEqual((line.unit_price, line.line_total, line.sale_label), (Decimal('12.00'), Decimal('5.00'), 'bins'))
         self.assertTrue(line.is_special)
         with mock.patch.object(bins, 'today', return_value=MON), mock.patch.object(bins, 'is_member', return_value=True):
             line.cart.recalculate()
         line.refresh_from_db()
-        self.assertEqual(line.line_total, Decimal('6.00'))
+        self.assertEqual(line.line_total, Decimal('4.00'))
 
-    def test_register_rings_over_the_tag_when_the_bin_price_is_higher(self):  # owner 12-18: no cap at the Price
+    def test_register_rings_the_price_on_friday_and_no_minus_saving_from_rounding(self):
         from apps.pos.serializers import CartSerializer
         from apps.pos.services.sale_mode import cart_savings
 
+        Item.objects.filter(pk=self.item.pk).update(price=Decimal('11.60'))  # Friday rounds up to $12
         self._add()
         with mock.patch.object(bins, 'today', return_value=FRI):
             cid = self._cart()
             self._scan(cid, 'BN-ITM0999322')
             line = CartLine.objects.get(cart_id=cid)
             self.assertEqual((line.unit_price, line.sale_off, line.line_total),
-                             (Decimal('12.00'), Decimal('-8.00'), Decimal('20.00')))  # 50% of $40
+                             (Decimal('11.60'), Decimal('-0.40'), Decimal('12.00')))
             line.cart.recalculate()  # a second pass changes nothing
             line.refresh_from_db()
-            self.assertEqual(line.line_total, Decimal('20.00'))
+            self.assertEqual(line.line_total, Decimal('12.00'))
             cart = line.cart
             cart.refresh_from_db()
-            self.assertEqual(cart.subtotal, Decimal('20.00'))
+            self.assertEqual(cart.subtotal, Decimal('12.00'))
             self.assertEqual(cart_savings(cart), {'total': '0.00', 'lines': []})  # never a minus "you saved" row
             row = CartSerializer(cart).data['lines'][0]
-            self.assertEqual((row['line_total'], row['sale_display']), ('20.00', 'THE BINS'))
+            self.assertEqual((row['line_total'], row['sale_display']), ('12.00', 'THE BINS'))
         with mock.patch.object(bins, 'today', return_value=FRI), mock.patch.object(bins, 'is_member', return_value=True):
             line.cart.recalculate()
         line.refresh_from_db()
-        self.assertEqual(line.line_total, Decimal('18.00'))  # member, 45% of $40
+        self.assertEqual(line.line_total, Decimal('10.00'))  # member, 45% of $23.20
 
     def test_old_tag_rings_the_bin_price_too_and_taking_out_restores_it(self):
         self._add()
         with mock.patch.object(bins, 'today', return_value=WED):
             cid = self._cart()
             self._scan(cid, self.item.sku)
-            self.assertEqual(CartLine.objects.get(cart_id=cid).line_total, Decimal('4.00'))
+            self.assertEqual(CartLine.objects.get(cart_id=cid).line_total, Decimal('2.00'))
             self.client.post('/api/pos/bins/remove/', {'sku': self.item.sku}, format='json')
             CartLine.objects.get(cart_id=cid).cart.recalculate()
         line = CartLine.objects.get(cart_id=cid)
