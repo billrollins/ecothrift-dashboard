@@ -229,6 +229,28 @@ describe('what the phone keeps (the live keys and rules)', () => {
     expect(kept[0].item.sku).toBe('NEW1')
   })
 
+  it("reads a guest's trip again on a later day, so a changed Price or ThriftBucks shows as it is now", async () => {
+    window.localStorage.setItem('thriftPlus.real.guest', 'true')
+    const sold = { ...lamp, sku: 'ITM2' }
+    window.localStorage.setItem('thriftPlus.real.guestCart', JSON.stringify([
+      { item: lamp, qty: 1, added_at: '2026-12-24T10:00:00.000Z' },
+      { item: sold, qty: 1, added_at: '2026-12-24T10:00:00.000Z' },
+    ]))
+    answer = (m, p) =>
+      p === '/tag/ITM1/' ? { body: { status: 'found', item: { ...lamp, price: '60.00', reward: '3.00' } } }
+        : p === '/tag/ITM2/' ? 'offline'
+          : { body: { status: 'signed_out' } }
+    const cart = await scanner.getCart()
+    expect(cart.lines.map((l) => [l.item.sku, l.item.price, l.item.reward])).toEqual([['ITM1', '60.00', '3.00'], ['ITM2', '90.00', '13.00']])
+    expect(seen.filter((s) => s.url.includes('/tag/')).map((s) => s.url)).toEqual([
+      '/api/thriftplus/public/tag/ITM1/?again=1', '/api/thriftplus/public/tag/ITM2/?again=1',
+    ])
+    // Read today: the next look asks only for the one that could not be read.
+    await scanner.getCart()
+    expect(seen.filter((s) => s.url.includes('/tag/ITM1/'))).toHaveLength(1)
+    expect(seen.filter((s) => s.url.includes('/tag/ITM2/'))).toHaveLength(2)
+  })
+
   it('reads a trip the old scanner left on this phone, exactly as it wrote it', async () => {
     // The live client's shape (thriftPlusScanner.api.ts): lines of {item, qty, added_at}.
     window.localStorage.setItem('thriftPlus.real.guest', 'true')

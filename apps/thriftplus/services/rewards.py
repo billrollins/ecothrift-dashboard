@@ -25,18 +25,21 @@ The rules (owner's design, 2026-09-25; the rate and the launch start since 2026-
   none (``no_room``).
 - **Scans:** a unit of a paced product that shoppers scan but don't add, well below its product's rate, climbs on
   its own (once the scanner app reports scans).
-- **Never decreases; overnight only.** ``recompute(day)`` steps each item once per day and skips
-  items already computed for that day. Nights the job missed count as growth days; only a night
-  that saw the product selling fine holds. The one way a reward goes down is a markdown (next rule).
+- **Overnight only.** ``recompute(day)`` steps each item once per day and skips items already computed for that day
+  (``again=True`` steps them once more: after a change of the rule). Nights the job missed count as growth days; only a
+  night that saw the product selling fine holds. On the old rule a reward goes down only on a markdown (next rule).
 - **A markdown resets** (rulebook P3a, owner 2026-11-19): when the tag is lowered, the reward goes to 0 and the wait
   starts again that day (``reset_on``); after it the reward grows on the new tag. Nothing carries over a markdown.
   The register and the scanner give 0 at once, before the nightly run sees it. A tag that is raised keeps its
   clock, and the day-90 exit clock never restarts. Quick reprice "% off retail" (#328) resets at once either way
   (``reset_now``).
-- **The 5 to 10% rule** (``thrift_plus_curve``, owner 2026-12-22; rulebook P3). While that setting is saved it replaces the
-  wait, the % a day and the pacing by supply: an item carries ``start`` % (5) of its Price from its first night, grows
-  evenly to ``cap`` % (10) in ``days`` (30), then holds. A new Price starts it over at 5%, at once. An item that already
-  holds more keeps it and stops growing (owner 2026-12-08: nobody's ThriftBucks are cut). Setting gone: the old rule.
+- **The 5 to 10% rule** (``thrift_plus_curve``, owner 2026-12-22; every item since 2026-12-24; rulebook P3). While that
+  setting is saved it replaces the wait, the % a day and the pacing by supply: an item carries ``start`` % (5) of its Price
+  from its first night, grows evenly to ``cap`` % (10) in ``days`` (30), then holds. A new Price, lower or higher, starts it
+  over at 5%, at once. **Every item, always** (owner 2026-12-24): one that held more comes down to the rule that night (event
+  ``cut_to_curve``). What it held stays in ``peak``, so ``"keep_held": true`` in the setting and one more run put it back.
+  At ``cap`` % the item is ``capped``: it needs attention (THE BINS or a new Price; ``apps/retail``).
+  Setting gone: the old rule.
 - **Day 90:** the item goes on the exit list (bundle, dollar bin, donate or scrap). Its reward
   keeps its rules.
 - **Consignment** items are excluded: their price is the consignor's.
@@ -81,7 +84,7 @@ CHUNK = 2000
 FLOOR_SHARE_KEY = 'thrift_plus_floor_share'
 START_KEY = 'thrift_plus_rewards_start'
 ENGINE_KEY = 'thrift_plus_engine'
-CURVE_KEY = 'thrift_plus_curve'  # {"start": "5", "cap": "10", "days": 30}
+CURVE_KEY = 'thrift_plus_curve'  # {"start": "5", "cap": "10", "days": 30}, and "keep_held": true to give back what was cut
 DEFAULT_FLOOR_SHARE = Decimal('0.10')
 
 PRICE_BANDS = [(ZERO, Decimal('10'), 'Under $10'), (Decimal('10'), Decimal('30'), '$10 to $30'),
@@ -104,6 +107,7 @@ class Rules:
     supply_days: int = SUPPLY_DAYS
     overstock_days: int = OVERSTOCK_DAYS
     curve: tuple[Decimal, Decimal, int] | None = None  # (start %, cap %, days between them); None = the old rule
+    keep_held: bool = False  # on the 5 to 10% rule: an item that held more keeps it (12-22 to 12-24; off since)
 
     def curve_reward(self, price: Decimal, days: int) -> Decimal:
         """The 5 to 10% rule: the reward ``days`` days after the clock started (0 = its first day)."""
@@ -114,6 +118,12 @@ class Rules:
     def restart(self, price: Decimal | None) -> Decimal:
         """What a unit carries the moment its Price is new (rulebook P3a): the start % on the 5 to 10% rule, else 0."""
         return self.curve_reward(price, 0) if self.curve and price and price > 0 else ZERO
+
+    def new_price(self, price: Decimal | None, starting_price: Decimal | None) -> bool:
+        """The Price changed in a way that starts the ThriftBucks over (P3a): a lower one, and on the 5 to 10% rule any
+        other one."""
+        return marked_down(price, starting_price) or (
+            self.curve is not None and price is not None and starting_price is not None and price != starting_price)
 
     def first_day(self, floor_date: date) -> date:
         """Day 1 for an item: its floor date, or for stock on the floor before launch, launch day less a share of
@@ -154,7 +164,8 @@ class Rules:
             'launch': self.launch.isoformat() if self.launch else None, 'age_factor': str(self.age_factor),
             'max_age': self.max_age, 'saved': self.saved, 'horizon': HORIZON,
             'group_min_units': self.group_min_units, 'supply_days': self.supply_days, 'overstock_days': self.overstock_days,
-            'curve': {'start': str(self.curve[0]), 'cap': str(self.curve[1]), 'days': self.curve[2]} if self.curve else None,
+            'curve': ({'start': str(self.curve[0]), 'cap': str(self.curve[1]), 'days': self.curve[2],
+                       'keep_held': self.keep_held} if self.curve else None),
         }
 
 
@@ -256,6 +267,7 @@ def rules() -> Rules:
         except ValueError:
             logger.warning('%s is not a date: %r', START_KEY, raw_start)
     curve = _curve(values.get(CURVE_KEY))
+    keep_held = bool(curve) and values[CURVE_KEY].get('keep_held') is True
     engine = values.get(ENGINE_KEY)
     if isinstance(engine, dict):
         try:
@@ -266,11 +278,11 @@ def rules() -> Rules:
                 max_age=int(engine['max_age']) if engine.get('max_age') else None, saved=True,
                 group_min_units=int(engine.get('group_min_units') or GROUP_MIN_UNITS),
                 supply_days=int(engine.get('supply_days') or SUPPLY_DAYS),
-                overstock_days=int(engine.get('overstock_days') or OVERSTOCK_DAYS), curve=curve,
+                overstock_days=int(engine.get('overstock_days') or OVERSTOCK_DAYS), curve=curve, keep_held=keep_held,
             )
         except (KeyError, InvalidOperation, ValueError, TypeError):
             logger.warning('%s is not a usable engine setting: %r', ENGINE_KEY, engine)
-    return Rules(floor_share=share, start=start, curve=curve)
+    return Rules(floor_share=share, start=start, curve=curve, keep_held=keep_held)
 
 
 # ── The math (pure) ────────────────────────────────────────────────────────────
@@ -303,13 +315,14 @@ class Prior:
     adds: int = 0
     floor_price: Decimal = ZERO
     reset_on: date | None = None  # the day of the last markdown (P3a): the reward clock restarted then
+    peak: Decimal | None = None  # the most it carried at this Price; None: not noted yet (before 2026-12-24)
 
     @classmethod
     def of(cls, s: ItemReward) -> 'Prior':
         return cls(
             floor_date=s.floor_date, starting_price=s.starting_price, grow_days=s.grow_days, reward=s.reward,
             status=s.status, reason=s.reason, day=s.day, computed_on=s.computed_on, exit_on=s.exit_on,
-            scans=s.scans, adds=s.adds, floor_price=s.floor_price, reset_on=s.reset_on,
+            scans=s.scans, adds=s.adds, floor_price=s.floor_price, reset_on=s.reset_on, peak=s.peak,
         )
 
 
@@ -381,6 +394,7 @@ class Outcome:
     new: bool = False
     event: dict | None = None  # {'reason': ..., 'detail': {...}} when the change is logged
     reset_on: date | None = None  # the day of the last markdown (P3a)
+    peak: Decimal = ZERO  # the most it carried at this Price
 
     @property
     def member_price(self) -> Decimal:
@@ -391,6 +405,24 @@ def marked_down(price: Decimal | None, starting_price: Decimal | None) -> bool:
     """Rulebook P3a: the tag is lower than the one the ThriftBucks grew on. Until the nightly run resets them,
     every reader (register, scanner) gives none."""
     return price is not None and starting_price is not None and price < starting_price
+
+
+NO_THRIFTBUCKS = (ItemReward.STATUS_CLOSED, ItemReward.STATUS_EXCLUDED)
+
+
+NO_ROW = {'reward': None, 'starting_price': None, 'status': None}  # a unit the nightly run has not seen yet
+
+
+def carried(rules_: Rules, price: Decimal | None, *, reward: Decimal | None, starting_price: Decimal | None,
+            status: str | None) -> Decimal:
+    """What a unit carries right now, from its row as last night's run left it (every reader: the register, the scanner,
+    the website; each clips it to the floor). ``status`` None = no row yet: it reached the floor since, so it is on day
+    one (P3: every item, always). One with a new Price since then starts over (P3a)."""
+    if status in NO_THRIFTBUCKS:
+        return ZERO
+    if status is None or rules_.new_price(price, starting_price):
+        return rules_.restart(price)
+    return reward or ZERO
 
 
 def floor_for(price: Decimal, share: Decimal) -> Decimal:
@@ -427,12 +459,14 @@ def step(unit: Unit, prior: Prior | None, on: date, pace: Pace | None, rules_: R
         exit_on = first_day(floor_date, rules_) + timedelta(days=HORIZON - 1)
     detail: dict = {'day': n}
     # Rulebook P3a (owner 2026-11-19): a markdown sends the reward to 0 and the wait starts again tonight. A reset
-    # stamped since the last run (``reset_now``: % off retail, #328) counts as one, whichever way the tag moved.
+    # stamped since the last run (``reset_now``: Quick reprice) counts as one, whichever way the tag moved. On the 5 to
+    # 10% rule any new Price is one (owner 2026-12-22: "when repriced bucks are reset").
     markdown = prior is not None and (
-        marked_down(price, prior.starting_price)
+        rules_.new_price(price, prior.starting_price)
         or (prior.reset_on is not None and prior.reset_on > prior.computed_on)
     )
     reward_before = prev_reward
+    peak = ZERO if prior is None or markdown else max(prior.peak or ZERO, prev_reward)
     reset_on = prior.reset_on if prior else None
     if markdown:
         reset_on, prev_reward, grow_days = on, ZERO, 0
@@ -446,10 +480,11 @@ def step(unit: Unit, prior: Prior | None, on: date, pace: Pace | None, rules_: R
         floor_price = floor_for(price, rules_.floor_share)
         ramp = rules_.curve[2]
         grow_days = min(ramp, max(0, n - 1 - ahead))  # days since its clock started; the ThriftBucks follow the clock
-        reward = min(max(ZERO, price - floor_price), max(prev_reward, rules_.curve_reward(price, grow_days)))
+        held = peak if rules_.keep_held else ZERO
+        reward = min(max(ZERO, price - floor_price), max(held, rules_.curve_reward(price, grow_days)))
         if price <= 0:
             status, reason = ItemReward.STATUS_NO_ROOM, 'no_room'
-        elif grow_days >= ramp or prev_reward >= rules_.curve_reward(price, ramp) > 0:
+        elif grow_days >= ramp or held >= rules_.curve_reward(price, ramp) > 0:
             status, reason = ItemReward.STATUS_CAPPED, 'reached_floor'
         else:
             status, reason = ItemReward.STATUS_CLIMBING, 'one_unit'
@@ -486,10 +521,12 @@ def step(unit: Unit, prior: Prior | None, on: date, pace: Pace | None, rules_: R
         if pace is not None and pace.paced:
             detail['pace'] = pace.as_dict()
 
+    peak = ZERO if status == ItemReward.STATUS_EXCLUDED else max(peak, reward)
     event = None
     retag = prior is not None and prior.starting_price != price
     newly_exit = exit_on is not None and (prior is None or prior.exit_on is None)
-    if prior is None or retag or newly_exit or status != prior.status or reason != prior.reason:
+    cut = rules_.curve is not None and prior is not None and not markdown and reward < reward_before
+    if prior is None or retag or newly_exit or cut or status != prior.status or reason != prior.reason:
         if prior is None:
             code = 'start'
         elif prior.status == ItemReward.STATUS_CLOSED:
@@ -499,6 +536,9 @@ def step(unit: Unit, prior: Prior | None, on: date, pace: Pace | None, rules_: R
             detail['retag'] = {'from': str(prior.starting_price), 'to': str(price), 'reward_before': str(reward_before)}
             if markdown:
                 detail['retag']['reset'] = True
+        elif cut:  # it held more than the 5 to 10% rule gives (owner 2026-12-24: every item, always)
+            code = 'cut_to_curve'
+            detail['reward_before'] = str(reward_before)
         elif newly_exit:
             code = 'exit_list'
         else:
@@ -511,7 +551,7 @@ def step(unit: Unit, prior: Prior | None, on: date, pace: Pace | None, rules_: R
     return Outcome(
         item_id=unit.item_id, product_id=unit.product_id, family_key=family_key, floor_date=floor_date, price=price,
         floor_price=floor_price, grow_days=grow_days, reward=reward, status=status, reason=reason, day=n,
-        exit_on=exit_on, new=prior is None, event=event, reset_on=reset_on,
+        exit_on=exit_on, new=prior is None, event=event, reset_on=reset_on, peak=peak,
     )
 
 
@@ -580,9 +620,9 @@ class Plan:
     to_close: list[dict] = field(default_factory=list)
 
 
-def plan(on: date | None = None, rules_: Rules | None = None) -> Plan:
+def plan(on: date | None = None, rules_: Rules | None = None, *, again: bool = False) -> Plan:
     """Every floor item's reward for ``on`` (default tomorrow, or launch day before launch), computed without
-    writing."""
+    writing. An item already computed for ``on`` is left as it is, unless ``again``."""
     rules_ = rules_ or rules()
     on = on or default_day(rules_, tomorrow=True)
     units = load_units()
@@ -592,12 +632,12 @@ def plan(on: date | None = None, rules_: Rules | None = None) -> Plan:
     outcomes = []
     for u in units:
         prior = priors.get(u.item_id)
-        if prior is not None and prior.computed_on >= on:
+        if prior is not None and (prior.computed_on > on or (prior.computed_on == on and not again)):
             s = states[u.item_id]
             outcomes.append(Outcome(
                 item_id=u.item_id, product_id=u.product_id, family_key=s.family_key, floor_date=s.floor_date,
                 price=u.price, floor_price=s.floor_price, grow_days=s.grow_days, reward=s.reward, status=s.status,
-                reason=s.reason, day=s.day, exit_on=s.exit_on, fresh=False, reset_on=s.reset_on,
+                reason=s.reason, day=s.day, exit_on=s.exit_on, fresh=False, reset_on=s.reset_on, peak=s.peak or s.reward,
             ))
             continue
         key = f'p{u.product_id}'
@@ -611,13 +651,14 @@ def plan(on: date | None = None, rules_: Rules | None = None) -> Plan:
 
 STATE_FIELDS = [
     'family_key', 'starting_price', 'floor_price', 'grow_days', 'reward', 'status', 'reason', 'day', 'computed_on',
-    'exit_on', 'reset_on', 'closed_at', 'closed_status', 'reward_at_close', 'updated_at',
+    'exit_on', 'reset_on', 'peak', 'closed_at', 'closed_status', 'reward_at_close', 'updated_at',
 ]
 
 
-def recompute(on: date | None = None) -> RewardRun:
+def recompute(on: date | None = None, *, again: bool = False) -> RewardRun:
     """Tonight's step for every floor item, written in chunks. Safe to re-run: items already
-    computed for ``on`` are skipped, so a re-run changes nothing. It starts by expiring kept ThriftBucks past their
+    computed for ``on`` are skipped, so a re-run changes nothing. ``again`` steps them once more (after a change of the
+    rule); on the 5 to 10% rule a second pass gives the same numbers. It starts by expiring kept ThriftBucks past their
     use-by date (B5; ``ledger.expire_lots``, safe to re-run too)."""
     on = on or default_day(rules())
     run = RewardRun.objects.create(day=on)
@@ -629,7 +670,7 @@ def recompute(on: date | None = None) -> RewardRun:
     except Exception:  # never stops the nightly run
         logger.exception('expiring ThriftBucks failed')
     try:
-        p = plan(on)
+        p = plan(on, again=again)
         now = timezone.now()
         fresh = [o for o in p.outcomes if o.fresh]
         for i in range(0, len(fresh), CHUNK):
@@ -645,14 +686,14 @@ def recompute(on: date | None = None) -> RewardRun:
     return run
 
 
-def _write(chunk: list[Outcome], run: RewardRun, on: date, now: datetime) -> None:
+def _write(chunk: list[Outcome], run: RewardRun | None, on: date, now: datetime) -> None:
     creates, updates, events = [], [], []
     for o in chunk:
         state = ItemReward(
             item_id=o.item_id, family_key=o.family_key, floor_date=o.floor_date, starting_price=o.price,
             floor_price=o.floor_price, grow_days=o.grow_days, reward=o.reward, status=o.status, reason=o.reason,
-            day=o.day, computed_on=on, exit_on=o.exit_on, reset_on=o.reset_on, closed_at=None, closed_status='',
-            reward_at_close=None, updated_at=now,
+            day=o.day, computed_on=on, exit_on=o.exit_on, reset_on=o.reset_on, peak=o.peak, closed_at=None,
+            closed_status='', reward_at_close=None, updated_at=now,
         )
         (creates if o.new else updates).append(state)
         if o.event:
@@ -688,58 +729,131 @@ def _close(rows: list[dict], run: RewardRun, on: date, now: datetime) -> int:
     return len(rows)
 
 
+def back_on_shelf(item_id: int) -> bool:
+    """An item is on the shelf again after it left: a sold tag scanned again, a paid sale voided, a return, a count
+    (``signals.item_back_on_shelf``). On the 5 to 10% rule its closed state opens at once, where its own clock has it today
+    (P3: every item, always), so it does not sell with none before the next night run, and a receipt claimed for the new
+    sale does not read what it left with the first time. On the old rule the night run opens it, as before."""
+    from apps.inventory.models import Item
+
+    closed = ItemReward.objects.filter(pk=item_id, status=ItemReward.STATUS_CLOSED)
+    rules_ = rules() if closed.exists() else None
+    if rules_ is None or not rules_.curve:
+        return False
+    with transaction.atomic():
+        s = closed.select_for_update().first()
+        item = Item.objects.filter(pk=item_id, status='on_shelf').values('product_id', 'price', 'source').first()
+        if s is None or item is None:
+            return False
+        unit = Unit(item_id=item_id, product_id=item['product_id'], price=item['price'] or ZERO, source=item['source'],
+                    floor_date=s.floor_date)
+        today = timezone.localdate()
+        _write([step(unit, Prior.of(s), today, None, rules_, s.family_key)], None, today, timezone.now())
+    return True
+
+
+_UNDO_FIELDS = ('grow_days', 'status', 'reason', 'reset_on', 'reward', 'starting_price', 'floor_price', 'peak')
+# Events that say where an item was, not that its ThriftBucks changed: a reset can still be taken back after them.
+_NO_CHANGE = ('exit_list', 'closed', 'back_on_floor')
+
+
 def reset_now(item, *, why: str) -> Decimal | None:
-    """Send one item's ThriftBucks to 0 at once and start a new 7-day wait today (rulebook P3a), whichever way its
-    Price moved: Quick reprice "% off retail" (#328, owner 2026-12-21) sets the Price from Retail, up or down.
+    """Start one item's ThriftBucks over at once (``reset_many``). Returns the reward before, or None when there was no
+    state to reset."""
+    return reset_many([item], why=why)[item.pk]
+
+
+def reset_many(items, *, why: str) -> dict[int, Decimal | None]:
+    """Start the ThriftBucks of items over at once (rulebook P3a), whichever way their Price moved: every new Price from
+    Quick reprice or the Needs attention page (#328, owner 2026-12-21 and 2026-12-24). A few queries for any number.
 
     An open state is written now (0, or 5% on the 5 to 10% rule), so the register and the scanner read it right away. A
     closed state (the item is off the floor) keeps the reward it left with for its old sale; its ``reset_on`` makes
-    the night it comes back a reset. No state: nothing has grown yet. Returns the reward before, or None when there
-    was no state to reset."""
-    s = ItemReward.objects.select_for_update().filter(item_id=item.pk).first()
-    if s is None or s.status == ItemReward.STATUS_EXCLUDED:
-        return None
-    today, before = timezone.localdate(), s.reward
-    if s.status == ItemReward.STATUS_CLOSED:
-        # computed_on before today, so the reset is still "since the last run" when it comes back today.
-        ItemReward.objects.filter(pk=s.pk).update(reset_on=today, grow_days=0, updated_at=timezone.now(),
-                                                  computed_on=min(s.computed_on, today - timedelta(days=1)))
-        return before
-    price = item.price or ZERO
-    rules_ = rules()
-    floor_price = floor_for(price, rules_.floor_share)
-    reward = rules_.restart(price)
-    status, reason = ((ItemReward.STATUS_NO_ROOM, 'no_room') if price <= floor_price
-                      else (ItemReward.STATUS_CLIMBING, 'one_unit') if rules_.curve
-                      else (ItemReward.STATUS_WAITING, 'days_1_to_7'))
-    ItemReward.objects.filter(pk=s.pk).update(
-        reward=reward, grow_days=0, reset_on=today, starting_price=price, floor_price=floor_price,
-        status=status, reason=reason, updated_at=timezone.now(),
-    )
-    RewardEvent.objects.create(
-        item_reward_id=s.pk, run=None, on=today, day=s.day, reward=reward, status=status, reason='markdown_reset',
-        detail={'why': why, 'reward_before': str(before), 'from': s.status,
-                'retag': {'from': str(s.starting_price), 'to': str(price), 'reset': True}},
-    )
+    the night it comes back a reset. No state: nothing has grown yet. Returns {item id: the reward before}, None for an
+    item that had no state to reset."""
+    prices = {item.pk: item.price or ZERO for item in items}
+    before: dict[int, Decimal | None] = dict.fromkeys(prices)
+    today, now, rules_ = timezone.localdate(), timezone.now(), rules()
+
+    def day_one(price: Decimal) -> dict:
+        floor_price = floor_for(price, rules_.floor_share)
+        reward = rules_.restart(price)
+        status, reason = ((ItemReward.STATUS_NO_ROOM, 'no_room') if price <= floor_price
+                          else (ItemReward.STATUS_CLIMBING, 'one_unit') if rules_.curve
+                          else (ItemReward.STATUS_WAITING, 'days_1_to_7'))
+        return {'reward': reward, 'grow_days': 0, 'reset_on': today, 'starting_price': price, 'floor_price': floor_price,
+                'status': status, 'reason': reason, 'peak': reward, 'updated_at': now}
+
+    new = {price: day_one(price) for price in set(prices.values())}
+    started, events = defaultdict(list), []
+    for s in ItemReward.objects.select_for_update().filter(pk__in=prices).order_by('pk'):
+        if s.status == ItemReward.STATUS_EXCLUDED:
+            continue
+        before[s.pk] = s.reward
+        if s.status == ItemReward.STATUS_CLOSED:
+            # computed_on before today, so the reset is still "since the last run" when it comes back today.
+            ItemReward.objects.filter(pk=s.pk).update(reset_on=today, grow_days=0, updated_at=now,
+                                                      computed_on=min(s.computed_on, today - timedelta(days=1)))
+            continue
+        price = prices[s.pk]
+        state = {f: (v if v is None or isinstance(v, (int, str)) else str(v)) for f, v in
+                 ((f, getattr(s, f)) for f in _UNDO_FIELDS)}
+        started[price].append(s.pk)
+        events.append(RewardEvent(
+            item_reward_id=s.pk, run=None, on=today, day=s.day, reward=new[price]['reward'], status=new[price]['status'],
+            reason='markdown_reset',
+            detail={'why': why, 'reward_before': str(s.reward), 'from': s.status, 'before': state,
+                    'retag': {'from': str(s.starting_price), 'to': str(price), 'reset': True}},
+        ))
+    for price, ids in started.items():
+        ItemReward.objects.filter(pk__in=ids).update(**new[price])
+    RewardEvent.objects.bulk_create(events)
     return before
+
+
+def undo_reset(item, *, why: str) -> bool:
+    """``undo_resets`` for one item: False when there is nothing to take back."""
+    return item.pk in undo_resets([item], why=why)
+
+
+def undo_resets(items, *, why: str) -> set[int]:
+    """Take the last ``reset_now`` of items back once their old Price is back (Needs attention: Undo; AI choose: Switch):
+    the ThriftBucks and their clock are as they were. Returns the ids it was done for; not one with no reset, with
+    another change since (``_NO_CHANGE`` are none), or with a Price that is not the one the reset left."""
+    states = {s.pk: s for s in ItemReward.objects.select_for_update().filter(pk__in=[i.pk for i in items]).order_by('pk')}
+    last = {e.item_reward_id: e for e in RewardEvent.objects.filter(item_reward_id__in=states)
+            .exclude(reason__in=_NO_CHANGE).order_by('item_reward_id', '-pk').distinct('item_reward_id')}
+    today = timezone.localdate()
+    back, events = defaultdict(list), []  # {what they had: the ids}: identical units had nearly the same
+    for item in items:
+        s, e = states.get(item.pk), last.get(item.pk)
+        before = (e.detail or {}).get('before') if e and e.reason == 'markdown_reset' else None
+        if not before or s.status == ItemReward.STATUS_CLOSED or (item.price or ZERO) != Decimal(before['starting_price']):
+            continue
+        had = {f: before[f] for f in ('grow_days', 'status', 'reason')}
+        had['reset_on'] = date.fromisoformat(before['reset_on']) if before['reset_on'] else None
+        for f in ('reward', 'starting_price', 'floor_price', 'peak'):
+            had[f] = Decimal(before[f]) if before[f] is not None else None
+        back[tuple(had.items())].append(s.pk)
+        events.append(RewardEvent(item_reward_id=s.pk, run=None, on=today, day=s.day, reward=had['reward'], status=had['status'],
+                                  reason='reset_undone', detail={'why': why, 'from': s.status}))
+    for had, ids in back.items():
+        ItemReward.objects.filter(pk__in=ids).update(**dict(had), updated_at=timezone.now())
+    RewardEvent.objects.bulk_create(events)
+    return {pk for ids in back.values() for pk in ids}
 
 
 # ── What the register reads (Phase 3) ──────────────────────────────────────────
 
 def member_price(item) -> tuple[Decimal, Decimal]:
-    """(reward, member price) for an item right now. The reward is last night's, but never takes a
-    member below the floor of today's tag, and a markdown since last night gives none at once (P3a)."""
+    """(reward, member price) for an item right now (``carried``), never below the floor of today's tag."""
     price = item.price or ZERO
-    row = ItemReward.objects.filter(item_id=item.pk).exclude(
-        status__in=[ItemReward.STATUS_CLOSED, ItemReward.STATUS_EXCLUDED],
-    ).values_list('reward', 'starting_price').first()
-    last_night = row[0] if row else None
-    if not last_night or item.source == 'consignment':
+    if item.source == 'consignment' or price <= 0:
         return ZERO, price
     rules_ = rules()
-    if marked_down(price, row[1]):
-        last_night = rules_.restart(price)
-    reward = max(ZERO, min(last_night, price - floor_for(price, rules_.floor_share)))
+    row = ItemReward.objects.filter(item_id=item.pk).values('reward', 'starting_price', 'status').first()
+    now = carried(rules_, price, **(row or NO_ROW))
+    reward = max(ZERO, min(now, price - floor_for(price, rules_.floor_share)))
     return reward, price - reward
 
 

@@ -1,11 +1,13 @@
 """Thrift+ Phase 2: the reward engine (the pure step, the nightly recompute, pacing by supply, the API)."""
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
 from django.contrib.auth.models import Group
+from django.db import transaction
 from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 from rest_framework.test import APITestCase
@@ -28,7 +30,7 @@ def _unit(price='90.00', source='purchased', on_floor=DAY, item_id=1):
 
 
 def _prior(o: rewards.Outcome, on: date, **over) -> Prior:
-    values = dict(floor_date=o.floor_date, starting_price=o.price, grow_days=o.grow_days, reward=o.reward,
+    values = dict(floor_date=o.floor_date, starting_price=o.price, grow_days=o.grow_days, reward=o.reward, peak=o.peak,
                   status=o.status, reason=o.reason, day=o.day, computed_on=on, exit_on=o.exit_on, floor_price=o.floor_price,
                   reset_on=o.reset_on)
     values.update(over)
@@ -372,7 +374,8 @@ CURVE = Rules(floor_share=D('0.05'), curve=(D('5'), D('10'), 30))
 
 
 class CurveTests(SimpleTestCase):
-    """Owner 2026-12-22: 5% of the Price from the first night, 10% after 30 days, then it holds."""
+    """Owner 2026-12-22 and 2026-12-24: 5% of the Price from the first night, 10% after 30 days, then it holds. "Every
+    single item, always": one that held more comes down to it."""
 
     def test_5_percent_to_10_percent_in_30_days_then_holds(self):
         nights = _walk(_unit(price='100.00'), 60, rules_=CURVE)
@@ -381,11 +384,34 @@ class CurveTests(SimpleTestCase):
         fine = _walk(_unit(price='100.00'), 31, pace=Pace(10, 13, 14), rules_=CURVE)[-1]
         self.assertEqual(fine.reward, D('10.00'))  # no pacing by supply
 
-    def test_items_that_hold_more_keep_it_and_stop_growing(self):
+    def test_an_item_that_held_more_comes_down_to_the_rule_and_what_it_held_is_noted(self):
+        start = _walk(_unit(), 60)[-1]  # the old rule: far more than 10%
+        self.assertGreater(start.reward, D('9.00'))
+        later = rewards.step(_unit(), _prior(start, DAY + timedelta(days=59)), DAY + timedelta(days=70), None, CURVE, 'p7')
+        self.assertEqual((later.reward, later.status, later.peak), (D('9.00'), ItemReward.STATUS_CAPPED, start.reward))
+        self.assertEqual((later.event['reason'], later.event['detail']['reward_before']), ('cut_to_curve', str(start.reward)))
+        # The next night it is on the rule: nothing more to log, and what it held stays noted.
+        after = rewards.step(_unit(), _prior(later, DAY + timedelta(days=70)), DAY + timedelta(days=71), None, CURVE, 'p7')
+        self.assertEqual((after.reward, after.peak, after.event), (D('9.00'), start.reward, None))
+
+    def test_a_young_item_that_held_more_lands_on_its_own_day(self):
+        start = _walk(_unit(price='100.00'), 16)[-1]
+        prior = _prior(start, DAY + timedelta(days=15))
+        out = rewards.step(_unit(price='100.00'), replace(prior, reward=D('40.00')), DAY + timedelta(days=15), None, CURVE, 'p7')
+        self.assertEqual((out.reward, out.status, out.peak), (D('7.50'), ItemReward.STATUS_CLIMBING, D('40.00')))
+
+    def test_keep_held_gives_back_what_was_cut(self):
         start = _walk(_unit(), 60)[-1]
-        prior = _prior(start, DAY + timedelta(days=59))
-        later = rewards.step(_unit(), prior, DAY + timedelta(days=70), None, CURVE, 'p7')
-        self.assertEqual((later.reward, later.status), (start.reward, ItemReward.STATUS_CAPPED))
+        cut = rewards.step(_unit(), _prior(start, DAY + timedelta(days=59)), DAY + timedelta(days=60), None, CURVE, 'p7')
+        kept = rewards.step(_unit(), _prior(cut, DAY + timedelta(days=60)), DAY + timedelta(days=61), None,
+                            replace(CURVE, keep_held=True), 'p7')
+        self.assertEqual((cut.reward, kept.reward, kept.status), (D('9.00'), start.reward, ItemReward.STATUS_CAPPED))
+
+    def test_a_higher_price_starts_over_too(self):
+        start = _walk(_unit(price='100.00'), 40, rules_=CURVE)[-1]
+        on = DAY + timedelta(days=40)
+        up = rewards.step(_unit(price='120.00'), _prior(start, on - timedelta(days=1)), on, None, CURVE, 'p7')
+        self.assertEqual((up.reward, up.reset_on, up.peak, up.status), (D('6.00'), on, D('6.00'), ItemReward.STATUS_CLIMBING))
 
     def test_a_new_price_starts_over_and_grows_again(self):
         start = _walk(_unit(), 60)[-1]
@@ -443,6 +469,10 @@ class SavedSettingTests(TestCase):
         rewards.save_engine(OWNER_SETTING, user=self.boss)
         row = AppSetting.objects.create(key=rewards.CURVE_KEY, value={'start': '5', 'cap': '10', 'days': 30})
         self.assertEqual(rewards.rules().curve, (D('5'), D('10'), 30))
+        self.assertFalse(rewards.rules().keep_held)
+        row.value = {'start': '5', 'cap': '10', 'days': 30, 'keep_held': True}
+        row.save()
+        self.assertTrue(rewards.rules().keep_held)
         with self.assertRaises(ValueError):
             rewards.save_engine(OWNER_SETTING, user=self.boss)
         row.value = {'start': 'x'}
@@ -493,3 +523,158 @@ class SaveFromCalculatorTests(APITestCase):
         self.assertEqual(r.status_code, 200, r.data)
         self.assertIsNone(r.data['rebuild'])
         self.assertFalse(ApprovalRequest.objects.exists())
+
+
+class CurveRunTests(TestCase):
+    """The nightly run on the 5 to 10% rule: stepping today once more, the note of what was held, and the undo of a new
+    Price (Dash: Needs attention, Quick reprice)."""
+
+    def setUp(self):
+        self.today = timezone.localdate()
+        for key, value in ((rewards.CURVE_KEY, {'start': '5', 'cap': '10', 'days': 30}), (rewards.FLOOR_SHARE_KEY, '0.05')):
+            AppSetting.objects.update_or_create(key=key, defaults={'value': value})
+        self.product = Product.objects.create(title='Lamp', brand='Acme')
+        self.item = Item.objects.create(sku='ITMCURVE1', product=self.product, price=D('50.00'), status='on_shelf')
+        self.floor = self.today - timedelta(days=80)
+        ItemReward.objects.create(item=self.item, family_key=f'p{self.product.pk}', floor_date=self.floor,
+                                  starting_price=D('50.00'), floor_price=D('2.50'), grow_days=60, reward=D('22.50'),
+                                  status=ItemReward.STATUS_CAPPED, reason='reached_floor', day=81, computed_on=self.today)
+
+    def _state(self):
+        return ItemReward.objects.get(pk=self.item.pk)
+
+    def test_again_steps_todays_items_once_more_and_a_second_time_changes_nothing(self):
+        rewards.recompute(self.today)
+        self.assertEqual(self._state().reward, D('22.50'))  # already computed for today: skipped
+        run = rewards.recompute(self.today, again=True)
+        self.assertEqual((run.error, run.counts['computed']), ('', 1))
+        s = self._state()
+        self.assertEqual((s.reward, s.peak, s.status, s.grow_days), (D('5.00'), D('22.50'), ItemReward.STATUS_CAPPED, 30))
+        events = RewardEvent.objects.filter(item_reward_id=self.item.pk)
+        self.assertEqual([(e.reason, e.detail['reward_before']) for e in events], [('cut_to_curve', '22.50')])
+        rewards.recompute(self.today, again=True)
+        s = self._state()
+        self.assertEqual((s.reward, s.peak, events.count()), (D('5.00'), D('22.50'), 1))
+
+    def test_a_new_price_starts_over_at_once_and_its_undo_puts_everything_back(self):
+        rewards.recompute(self.today, again=True)
+        was = self._state()
+        self.item.price = D('30.00')
+        self.item.save(update_fields=['price'])
+        with transaction.atomic():
+            self.assertEqual(rewards.reset_now(self.item, why='test'), D('5.00'))
+        s = self._state()
+        self.assertEqual((s.reward, s.peak, s.status, s.starting_price, s.reset_on),
+                         (D('1.50'), D('1.50'), ItemReward.STATUS_CLIMBING, D('30.00'), self.today))
+        with transaction.atomic():
+            self.assertFalse(rewards.undo_reset(self.item, why='test'))  # its old Price is not back yet
+            self.item.price = D('50.00')
+            self.item.save(update_fields=['price'])
+            self.assertTrue(rewards.undo_reset(self.item, why='test'))
+            self.assertFalse(rewards.undo_reset(self.item, why='test'))  # nothing left to take back
+        s = self._state()
+        for f in ('reward', 'peak', 'status', 'reason', 'grow_days', 'starting_price', 'floor_price', 'reset_on'):
+            self.assertEqual(getattr(s, f), getattr(was, f), f)
+
+    def test_an_undo_still_works_when_the_item_passed_day_90_was_sold_and_came_back(self):
+        rewards.recompute(self.today, again=True)
+        was = self._state()
+        Item.objects.filter(pk=self.item.pk).update(price=D('30.00'))
+        with transaction.atomic():
+            rewards.reset_now(Item.objects.get(pk=self.item.pk), why='test')
+        rewards.recompute(self.today + timedelta(days=11))
+        Item.objects.filter(pk=self.item.pk).update(status='sold')
+        rewards.recompute(self.today + timedelta(days=12))
+        Item.objects.filter(pk=self.item.pk).update(status='on_shelf')
+        rewards.recompute(self.today + timedelta(days=13))
+        since = RewardEvent.objects.filter(item_reward_id=self.item.pk).order_by('pk').values_list('reason', flat=True)
+        self.assertEqual(list(since)[-4:], ['markdown_reset', 'exit_list', 'closed', 'back_on_floor'])
+        Item.objects.filter(pk=self.item.pk).update(price=D('50.00'))
+        with transaction.atomic():
+            self.assertTrue(rewards.undo_reset(Item.objects.get(pk=self.item.pk), why='test'))
+        self.assertEqual((self._state().reward, self._state().grow_days, self._state().status), (was.reward, was.grow_days, was.status))
+
+    def test_an_item_the_nightly_run_has_not_seen_is_on_day_one_everywhere(self):
+        """Owner 2026-12-24: every item, always. Tagged today = 5% today, at the register and in the scanner."""
+        from apps.pos.models import BinItem
+        from apps.thriftplus.services import scanner
+        from apps.thriftplus.services.register import _rewards
+
+        new = Item.objects.create(sku='ITMCURVE2', product=self.product, price=D('80.00'), status='on_shelf')
+        theirs = Item.objects.create(sku='ITMCURVE3', product=self.product, price=D('80.00'), status='on_shelf', source='consignment')
+        self.assertEqual(rewards.member_price(new), (D('4.00'), D('76.00')))
+        self.assertEqual(scanner.reward_for(new, D('80.00')), D('4.00'))
+        self.assertEqual(_rewards([new.pk, self.item.pk]), {new.pk: D('4.00'), self.item.pk: D('22.50')})
+        self.assertEqual((rewards.member_price(theirs)[0], scanner.reward_for(theirs, D('80.00'))), (D('0'), D('0')))
+        # A receipt of today claimed later today reads the same; a sale from before today keeps what it had: nothing.
+        Item.objects.filter(pk=new.pk).update(status='sold', sold_at=timezone.now())
+        self.assertEqual(_rewards([new.pk], include_closed=True), {new.pk: D('4.00')})
+        Item.objects.filter(pk=new.pk).update(sold_at=timezone.now() - timedelta(days=1))
+        self.assertEqual(_rewards([new.pk], include_closed=True), {})
+        # THE BINS and ThriftBucks never go together: the scanner says so too.
+        Item.objects.filter(pk=new.pk).update(status='on_shelf', sold_at=None)
+        BinItem.objects.create(item=new)
+        self.assertEqual((scanner.reward_for(new, D('80.00')), _rewards([new.pk])), (D('0'), {}))
+        # Without the 5 to 10% rule a new item carries none, as before.
+        AppSetting.objects.filter(key=rewards.CURVE_KEY).delete()
+        self.assertEqual(rewards.member_price(theirs)[0], D('0'))
+        self.assertEqual(_rewards([new.pk]), {})
+
+    def _sold(self):
+        Item.objects.filter(pk=self.item.pk).update(status='sold', sold_at=timezone.now())
+        rewards.recompute(self.today, again=True)
+        self.assertEqual(self._state().status, ItemReward.STATUS_CLOSED)
+        return Item.objects.get(pk=self.item.pk)
+
+    def test_an_item_back_on_the_shelf_carries_its_own_at_once(self):
+        """Owner 2026-12-24: every item, always. A sold tag scanned again is the real item; it does not sell with none until
+        the next night run, and a receipt claimed for its new sale does not read what the old one held."""
+        from apps.inventory.services.duplicate_tag import move_sale_to_new_item
+        from apps.thriftplus.services import scanner
+        from apps.thriftplus.services.register import _rewards
+
+        item = self._sold()
+        self.assertEqual((_rewards([item.pk]), _rewards([item.pk], include_closed=True)), ({}, {item.pk: D('22.50')}))
+        move_sale_to_new_item(item, None, where='test')
+        s = self._state()
+        self.assertEqual((s.status, s.reward, s.peak, s.floor_date, s.closed_at, s.reward_at_close, s.computed_on),
+                         (ItemReward.STATUS_CAPPED, D('5.00'), D('22.50'), self.floor, None, None, self.today))
+        item.refresh_from_db()
+        self.assertEqual((rewards.member_price(item)[0], scanner.reward_for(item, D('50.00')), _rewards([item.pk]),
+                          _rewards([item.pk], include_closed=True)), (D('5.00'), D('5.00'), {item.pk: D('5.00')}, {item.pk: D('5.00')}))
+        self.assertEqual(RewardEvent.objects.filter(item_reward_id=item.pk).latest('pk').reason, 'back_on_floor')
+
+    def test_back_on_the_shelf_at_another_price_starts_over(self):
+        item = self._sold()
+        item.status, item.price = 'on_shelf', '30.00'  # text, as a request sends it
+        item.save()
+        s = self._state()
+        self.assertEqual((s.status, s.reward, s.starting_price, s.reset_on),
+                         (ItemReward.STATUS_CLIMBING, D('1.50'), D('30.00'), self.today))
+
+    def test_without_the_curve_the_night_run_opens_it_as_before(self):
+        AppSetting.objects.filter(key=rewards.CURVE_KEY).delete()
+        item = self._sold()
+        item.status = 'on_shelf'
+        item.save()
+        self.assertEqual(self._state().status, ItemReward.STATUS_CLOSED)
+
+    def test_a_higher_price_starts_over_before_the_night_too(self):
+        from apps.thriftplus.services import scanner
+        from apps.thriftplus.services.register import _rewards
+
+        self.item.price = D('80.00')
+        self.item.save(update_fields=['price'])
+        self.assertEqual(rewards.member_price(self.item), (D('4.00'), D('76.00')))
+        self.assertEqual((scanner.reward_for(self.item, D('80.00')), _rewards([self.item.pk])), (D('4.00'), {self.item.pk: D('4.00')}))
+
+    def test_the_nightly_run_after_a_new_price_keeps_its_new_clock(self):
+        self.item.price = D('30.00')
+        self.item.save(update_fields=['price'])
+        with transaction.atomic():
+            rewards.reset_now(self.item, why='test')
+        rewards.recompute(self.today, again=True)
+        self.assertEqual((self._state().reward, self._state().status), (D('1.50'), ItemReward.STATUS_CLIMBING))
+        rewards.recompute(self.today + timedelta(days=30))
+        s = self._state()
+        self.assertEqual((s.reward, s.status, s.reset_on), (D('3.00'), ItemReward.STATUS_CAPPED, self.today))

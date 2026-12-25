@@ -707,7 +707,7 @@ function FoundTag({ item, isGuest, verified18, qty, onFeel, onRetail, onReturns 
             </Box>
           </>
         ) : (
-          <Box sx={{ fontSize: u(28), color: sc.ink2, py: u(10) }}>No ThriftBucks on this item yet</Box>
+          <Box sx={{ fontSize: u(28), color: sc.ink2, py: u(10) }}>No ThriftBucks on this item</Box>
         )}
       </Box>
       {qty > 0 && (

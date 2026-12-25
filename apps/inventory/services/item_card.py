@@ -251,8 +251,16 @@ def item_card(item_id: int, *, lite: bool = False) -> dict | None:
         'restoration': _restoration(job, lite=False),
         'journey': _journey(item, job),
         'floor_issue': _floor_issue(item),
+        'attention': _attention(item),
     })
     return card
+
+
+def _attention(item: Item) -> dict | None:
+    """On Retail's Needs attention list (rulebook P12): how many days at this Price, and its ThriftBucks."""
+    from apps.retail.services import attention
+
+    return attention.mark(item)
 
 
 def _floor_issue(item: Item) -> dict | None:

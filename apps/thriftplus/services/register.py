@@ -54,7 +54,7 @@ from django.utils import timezone
 from apps.thriftplus.models import Account, CartMember, Card, Event, ItemReward, LedgerEntry, Person, RestrictedProduct
 from apps.thriftplus.services import ledger, members, trip
 from apps.thriftplus.services.members import MemberError
-from apps.thriftplus.services.rewards import floor_for, marked_down, rules
+from apps.thriftplus.services.rewards import carried, floor_for, rules
 
 logger = logging.getLogger(__name__)
 
@@ -307,9 +307,8 @@ def _discounts(cart_id: int, item_lines: list) -> tuple[dict[int, Decimal], dict
 
 
 def _rewards(item_ids: list[int], *, include_closed: bool = False) -> dict[int, Decimal]:
-    """Last night's reward per item. An item on the floor whose tag was marked down since then starts over (none, or 5% on
-    the 5 to 10% rule; rulebook P3a, owner 2026-11-19): the nightly run resets it, and until then the register does. A state that already closed
-    (a sold line read again) keeps the reward it left with."""
+    """What each item carries right now (``rewards.carried``: last night's ThriftBucks, day one's on an item with no row
+    yet or a new Price since). A state that already closed (a sold line read again) keeps the reward it left with."""
     qs = ItemReward.objects.filter(item_id__in=item_ids).exclude(status=ItemReward.STATUS_EXCLUDED)
     # A wrapped White Elephant gift (#285) sells at its set price and collects no ThriftBucks.
     qs = qs.exclude(item__wrapped_gift__isnull=False)
@@ -321,9 +320,22 @@ def _rewards(item_ids: list[int], *, include_closed: bool = False) -> dict[int, 
     rules_ = rules()
     rows = qs.values_list('item_id', 'reward', 'status', 'starting_price', 'item__price')
     for item_id, reward, status, starting_price, price in rows:
-        cut = status != ItemReward.STATUS_CLOSED and marked_down(price, starting_price)
-        out[item_id] = rules_.restart(price) if cut else reward
+        out[item_id] = reward if status == ItemReward.STATUS_CLOSED else carried(
+            rules_, price, reward=reward, starting_price=starting_price, status=status)
+    if rules_.curve and len(out) < len(set(item_ids)):
+        out.update(_day_one(item_ids, rules_))
     return out
+
+
+def _day_one(item_ids: list[int], rules_) -> dict[int, Decimal]:
+    """Items the nightly run has not seen yet are on day one (rulebook P3: every item, always), also on a sale of today
+    read again. An older sale keeps what it had: nothing."""
+    from apps.inventory.models import Item
+
+    today = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+    new = Item.objects.filter(pk__in=item_ids, thrift_reward__isnull=True, wrapped_gift__isnull=True, bin_item__isnull=True)
+    return {pk: rules_.restart(price)
+            for pk, price in new.exclude(status='sold', sold_at__lt=today).values_list('pk', 'price')}
 
 
 def trip_lines(lines: list, *, include_closed: bool = False) -> list[trip.TripLine]:

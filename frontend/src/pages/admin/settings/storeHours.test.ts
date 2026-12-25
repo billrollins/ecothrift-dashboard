@@ -7,7 +7,7 @@ describe('parseStoreHours', () => {
       timezone: 'America/Chicago',
       open: '09:00',
       close: '18:00',
-      closed_weekdays: [6],
+      closed_weekdays: [],
     });
   });
 
@@ -30,9 +30,7 @@ describe('parseStoreHours', () => {
 
 describe('formatHoursLabel', () => {
   it('writes the Canfield public sentence', () => {
-    expect(formatHoursLabel(parseStoreHours(null))).toBe(
-      '9 AM - 6 PM, Monday - Saturday · Closed Sunday',
-    );
+    expect(formatHoursLabel(parseStoreHours(null))).toBe('9 AM - 6 PM, Monday - Sunday');
   });
 
   it('rebuilds the sentence when Wednesday is closed', () => {
@@ -49,13 +47,13 @@ describe('formatHoursLabel', () => {
 
 describe('setDayOpen', () => {
   it('opens Monday by removing 0 from the closed list', () => {
-    const next = setDayOpen(parseStoreHours(null), 0, true);
+    const next = setDayOpen({ ...parseStoreHours(null), closed_weekdays: [0, 6] }, 0, true);
     expect(next.closed_weekdays).toEqual([6]);
   });
 
   it('closes Wednesday without changing row count of the week', () => {
     const next = setDayOpen(parseStoreHours(null), 2, false);
-    expect(next.closed_weekdays).toEqual([2, 6]);
+    expect(next.closed_weekdays).toEqual([2]);
   });
 });
 

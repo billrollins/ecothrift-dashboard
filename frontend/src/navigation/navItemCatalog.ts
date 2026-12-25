@@ -232,13 +232,22 @@ export const NAV_ITEM_CATALOG: Record<string, NavItemDef> = {
     icon: 'productReview',
     area: 'inventory',
   },
-  // The reprice tab of PR Fix-it, its own link in Retail since PR Fix-it left the menu (#67).
+  // Its own page since Retail V2 (2026-12-24): scan, a New Price, or let the AI choose. Was PR Fix-it's reprice tab.
   quickReprice: {
     id: 'quickReprice',
-    path: '/inventory/pr-fixit',
-    query: 'tab=reprice',
+    path: '/retail/quick-reprice',
     label: 'Quick reprice',
     icon: 'reprice',
+    keywords: 'new price reprice ai choose scan price tag',
+    area: 'inventory',
+  },
+  // Retail V2 (Bill 2026-12-24): what sat 30 days at one Price; each gets a New Price or goes in THE BINS.
+  needsAttention: {
+    id: 'needsAttention',
+    path: '/retail/attention',
+    label: 'Needs attention',
+    icon: 'watchlist',
+    keywords: 'needs attention flag thriftbucks 10% 30 days new price the bins slow',
     area: 'inventory',
   },
   vendors: {
@@ -306,6 +315,24 @@ export const NAV_ITEM_CATALOG: Record<string, NavItemDef> = {
     path: '/pos/printables',
     label: 'Printables',
     icon: 'printables',
+    // On the Archive page since 2026-12-24, so no workspace gives it its area any more.
+    area: 'cashier',
+  },
+  // The Retail pages nobody used for weeks (navigation/retailArchive.ts), one page (Bill 2026-12-24). Its row lights up
+  // on them too, so an archived page still says where you are.
+  retailArchive: {
+    id: 'retailArchive',
+    path: '/retail/archive',
+    pathAliases: [
+      '/inventory/count', '/inventory/inventories', '/inventory/pr-fixit', '/inventory/pricing-standards',
+      '/inventory/review', '/pos/printables',
+    ],
+    label: 'Archive',
+    icon: 'archive',
+    // Whoever may open one of the pages on it.
+    seenWithAnyOf: [
+      'inventoryCount', 'inventories', 'prFixit', 'pricingStandards', 'thriftPlus', 'inventoryReview', 'posPrintables',
+    ],
   },
   deliverySchedule: {
     id: 'deliverySchedule',

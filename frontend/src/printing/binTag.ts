@@ -19,13 +19,24 @@ export const SAMPLE_BIN_TAG: BinTagData = {
 /** Said when no printer here has the pink label. */
 export const LOAD_PINK = `Load ${labelWords(COMMON_LABELS[1])}`;
 
+export interface BinPrintOptions {
+  prefs?: PrintPrefs;
+  anyway?: boolean;
+}
+
 /**
  * Print one bin label. Answers the error, or null. With no pink label on this computer it answers "Load 2.25 x 1.25
  * Pink"; `anyway` prints it on the label printer instead.
  */
-export async function printBinTag(
-  tag: BinTagData, docName: string, { prefs = readPrintPrefs(), anyway = false }: { prefs?: PrintPrefs; anyway?: boolean } = {},
+export function printBinTag(tag: BinTagData, docName: string, options?: BinPrintOptions): Promise<string | null> {
+  return printBinTags([tag], docName, options);
+}
+
+/** Many bin labels in one request, in order (the print server takes up to 200): same printer and answers as one. */
+export async function printBinTags(
+  tags: BinTagData[], docName: string, { prefs = readPrintPrefs(), anyway = false }: BinPrintOptions = {},
 ): Promise<string | null> {
+  if (!tags.length) return null;
   const cards = await readCards();
   const card = cards && (cardFor('weekly_bins', cards) ?? (anyway ? cardFor('general', cards) : null));
   if (cards && !card && !anyway) return LOAD_PINK;
@@ -33,7 +44,7 @@ export async function printBinTag(
     : { ...binLabelSize(prefs), ...(prefs.binPrinter ? { printer_name: prefs.binPrinter } : {}) };
   try {
     const res = await localPrintService.printTags({
-      tags: [{ kind: 'bin' as const, data: tag as unknown as Record<string, unknown>, doc_name: docName }],
+      tags: tags.map((tag) => ({ kind: 'bin' as const, data: tag as unknown as Record<string, unknown>, doc_name: docName })),
       ...to,
     });
     if (res && res.success === false) {

@@ -25,7 +25,7 @@ from django.utils import timezone
 
 from apps.thriftplus.models import AppCart, AppCartLine, ItemReward, ScanSignal
 from apps.thriftplus.services import trip
-from apps.thriftplus.services.rewards import floor_for, marked_down, rules
+from apps.thriftplus.services.rewards import NO_ROW, carried, floor_for, rules
 
 CENT = Decimal('0.01')
 ZERO = Decimal('0.00')
@@ -98,16 +98,17 @@ def _sale_factor() -> Decimal:
 
 
 def reward_for(item, tag: Decimal, factor: Decimal = Decimal('1')) -> Decimal:
-    """The ThriftBucks one unit collects at a tag price (after the store sale ``factor``)."""
-    row = ItemReward.objects.filter(item_id=item.pk).exclude(
-        status__in=[ItemReward.STATUS_CLOSED, ItemReward.STATUS_EXCLUDED]).values_list('reward', 'starting_price').first()
-    state = row[0] if row else None
-    if not state or item.source == 'consignment' or tag <= 0:
+    """The ThriftBucks one unit collects at a tag price (after the store sale ``factor``). None on consignment, in
+    THE BINS or on a wrapped gift, as the register gives none there."""
+    from apps.pos.models import BinItem, WrappedGift
+
+    if item.source == 'consignment' or tag <= 0:
+        return ZERO
+    if BinItem.objects.filter(item_id=item.pk).exists() or WrappedGift.objects.filter(item_id=item.pk).exists():
         return ZERO
     rules_ = rules()
-    if marked_down(item.price, row[1]):
-        state = rules_.restart(tag)  # marked down since last night: it starts over (rulebook P3a)
-    reward = min(state, max(ZERO, tag - floor_for(tag, rules_.floor_share)))
+    row = ItemReward.objects.filter(item_id=item.pk).values('reward', 'starting_price', 'status').first()
+    reward = min(carried(rules_, tag, **(row or NO_ROW)), max(ZERO, tag - floor_for(tag, rules_.floor_share)))
     return (reward * factor).quantize(CENT, rounding=ROUND_DOWN)
 
 

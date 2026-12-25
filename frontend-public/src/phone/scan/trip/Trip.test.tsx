@@ -238,7 +238,10 @@ describe('Thrift+ trip scanner (owner 2026-10-13)', () => {
     expect(within(about).getByText('ThriftBucks, 3-day returns and more!')).toBeInTheDocument()
     // The standard example (rulebook V12), the same content as the home's Example window.
     expect(within(about).getByTestId('thriftbucks-example')).toHaveTextContent('Example · A normal item')
-    expect(within(about).getByTestId('thriftbucks-example')).toHaveTextContent('$10 off today')
+    expect(within(about).getByTestId('thriftbucks-example')).toHaveTextContent('$5 off today')
+    // How ThriftBucks grow (rulebook P3, 12-24): the same words in the example and in the facts.
+    expect(within(about).getByTestId('thriftbucks-example')).toHaveTextContent('Most items carry ThriftBucks: 5% of the Price on day one, growing to 10% over 30 days.')
+    expect(about).toHaveTextContent("5% of the Price on day one, growing to 10% over 30 days. Scan any tag to see today's ThriftBucks.")
     expect(within(about).getByTestId('terms-link')).toHaveAttribute('href', 'https://ecothrift.us/terms')
     // "Non-member", never "guest" (owner 2026-10-15, APP D10).
     expect(about).toHaveTextContent('Non-members pay the tag. Everything a non-member buys is sold AS IS. All sales final.')

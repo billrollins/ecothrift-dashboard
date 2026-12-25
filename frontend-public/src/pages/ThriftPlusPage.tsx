@@ -1,11 +1,10 @@
 import { Link, useLocation } from 'react-router-dom'
 import LangToggle from '../components/LangToggle'
 import ScanIcon from '../components/ScanIcon'
-import { absolutePublicAssetUrl, publicAssetUrl } from '../data/content'
+import { publicAssetUrl } from '../data/content'
 import {
   POSTER_ALT,
   THRIFT_PLUS_ABOUT,
-  THRIFT_PLUS_IMAGES,
   THRIFTBUCKS_EXAMPLE,
   type AboutPoster,
   type ExampleWords,
@@ -18,13 +17,13 @@ import './ThriftPlusPage.css'
 /**
  * ecothrift.us/thriftplus: "What is Thrift+?" (owner 10-15), the three posters with a short text each, beside the
  * terms (/terms); since 11-20 the Get ThriftBucks section shows the standard example (rulebook V12, Dash Update #197)
- * in place of its poster, which still shows an older lamp example. English | Español like /terms (lib/thriftPlusLang.ts); the posters stay in English. Words:
+ * in place of its poster, and since 12-25 Meet Thrift+ is words alone (its poster shows the old rule). English | Español like /terms (lib/thriftPlusLang.ts); the posters stay in English. Words:
  * data/thriftPlusAbout.ts, from .ai/reference/thrift-plus-posters/11-website.md. Only while Thrift+ is open
  * (App.tsx ThriftPlusRoute).
  */
 
 /** Tap a poster to open it full size. Phones load the 650 px file; wider screens pick by density. */
-function Poster({ poster, eager }: { poster: AboutPoster; eager: boolean }) {
+function Poster({ poster }: { poster: AboutPoster }) {
   const full = publicAssetUrl(`thriftplus/${poster.file}.webp`)
   const small = publicAssetUrl(`thriftplus/${poster.file}-650.webp`)
   return (
@@ -39,7 +38,7 @@ function Poster({ poster, eager }: { poster: AboutPoster; eager: boolean }) {
           height={950}
           alt={POSTER_ALT[poster.id]}
           lang="en"
-          loading={eager ? 'eager' : 'lazy'}
+          loading="lazy"
           decoding="async"
         />
       </picture>
@@ -114,7 +113,6 @@ export default function ThriftPlusPage() {
     title: c.seoTitle,
     description: c.seoDescription,
     path: '/thriftplus',
-    image: absolutePublicAssetUrl(THRIFT_PLUS_IMAGES.og),
   })
 
   return (
@@ -145,9 +143,14 @@ export default function ThriftPlusPage() {
           </div>
         </header>
 
-        {c.posters.map((poster, i) => (
-          <section key={poster.id} id={poster.id} className="tpa-sec" aria-labelledby={`${poster.id}-title`}>
-            {poster.example ? <ThriftBucksExample w={c.example} /> : <Poster poster={poster} eager={i === 0} />}
+        {c.posters.map((poster) => (
+          <section
+            key={poster.id}
+            id={poster.id}
+            className={poster.example || poster.file ? 'tpa-sec' : 'tpa-sec tpa-sec--words'}
+            aria-labelledby={`${poster.id}-title`}
+          >
+            {poster.example ? <ThriftBucksExample w={c.example} /> : poster.file ? <Poster poster={poster} /> : null}
             <div className="tpa-sec__text">
               <h2 id={`${poster.id}-title`} className="tpa-sec__title">
                 {poster.heading}

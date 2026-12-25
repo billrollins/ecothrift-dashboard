@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import dayOne from './dayOneAccess.fixture.json';
 import { NAV_ITEM_CATALOG } from './navItemCatalog';
 import { resolveNavGroups } from './navResolve';
 import { navItemIsActive } from './navUtils';
+import { retailArchiveFor } from './retailArchive';
 import {
   glowColorForNavItem,
   resolveWorkspaceForRoute,
@@ -126,6 +128,12 @@ describe('rollupWorkspaceBadgeCounts', () => {
   it('omits a workspace with nothing waiting', () => {
     expect(rollupWorkspaceBadgeCounts(groups, { auctions: 0 })).toEqual({});
   });
+
+  it('leaves out a grey count: a plain number (Needs attention, thousands of products), not work waiting', () => {
+    expect(
+      rollupWorkspaceBadgeCounts(groups, { onlineSalesCustomers: 3, onlineSalesHolds: 1, auctions: 7500 }, { auctions: 'grey', onlineSalesHolds: 'amber' }),
+    ).toEqual({ onlineSales: 4 });
+  });
 });
 
 describe('Processing workspace pages', () => {
@@ -243,18 +251,17 @@ describe('Studios, Admin, HR and Retail placement (#67)', () => {
       .toEqual(['applicants', 'interviews', 'onboarding', 'checkins', 'jobs', 'hiringEmails']);
   });
 
-  it('has no Inventory workspace: its pages are Retail shortcuts and keep the Inventory dial', () => {
+  it("has no Inventory workspace: its pages are Retail's floor or its Archive and keep the Inventory dial", () => {
     expect(SLOT_C_NAV_GROUPS.find((g) => g.id === 'retailFloor')).toBeUndefined();
-    const retail = SLOT_C_NAV_GROUPS.find((g) => g.id === 'storeSales');
-    expect(retail?.guestItemIds).toEqual(['inventoryWorkbench', 'inventoryCount', 'inventoryReview', 'tagErrors']);
-    expect(retail?.managerItemIds).toContain('inventories');
-    for (const id of ['inventoryWorkbench', 'inventoryCount', 'inventoryReview', 'tagErrors', 'quickReprice']) {
+    for (const id of [
+      'inventoryWorkbench', 'inventoryCount', 'inventoryReview', 'tagErrors', 'prFixit', 'quickReprice', 'needsAttention',
+    ]) {
       expect(NAV_ITEM_CATALOG[id]?.area, id).toBe('inventory');
     }
     expect(NAV_ITEM_CATALOG.tagErrors).toMatchObject({ path: '/inventory/tag-errors', label: 'Tag errors' });
-    // PR Fix-it is archived (its address still opens); Quick reprice is its reprice tab.
-    expect(SLOT_C_NAV_GROUPS.some((g) => [...g.itemIds, ...(g.guestItemIds ?? [])].includes('prFixit'))).toBe(false);
-    expect(NAV_ITEM_CATALOG.quickReprice).toMatchObject({ path: '/inventory/pr-fixit', query: 'tab=reprice' });
+    // Quick reprice was PR Fix-it's reprice tab; its own page since 2026-12-24 (App.tsx redirects the old addresses).
+    expect(NAV_ITEM_CATALOG.quickReprice?.path).toBe('/retail/quick-reprice');
+    expect(NAV_ITEM_CATALOG.quickReprice?.query).toBeUndefined();
     expect(SLOT_C_NAV_GROUPS.find((g) => g.id === 'essentials')).toBeUndefined();
     for (const id of ['dashboard', 'reports']) {
       expect(SLOT_C_NAV_GROUPS.some((g) => g.itemIds.includes(id) || g.guestItemIds?.includes(id))).toBe(false);
@@ -273,8 +280,30 @@ describe('Studios, Admin, HR and Retail placement (#67)', () => {
   });
 });
 
-describe('Retail and the Managers section (Bill 2026-11-04)', () => {
+describe('Retail V2: Register, Floor, Managers, then practice and the Archive (Bill 2026-12-24)', () => {
   const retail = SLOT_C_NAV_GROUPS.find((g) => g.id === 'storeSales');
+
+  it('lists exactly these pages, in this order, under these captions', () => {
+    expect(retail?.itemsLabel).toBe('Register');
+    expect(retail?.itemIds).toEqual(['posTerminal', 'posTransactions', 'customers', 'posDrawers', 'thriftPlusFinalize']);
+    expect(retail?.setupLabel).toBe('Floor');
+    expect(retail?.setupItemIds).toEqual(['needsAttention', 'quickReprice', 'bins', 'inventoryWorkbench', 'tagErrors']);
+    expect(retail?.managerItemIds).toEqual(['retailQa', 'posCash', 'thriftPlus', 'posSetup']);
+    expect(retail?.guestItemIds).toEqual(['posTestTerminal', 'retailArchive']);
+    expect(NAV_ITEM_CATALOG.needsAttention).toMatchObject({ path: '/retail/attention', label: 'Needs attention' });
+    expect(NAV_ITEM_CATALOG.retailArchive).toMatchObject({ path: '/retail/archive', label: 'Archive' });
+  });
+
+  it('shows the Archive to whoever may open a page on it, and opens no Retail workspace for anyone else', () => {
+    const retailOf = (access: string[]) =>
+      resolveNavGroups({ role: 'Employee', is_superuser: false, access }, SLOT_C_NAV_GROUPS).find((g) => g.id === 'storeSales');
+    expect(retailOf(['inventory:view'])?.guestItems.map((i) => i.id)).toEqual(['retailArchive']);
+    expect(retailOf(['cashier:view'])?.guestItems.map((i) => i.id)).toEqual(['retailArchive']);
+    // One tick and no dial: still the way to the pages it opens.
+    expect(retailOf(['inventory.inventories:manage'])?.guestItems.map((i) => i.id)).toEqual(['retailArchive']);
+    expect(retailOf(['thriftplus:owner'])?.guestItems.map((i) => i.id)).toEqual(['retailArchive']);
+    expect(retailOf(['deliveries:view'])).toBeUndefined();
+  });
 
   it('opens with Register, Transactions, Customers; managers get Command Center and Cash Drops first', () => {
     expect(retail?.itemIds.slice(0, 3)).toEqual(['posTerminal', 'posTransactions', 'customers']);
@@ -288,13 +317,45 @@ describe('Retail and the Managers section (Bill 2026-11-04)', () => {
     expect(employee.flatMap((g) => g.managerItems).map((i) => i.id)).toEqual([]);
     const manager = resolveNavGroups({ role: 'Manager', is_superuser: false }, SLOT_C_NAV_GROUPS);
     expect(manager.find((g) => g.id === 'storeSales')?.managerItems.map((i) => i.id))
-      .toEqual(['retailQa', 'posCash', 'posSetup', 'inventories', 'pricingStandards']);
+      .toEqual(['retailQa', 'posCash', 'posSetup']);
   });
 
   it('lists every page once per workspace', () => {
     for (const g of SLOT_C_NAV_GROUPS) {
       const ids = [...g.itemIds, ...(g.setupItemIds ?? []), ...(g.managerItemIds ?? []), ...(g.guestItemIds ?? [])];
       expect(new Set(ids).size, g.id).toBe(ids.length);
+    }
+  });
+});
+
+describe('Which workspace a link opens', () => {
+  const groups = resolveNavGroups({ role: 'Admin', is_superuser: true }, SLOT_C_NAV_GROUPS);
+  const at = (path: string, current?: string | null) =>
+    resolveWorkspaceForRoute(groups, SLOT_C_WORKSPACES, (item) => navItemIsActive(path, '', '', item), current);
+
+  it("opens the page's own workspace: Search is Retail's since 2026-12-24, THE BINS are Processing's first", () => {
+    expect(at('/inventory/search')).toBe('storeSales');
+    expect(at('/processing/bins')).toBe('processing');
+    expect(at('/retail/attention')).toBe('storeSales');
+    expect(at('/retail/quick-reprice')).toBe('storeSales');
+    expect(at('/pos/test')).toBe('storeSales');
+  });
+
+  it('stays in the workspace you are in when it lists that page too', () => {
+    expect(at('/inventory/search', 'processing')).toBe('processing');
+    expect(at('/inventory/search', 'restoration')).toBe('restoration');
+    expect(at('/processing/bins', 'storeSales')).toBe('storeSales');
+    expect(at('/inventory/search', 'buying')).toBe('storeSales'); // Buying does not list it
+    expect(at('/restoration/overview', 'processing')).toBe('restoration'); // Processing only has a shortcut to it
+    expect(at('/inventory/search', null)).toBe('storeSales');
+  });
+
+  it('opens Retail on an archived page, with the Archive row lit', () => {
+    const paths = ['/retail/archive', '/inventory/count', '/inventory/inventories/12', '/inventory/pr-fixit',
+      '/inventory/pricing-standards', '/inventory/review', '/pos/printables'];
+    for (const path of paths) {
+      expect(at(path, 'buying'), path).toBe('storeSales');
+      expect(navItemIsActive(path, '', '', NAV_ITEM_CATALOG.retailArchive!), path).toBe(true);
     }
   });
 });
@@ -410,28 +471,49 @@ describe('Sidebar = the workspace you are in (phase 1 redesign)', () => {
 });
 
 describe('No hiding from staff (#67)', () => {
-  // Every page each level saw in the sidebar before #67 (v2.259.0). PR Fix-it was archived by Bill (2026-11-04). Returns
-  // folded into the Register's Return window (#71); /pos/returns opens it.
+  // Every page each level saw in the sidebar before #67 (v2.259.0), and what joined Retail since then, up to the day the
+  // Archive took the pages nobody used (v2.382.0, 2026-12-24). Returns folded into the Register's Return window (#71);
+  // /pos/returns opens it.
   const EMPLOYEE_BEFORE = [
     'wishlist', 'auctions', 'watchlist', 'reportCards', 'vendors', 'orders', 'preprocessing', 'receiving', 'processing',
     'restorations', 'restorationQueue', 'tars', 'restorationPartsRequests', 'restorationTracking', 'inventoryWorkbench',
     'inventoryReview', 'inventoryCount', 'tagErrors', 'posTerminal', 'thriftPlusFinalize', 'posTransactions',
     'posDrawers', 'posTestTerminal', 'posPrintables', 'deliverySchedule', 'deliveryTable', 'socialStudio',
+    'quickReprice', 'bins', 'prFixit',
   ];
   const MANAGER_BEFORE = [
     ...EMPLOYEE_BEFORE,
     'posCash', 'posSetup', 'retailQa', 'inventories', 'onlineSalesListings', 'onlineSalesHolds', 'onlineSalesCustomers',
     'labelStudio', 'floorplans', 'announcements', 'users', 'permissions', 'schedule', 'applicants', 'interviews',
     'onboarding', 'checkins', 'payrollDeductions', 'jobs', 'hiringEmails', 'departments', 'shifts', 'supplies', 'settings',
+    'customers', 'pricingStandards',
   ];
 
-  it('leaves every level every page it could open before', () => {
+  const sidebarOf = (user: Parameters<typeof resolveNavGroups>[0]) =>
+    resolveNavGroups(user, SLOT_C_NAV_GROUPS).flatMap((g) => [...g.items, ...g.guestItems]).map((i) => i.id);
+  const archiveOf = (user: Parameters<typeof resolveNavGroups>[0]) =>
+    retailArchiveFor(user).flatMap((section) => section.rows.map((row) => row.id));
+
+  it('leaves every level every page it could open before: in the sidebar, or on the Archive page', () => {
     for (const [role, before] of [['Employee', EMPLOYEE_BEFORE], ['Manager', MANAGER_BEFORE]] as const) {
-      const seen = resolveNavGroups({ role, is_superuser: false }, SLOT_C_NAV_GROUPS)
-        .flatMap((g) => [...g.items, ...g.guestItems])
-        .map((i) => i.id);
-      for (const id of before) expect(seen, `${role} ${id}`).toContain(id);
+      // By level, and by the dials that level holds on People > Permissions.
+      for (const user of [{ role, is_superuser: false }, { role, is_superuser: false, access: dayOne[role] }]) {
+        const sidebar = sidebarOf(user);
+        const archive = archiveOf(user);
+        expect(sidebar, role).toContain('retailArchive'); // the way to the Archive itself
+        for (const id of before) expect([...sidebar, ...archive], `${role} ${id}`).toContain(id);
+      }
     }
+    const owner = { role: 'Admin' as const, is_superuser: true };
+    for (const id of [...MANAGER_BEFORE, 'thriftPlus']) expect([...sidebarOf(owner), ...archiveOf(owner)], id).toContain(id);
+  });
+
+  it('opens nothing new: an archived page shows only to whoever its dial lets in', () => {
+    const inArchive = (access: string[]) => archiveOf({ role: 'Employee', is_superuser: false, access });
+    expect(inArchive([])).toEqual([]);
+    expect(inArchive(['cashier:view'])).toEqual(['posPrintables']);
+    expect(inArchive(['inventory:view'])).toEqual(['inventoryCount', 'prFixit', 'inventoryReview']);
+    expect(archiveOf({ role: 'Manager', is_superuser: false })).not.toContain('thriftPlus'); // the owner's until opened up
   });
 });
 

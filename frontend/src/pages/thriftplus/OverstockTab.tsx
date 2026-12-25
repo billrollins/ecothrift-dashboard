@@ -67,7 +67,7 @@ export default function OverstockTab() {
         </Stack>
         <Typography sx={{ color: 'text.secondary', fontSize: 14, mt: 0.5 }}>
           Products with {data?.settings.group_min_units ?? 10}+ units on the floor and more than a year of supply at their
-          current sales. Their ThriftBucks already grow; mark what a discount can&apos;t fix. Staff do the work.
+          current sales. Mark what to do with each; staff do the work.
         </Typography>
         <LinearProgress variant="determinate" value={done} sx={{ my: 1.25, height: 8, borderRadius: 4 }} />
         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>

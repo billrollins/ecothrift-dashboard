@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react'
 import type { Hours, HoursOverride } from './boot'
 
 export const DEFAULT_HOURS: Hours = {
-  timezone: 'America/Chicago', open: '09:00', close: '18:00', closed_weekdays: [6], overrides: [],
+  timezone: 'America/Chicago', open: '09:00', close: '18:00', closed_weekdays: [], overrides: [],
 }
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']

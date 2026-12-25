@@ -1,7 +1,7 @@
 {
   "_sign": "S1 Store hours (front door). Dash Update #112.",
   "_sources": {
-    "hours": "Live from https://ecothrift.us/api/webstore/config/ (Dash setting online_sales.hours) at build time. 2026-11-12: 9 AM - 6 PM, Monday - Saturday, Closed Sunday.",
+    "hours": "Live from https://ecothrift.us/api/webstore/config/ (Dash setting online_sales.hours) at build time. 2026-12-24: 9 AM - 6 PM, every day.",
     "site": "Dash public_base_url",
     "new_monday": "Jes 11-11: the hours sign must show the store is open Mondays now too."
   },
@@ -12,7 +12,7 @@
   "new_monday": "Now open Mondays",
   "new_tag": "Now open",
   "template": "hours-classic.html.j2",
-  "need": ["Monday", "Sunday", "Closed", "9 AM", "6 PM", "ecothrift.us"],
+  "need": ["Monday", "Sunday", "9 AM", "6 PM", "ecothrift.us"],
   "variants": {
     "A-classic-letter": {"size": "letter", "template": "hours-classic.html.j2"},
     "B-band-letter": {"size": "letter", "template": "hours-band.html.j2", "new_monday": true, "need": ["Now open Mondays"]},

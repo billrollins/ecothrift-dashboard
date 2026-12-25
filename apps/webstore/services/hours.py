@@ -16,8 +16,8 @@ DEFAULT_HOURS = {
     'timezone': 'America/Chicago',
     'open': '09:00',
     'close': '18:00',
-    # 0=Mon … 6=Sun  (Canfield is open Monday - Saturday, closed Sunday; Monday reopened 2026-11-02)
-    'closed_weekdays': [6],
+    # 0=Mon … 6=Sun  (Canfield is open every day; Sundays since December 2026)
+    'closed_weekdays': [],
 }
 
 _DAY_NAMES = (
@@ -83,7 +83,7 @@ def effective_day(day: date, cfg: dict | None = None, overrides=None) -> DayHour
         return DayHours(True, ov.open or open_hhmm, ov.close or close_hhmm, ov)
     # An empty list means open 7 days (owner 2026-10-20: opening 7 days a week); only a missing value falls back.
     weekdays = cfg.get('closed_weekdays')
-    closed = set(weekdays if isinstance(weekdays, list) else [6])
+    closed = set(weekdays if isinstance(weekdays, list) else DEFAULT_HOURS['closed_weekdays'])
     return DayHours(day.weekday() not in closed, open_hhmm, close_hhmm, None)
 
 

@@ -11,7 +11,7 @@ import {
   Alert, Box, Button, Chip, CircularProgress, Divider, IconButton, Stack, Tooltip, Typography,
 } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { IconCopy, IconEdit, IconSearch, IconBack } from '../../icons/ecoIcons';
 import {
   itemCardDay, itemCardMoney, itemCardSpecs, itemCardWhen, itemCardWhere, useItemCard,
@@ -22,6 +22,7 @@ import { ProductCategoryLine } from './ProductCategoryLine';
 import { useObjectModal } from './ObjectModal';
 import { Facts, Section } from './windowParts';
 import BadTagButton from '../badTags/BadTagButton';
+import { tbNumber } from '../thriftplus/ThriftBucks';
 import { PhotoSheetButton } from '../photoSheets/PhotoSheetButton';
 import { useLanguage } from '../../i18n/useLanguage';
 
@@ -75,6 +76,7 @@ export function minutes(seconds: number | undefined): string | null {
 }
 
 function Header({ card }: { card: ItemCardFull }) {
+  const { closeObject } = useObjectModal();
   const [copied, setCopied] = useState(false);
   const brandModel = [card.brand !== 'Generic' ? card.brand : '', card.model].filter(Boolean).join(' · ');
   return (
@@ -108,6 +110,13 @@ function Header({ card }: { card: ItemCardFull }) {
           </Tooltip>
           <GoogleItLink brand={card.brand} title={card.title} model={card.model} />
           <Chip size="small" label={card.status_label} color={STATUS_TONE[card.status] ?? 'default'} variant="outlined" sx={{ fontWeight: 700 }} />
+          {card.attention && (
+            <Chip
+              size="small" color="warning" label="Needs attention" sx={{ fontWeight: 700 }} clickable
+              title={`${card.attention.days} days at this Price · ThriftBucks ${tbNumber(card.attention.thriftbucks)}`}
+              component={RouterLink} to={`/retail/quick-reprice?mode=ai&sku=${encodeURIComponent(card.sku)}`} onClick={closeObject}
+            />
+          )}
           <Chip size="small" label={card.condition_label} variant="outlined" />
         </Stack>
         <Typography component="h2" sx={{ fontWeight: 800, fontSize: { xs: 18, md: 22 }, lineHeight: 1.2 }}>
@@ -287,7 +296,7 @@ function CardView({ card, onEdit }: { card: ItemCardFull; onEdit: () => void }) 
                 ['Cost (estimate)', money(card.cost)],
                 ['Sold for', money(card.sold_for)],
                 ['Store keeps', money(card.sold_net)],
-                ['ThriftBucks earned', money(card.thriftbucks_at_sale)],
+                ['ThriftBucks earned', card.thriftbucks_at_sale == null ? null : tbNumber(card.thriftbucks_at_sale)],
                 ['Sold', card.sold_at ? itemCardWhen(card.sold_at) : null],
                 ['Sale channel', card.sale_channel_label],
               ]}

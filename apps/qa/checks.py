@@ -188,7 +188,7 @@ CHECKS: list[Check] = [
           ('title', 'end_time')),
     Check('PRD-01', 'Duplicate product titles among floor products', 'products', 'medium', 'group by title for analysis',
           _duplicate_titles_on_floor),
-    Check('TP-01', 'Floor items with no Thrift+ reward (switch on)', 'thrift+', 'high', 'no member price until the nightly run',
+    Check('TP-01', 'Floor items with no Thrift+ reward (switch on)', 'thrift+', 'high', 'day one until the nightly run',
           _floor_without_reward, ('sku', 'product__title', 'listed_at'), enabled=_thrift_live),
     Check('TP-02', 'Active Thrift+ members with no photo', 'thrift+', 'medium', 'the cashier cannot check the person',
           _members_without_photo, ('first_name', 'last_name', 'created_at')),

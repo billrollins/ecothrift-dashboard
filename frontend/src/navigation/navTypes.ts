@@ -34,6 +34,8 @@ export interface NavItemDef {
    * `roles` / `superuserOnly` stay as the rule for a user object without `access`.
    */
   need?: AccessNeed;
+  /** A page that only lists others (the Archive): whoever may open one of these catalog entries sees it. */
+  seenWithAnyOf?: string[];
   /** The permission area of a page no workspace lists as its own (only a guest link). */
   area?: string;
 }
@@ -50,13 +52,13 @@ export interface NavGroupDef {
    */
   guestItemIds?: string[];
   /**
-   * The workspace's own set-and-forget pages (setup, printables, practice). Drawn under a small "Setup"
-   * caption after the daily pages, so the pages used every shift sit on top (owner, 2026-10-19).
+   * The second part of the workspace's own pages, under its own small caption after the daily ones, so the pages used
+   * every shift sit on top (owner, 2026-10-19): HR's Setup, Buying's Legacy, Retail's Floor.
    */
   setupItemIds?: string[];
-  /** The caption over the set-apart pages; "Setup" when left out (HR's is "HR Admin", Bill 2026-11-04). */
+  /** The caption over that second part; "Setup" when left out. */
   setupLabel?: string;
-  /** A caption over the daily pages too, when the two parts are two audiences (HR: "My HR"). */
+  /** A caption over the daily pages too, when another captioned part follows (Retail: "Register"). */
   itemsLabel?: string;
   /**
    * The workspace's manager pages: always under the daily pages, after a line, captioned "Managers" (Bill
@@ -77,7 +79,7 @@ export interface ResolvedNavGroup {
   label: string | null;
   /** Every page the workspace owns: the daily ones, its setup pages, then its manager pages. */
   items: ResolvedNavItem[];
-  /** The tail of ``items`` drawn under the "Setup" caption. */
+  /** The part of ``items`` drawn under the ``setupLabel`` caption. */
   setupItems: ResolvedNavItem[];
   setupLabel?: string;
   itemsLabel?: string;

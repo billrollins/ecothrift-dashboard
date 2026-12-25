@@ -31,7 +31,7 @@ export const THRIFT_PLUS_TERMS_ES: ThriftPlusTermsContent = {
     { label: 'Unirse es gratis.', text: 'No se debe nada.' },
     {
       label: 'ThriftBucks en la mayoría de los artículos.',
-      text: 'Los ThriftBucks son el premio de Thrift+: crecen mientras el artículo está en la tienda, hasta el 95% del precio de la etiqueta. Escanee cualquier etiqueta para ver los ThriftBucks de hoy.',
+      text: 'Los ThriftBucks son el premio de Thrift+: el 5% del precio el primer día, y crecen hasta el 10% en 30 días. Escanee cualquier etiqueta para ver los ThriftBucks de hoy.',
     },
     {
       label: 'Guardados para la próxima, la opción predeterminada.',
@@ -87,7 +87,7 @@ export const THRIFT_PLUS_TERMS_ES: ThriftPlusTermsContent = {
     {
       num: 'B.1',
       what: 'ThriftBucks',
-      short: 'En la mayoría de los artículos. Crecen mientras el artículo está en la tienda, hasta el 95% de la etiqueta.',
+      short: 'En la mayoría de los artículos. El 5% del precio el primer día, y crecen hasta el 10% en 30 días.',
       section: 3,
     },
     {
@@ -151,7 +151,7 @@ export const THRIFT_PLUS_TERMS_ES: ThriftPlusTermsContent = {
     },
     {
       q: '¿Cómo crecen los ThriftBucks?',
-      a: 'La mayoría de los artículos reúnen ThriftBucks que crecen mientras más tiempo estén en la tienda, hasta el 95% de la etiqueta. Eco-Thrift los fija y pueden cambiar de un día a otro. Escanee cualquier etiqueta con el escáner de Thrift+ para ver sus ThriftBucks de hoy.',
+      a: 'La mayoría de los artículos tienen ThriftBucks: el 5% del precio el primer día, y crecen hasta el 10% en 30 días. Con un precio nuevo empiezan de nuevo. Eco-Thrift los fija y pueden cambiar de un día a otro. Escanee cualquier etiqueta con el escáner de Thrift+ para ver sus ThriftBucks de hoy.',
     },
     {
       q: '¿Qué significa "canjear al instante"?',
@@ -212,7 +212,8 @@ export const THRIFT_PLUS_TERMS_ES: ThriftPlusTermsContent = {
   fullIntro: {
     label: 'Términos de la membresía Thrift+.',
     text: 'EcoThrift LLC, 8425 West Center Road, Omaha, NE 68124 · (402) 881-9861',
-    version: 'Versión: 18 de noviembre de 2026.',
+    version:
+      'Versión: 18 de noviembre de 2026. Actualizada el 25 de diciembre de 2026: en la mayoría de los artículos, los ThriftBucks ahora son el 5% del precio el primer día, y crecen hasta el 10% en 30 días.',
   },
 
   sections: [
@@ -250,11 +251,11 @@ export const THRIFT_PLUS_TERMS_ES: ThriftPlusTermsContent = {
       clauses: [
         {
           n: '3.1',
-          text: 'Los miembros reúnen ThriftBucks en la mayoría de los artículos. Un artículo en sus primeros 7 días en el piso de venta todavía no los tiene, ni tampoco la mercancía de bodega que todavía no ha estado en el piso.',
+          text: 'Los miembros reúnen ThriftBucks en la mayoría de los artículos. La mercancía de bodega que todavía no ha estado en el piso no los tiene todavía.',
         },
         {
           n: '3.2',
-          text: 'Los ThriftBucks crecen mientras el artículo está en la tienda, hasta el 95% del precio de su etiqueta. Eco-Thrift fija los ThriftBucks, pueden cambiar de un día a otro y se muestran en el escáner de Thrift+ y en la caja.',
+          text: 'En la mayoría de los artículos, los ThriftBucks empiezan en el 5% del precio el primer día y crecen hasta el 10% en 30 días. Con un precio nuevo empiezan de nuevo. Eco-Thrift fija los ThriftBucks, pueden cambiar de un día a otro y se muestran en el escáner de Thrift+ y en la caja.',
         },
       ],
     },

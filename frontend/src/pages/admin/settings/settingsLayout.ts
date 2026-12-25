@@ -214,7 +214,7 @@ export const SETTINGS_LAYOUT: SettingsTabDef[] = [
       {
         id: 'review',
         title: 'Inventory review',
-        help: 'Stale, and the limits behind the flags on Inventory → Review.',
+        help: 'Stale, and the limits behind the flags on Retail → Archive → Review.',
         keys: [
           'inventory_review_stale_days', 'inventory_review_overstock_weeks', 'inventory_review_short_weeks',
           'inventory_review_stale_heavy_share', 'inventory_review_slowing_share', 'inventory_review_missing_share',
@@ -236,7 +236,7 @@ export const SETTINGS_LAYOUT: SettingsTabDef[] = [
       {
         id: 'pricing-standards',
         title: 'Pricing standards',
-        help: 'Commodities hold one steady price (Retail → Pricing standards). Nothing is ever marked down.',
+        help: 'Commodities hold one steady price (Retail → Archive → Pricing standards).',
         keys: [
           'pricing_commodity_name_share', 'pricing_commodity_store_share', 'pricing_commodity_sit_days',
           'prep_type_depth_pricing',

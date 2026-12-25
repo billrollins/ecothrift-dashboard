@@ -237,13 +237,15 @@ export default function CalculatorTab() {
   return (
     <Box>
       <Alert severity={saved ? 'success' : 'info'} sx={{ mb: 2 }}>
-        {engine.data?.live.curve ? (
+        {!engine.data ? (
+          engine.isError ? 'The live setting did not load. Load the page again.' : 'Loading the live setting…'
+        ) : engine.data.live.curve ? (
           <>ThriftBucks run on {Number(engine.data.live.curve.start)}% of the Price, growing to {Number(engine.data.live.curve.cap)}% in {engine.data.live.curve.days} days. The numbers here are only for trying; they cannot be saved.</>
         ) : saved ? (
           <>
             The engine runs on the saved setting: wait {saved.wait_days} days, then {Number(saved.pct_per_day)}% of the tag a day; stock on the floor
             before {format(parseISO(saved.launch), 'MMM d')} counts at {Math.round(Number(saved.age_factor) * 100)}% of its real age
-            {saved.max_age ? `, at most ${saved.max_age} days` : ''}; never below {Math.round(Number(engine.data?.live.floor_share ?? 0) * 100)}% of the tag.
+            {saved.max_age ? `, at most ${saved.max_age} days` : ''}; never below {Math.round(Number(engine.data.live.floor_share ?? 0) * 100)}% of the tag.
             {saved.saved_at ? ` Saved ${format(parseISO(saved.saved_at), 'MMM d, h:mm a')}.` : ''} Trying numbers here changes nothing until you save.
           </>
         ) : (
@@ -324,7 +326,8 @@ export default function CalculatorTab() {
             <Num label="Most off on launch day" suffix="%" blankable value={c.max_start_pct} onChange={(v) => set('max_start_pct', v)} helper="Blank = no cap. From launch it grows at the normal rate." />
           </Section>
 
-          {canAccess(user, ['thriftplus:owner', 'cashier:full']) ? (
+          {/* The server refuses a save while ThriftBucks run on the 5 to 10% rule (rewards.py). */}
+          {canAccess(user, ['thriftplus:owner', 'cashier:full']) && engine.data && !engine.data.live.curve ? (
             <Box sx={{ mb: 1 }}>
               <Button fullWidth variant="contained" disabled={blocked.length > 0 || save.isPending} onClick={() => setConfirm(true)} sx={plain}
                 data-testid="engine-save">

@@ -27,4 +27,9 @@ describe('NavItemRow', () => {
     render(<NavItemRow item={item} isActive={false} onClick={() => {}} badgeCount={140} />);
     expect(screen.getByLabelText('140 waiting')).toHaveTextContent('99+');
   });
+
+  it('shows a grey count in full: a plain number, not work waiting (Needs attention)', () => {
+    render(<NavItemRow item={item} isActive={false} onClick={() => {}} badgeCount={7512} badgeTone="grey" />);
+    expect(screen.getByLabelText('7512 waiting')).toHaveTextContent('7,512');
+  });
 });

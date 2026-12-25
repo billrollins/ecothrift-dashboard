@@ -27,7 +27,7 @@ export const THRIFT_PLUS_TERMS_EN: ThriftPlusTermsContent = {
     { label: 'Free to join.', text: 'Nothing owed.' },
     {
       label: 'ThriftBucks on most items.',
-      text: "They grow as an item sits, up to 95% of the tag. Scan any tag to see today's ThriftBucks.",
+      text: "5% of the Price on day one, growing to 10% over 30 days. Scan any tag to see today's ThriftBucks.",
     },
     {
       label: 'Kept for next time, the Default.',
@@ -69,7 +69,7 @@ export const THRIFT_PLUS_TERMS_EN: ThriftPlusTermsContent = {
       short: 'Your name, a checked mobile number, a photo and your OK to these terms, all in the Thrift+ app.',
       section: 1,
     },
-    { num: 'B.1', what: 'ThriftBucks', short: 'On most items. They grow as an item sits, up to 95% of the tag.', section: 3 },
+    { num: 'B.1', what: 'ThriftBucks', short: 'On most items. 5% of the Price on day one, growing to 10% over 30 days.', section: 3 },
     {
       num: 'B.2',
       what: 'Kept (Default)',
@@ -120,7 +120,7 @@ export const THRIFT_PLUS_TERMS_EN: ThriftPlusTermsContent = {
     },
     {
       q: 'How do ThriftBucks grow?',
-      a: "Most items collect ThriftBucks that grow the longer they sit in the store, up to 95% of the tag. Eco-Thrift sets them, and they can change from day to day. Scan any tag with the Thrift+ scanner to see today's ThriftBucks on it.",
+      a: "Most items carry ThriftBucks: 5% of the Price on day one, growing to 10% over 30 days. A new Price starts them over. Eco-Thrift sets them, and they can change from day to day. Scan any tag with the Thrift+ scanner to see today's ThriftBucks on it.",
     },
     {
       q: 'What does "redeem instantly" mean?',
@@ -181,7 +181,11 @@ export const THRIFT_PLUS_TERMS_EN: ThriftPlusTermsContent = {
   fullIntro: {
     label: 'Thrift+ Membership Terms.',
     text: 'EcoThrift LLC, 8425 West Center Road, Omaha, NE 68124 · (402) 881-9861',
-    version: 'Version: November 18, 2026.',
+    // The first date is the version members agree to (register.TERMS_VERSION; pinned by phone/scan/finish/termsVersion.test.ts).
+    // The second: words changed inside it (how ThriftBucks grow, §3), with nobody asked to agree again. It says what
+    // changed: the notice at ecothrift.us that 11.1 promises.
+    version:
+      'Version: November 18, 2026. Updated December 25, 2026: on most items, ThriftBucks are now 5% of the Price on day one, growing to 10% over 30 days.',
   },
 
   sections: [
@@ -216,11 +220,11 @@ export const THRIFT_PLUS_TERMS_EN: ThriftPlusTermsContent = {
       clauses: [
         {
           n: '3.1',
-          text: "Members collect ThriftBucks on most items. An item in its first 7 days on the sales floor doesn't carry them yet, and neither does back stock that has not yet been on the floor.",
+          text: "Members collect ThriftBucks on most items. Back stock that has not yet been on the floor doesn't carry them yet.",
         },
         {
           n: '3.2',
-          text: 'ThriftBucks grow as an item sits, up to 95% of its tag price. ThriftBucks are set by Eco-Thrift, can change from day to day, and are shown in the Thrift+ scanner and at the register.',
+          text: 'On most items, ThriftBucks start at 5% of the Price on day one and grow to 10% over 30 days. A new Price starts them over. ThriftBucks are set by Eco-Thrift, can change from day to day, and are shown in the Thrift+ scanner and at the register.',
         },
       ],
     },

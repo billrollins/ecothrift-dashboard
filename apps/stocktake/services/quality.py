@@ -261,7 +261,7 @@ def findings(count: InventoryCount) -> dict[str, Any]:
         'price_zero', 'Price $0',
         f'{zero.count():,} counted items have a price of $0.',
         zero.count(), examples=_rows(zero),
-        fix={'kind': 'by_hand', 'how': 'Price it in PR Fix-it → Quick reprice.'}, register='ITM-07',
+        fix={'kind': 'by_hand', 'how': 'Price it in Retail → Quick reprice.'}, register='ITM-07',
     )
 
     # 8. Two items with one tag: the same tag scanned again in another session.

@@ -1,6 +1,6 @@
 import { ListItemButton, ListItemIcon, ListItemText, Typography } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
-import { NavWaitingBadge } from './NavWaitingBadge';
+import { NavWaitingBadge, type NavBadgeTone } from './NavWaitingBadge';
 import type { ResolvedNavItem } from './navTypes';
 
 interface NavItemRowProps {
@@ -12,6 +12,8 @@ interface NavItemRowProps {
   glowColor?: string;
   /** Work waiting behind this link; hidden when zero. */
   badgeCount?: number;
+  /** Red when left out. A grey count is a plain number, so it shows in full; a red one stops at 99+. */
+  badgeTone?: NavBadgeTone;
 }
 
 /** Essentials have no letter: hover just brightens the slate icon. */
@@ -24,6 +26,7 @@ export function NavItemRow({
   iconTint,
   glowColor,
   badgeCount,
+  badgeTone,
 }: NavItemRowProps) {
   const theme = useTheme();
   const inactiveIconColor = iconTint ?? theme.palette.text.secondary;
@@ -118,7 +121,7 @@ export function NavItemRow({
         sx={{ minWidth: 0, my: 0 }}
       />
       {badgeCount ? (
-        <NavWaitingBadge count={badgeCount} />
+        <NavWaitingBadge count={badgeCount} tone={badgeTone} max={badgeTone === 'grey' ? 99_999 : undefined} />
       ) : null}
     </ListItemButton>
   );

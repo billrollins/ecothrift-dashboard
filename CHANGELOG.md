@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.382.0] -->
-<!-- Last reviewed: 2026-12-22 (2.382.0) -->
+<!-- Line 1 release: ## [2.383.0] -->
+<!-- Last reviewed: 2026-12-25 (2.383.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,38 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.383.0] - 2026-12-25
+
+User-facing theme: **ThriftBucks V2 on every item, Needs attention, AI choose, and Retail in order**
+
+> **For Bill:** Every item carries ThriftBucks of 5% of its Price on day one, 10% after 30 days, and then holds. Items that held more came down to that. At 10% an item needs attention: Retail > Needs attention lists them, most money first. One click on a row sends it to THE BINS or gives it a New Price (its ThriftBucks start over) and prints the labels, with Undo. Quick reprice has AI choose: scan a tag, it picks THE BINS or a New Price, does it and prints the label; one tap switches or takes it back. Retail's menu is in three groups; the legacy pages are under Archive, one click away.
+
+### Added
+
+- **Retail > Needs attention** (Dash Update #333, owner 2026-12-24): every item whose ThriftBucks reached 10%, one row per product at its Price, most money first, with days at that Price, what is left and what sold in 90 days. Each row has two buttons: THE BINS (all of its units, only while they fit under the cap; otherwise it says how many fit and opens THE BINS page) and New Price. A click does it, prints the labels and can be undone. Rows of up to 2,000 units work; over 20 labels it asks first, with "New Price, no tags" for a shelf that has a sign. A pick for each row is made overnight (`apps/retail`, `python manage.py retail_picks`, run at the end of `recompute_rewards`). The menu shows how many products are waiting, and the item card says "Needs attention".
+- **Quick reprice: AI choose** (Dash Update #334): scan a price tag and it picks THE BINS (many units, little demand) or a New Price (special items, or ones likely to sell for less), does it and prints the label. Switch to the other choice or take it back with one tap. A New Price is 50% to 75% of the Price, about 30% off in most cases, and an item is not lowered again within 30 days. When the AI does not answer, a plain rule picks. Settings > AI has its row (AI choose).
+- **Retail > Archive** (Dash Update #335): the legacy Retail pages in one list, each still one click away.
+
+### Changed
+
+- **ThriftBucks V2: every item, always** (Dash Update #332, owner 2026-12-24, rulebook P3, P3a, P6, P12): 5% of the Price on day one, 10% after 30 days, then they hold. Items that held more come down to the rule on the first run (each one logged; what it held is kept in `ItemReward.peak`, so `"keep_held": true` in `thrift_plus_curve` and one more run put it back). An item tagged today carries day one's 5% at once, before the nightly run, at the register, in the scanner and on the website. Any new Price starts them over at once. Items in THE BINS show none in the scanner, as at the register.
+- **Quick reprice is its own page** (`/retail/quick-reprice`, out of PR Fix-it), and every new Price there starts the ThriftBucks over, with any of its choices. When the Price stays as it was, they stay too. A link to an item only fills the scan box; nothing happens until you scan or press Enter.
+- **The Retail menu is in three groups**, and the Thrift+ page's old rule tabs moved out of the way (Dash Update #335). Old addresses still open the right page.
+- **Customer words**: the website, both scanners, the terms (English and Spanish) and the example say 5% on day one, 10% after 30 days. The example is now 10 ThriftBucks on a $100 item, or $95 today. The terms carry a dated line at the top that says what changed (our own notice rule, 11.1). An item with none reads "No ThriftBucks on this item". The Thrift+ page keeps the Meet Thrift+ words without its poster, which shows the old rule.
+- **The website** never says that 100% of the items carry ThriftBucks (at most 99%).
+- **The Calculator** no longer offers to save a setting the 5% to 10% rule does not read, and the pricing help says how a Price changes now (THE BINS, or a new Price).
+- **Open Sundays** (Dash Update #331): the default hours in the code are Monday to Sunday, 9 AM to 6 PM, as the saved hours already say; the default days on the job application include Sunday.
+
+### Fixed
+
+- An item that comes back on the shelf (a sold tag scanned again, a voided sale, a return) carries its ThriftBucks at once. It used to sell with none until the next night, and a receipt claimed for its new sale could add the old amount.
+- A guest's saved trip in the scanner is read again on a later day, so it never shows the ThriftBucks of the day it was scanned.
+- `python scripts/dev/lean_test.py ship` runs the tests of `apps/retail` too.
+
+### Migrations
+
+- `thriftplus.0037` adds one empty column (`ItemReward.peak`); `retail.0001` adds one new table (`retail_pick`).
 
 ## [2.382.0] - 2026-12-22
 

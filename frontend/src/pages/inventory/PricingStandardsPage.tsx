@@ -33,7 +33,7 @@ const DEFAULT_STANDARDS: Standards = {
 };
 
 function rulesLine(s: Standards = DEFAULT_STANDARDS): string {
-  return `Commodity ${pct(s.name_share)} name brand, ${pct(s.store_share)} store brand, never marked down`;
+  return `Commodity ${pct(s.name_share)} name brand, ${pct(s.store_share)} store brand`;
 }
 
 export default function PricingStandardsPage() {

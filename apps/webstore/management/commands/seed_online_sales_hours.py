@@ -1,4 +1,4 @@
-"""Seed AppSetting key online_sales.hours (Canfield Mon-Sat 9-6, closed Sunday).
+"""Seed AppSetting key online_sales.hours (Canfield Mon-Sun 9-6).
 
 Usage:
     python manage.py seed_online_sales_hours

@@ -107,3 +107,5 @@
 @media (min-width: 900px) {
   .tpa-sec { grid-template-columns: 320px minmax(0, 1fr); gap: 40px; }
 }
+
+.tpa-sec--words { grid-template-columns: minmax(0, 1fr); }

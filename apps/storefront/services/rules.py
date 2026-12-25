@@ -4,8 +4,8 @@
   phone. A feed's category index is the index into that list (and into the feed's ``cats``).
 - **Price, retail, ThriftBucks:** the same rules as the scanner's item card (``thriftplus/services/scanner.py``),
   as pure functions over values a bulk query already read: the store sale factor, ``tag_retail``'s rule, and
-  ``reward_for`` (0 for consignment, closed or excluded states, a unit marked down since last night; never more than
-  the tag less its floor).
+  ``reward_for`` (``rewards.carried``: day one for a unit with no row yet or a new Price since last night, 0 for
+  consignment, closed or excluded states; never more than the tag less its floor).
 """
 from __future__ import annotations
 
@@ -18,8 +18,7 @@ from types import SimpleNamespace
 
 from apps.buying.taxonomy_v1 import MIXED_LOTS_UNCATEGORIZED, TAXONOMY_V1_CATEGORY_NAMES
 from apps.inventory.services.tag_retail import tag_retail
-from apps.thriftplus.models import ItemReward
-from apps.thriftplus.services.rewards import floor_for, marked_down
+from apps.thriftplus.services.rewards import carried, floor_for
 from apps.thriftplus.services.scanner import category_for, short_title
 
 CENT = Decimal('0.01')
@@ -152,7 +151,7 @@ class Settings:
     day: str                 # storefront.day: normal | bf (bf while the Black Friday window is on, #220)
     refresh_seconds: int     # storefront.snapshot_seconds
     thrift_plus_open: bool
-    restart: object = None      # rewards.Rules.restart: what a unit marked down since last night carries (P3a)
+    rewards: object = None      # rewards.Rules: what a unit carries right now (``rewards.carried``)
     black_friday: bool = False  # the Black Friday window (pos.black_friday): one price, no ThriftBucks shown
 
 
@@ -180,7 +179,7 @@ def load_settings() -> Settings:
     except (TypeError, ValueError):
         seconds = DEFAULT_SECONDS
     return Settings(
-        factor=_sale_factor(), floor_share=reward_rules.floor_share, restart=reward_rules.restart, retail_mode=tag_settings()['tags.retail_on_tag'],
+        factor=_sale_factor(), floor_share=reward_rules.floor_share, rewards=reward_rules, retail_mode=tag_settings()['tags.retail_on_tag'],
         use_profile=effective_category.is_enabled(), guide=guide(), day=day if day in DAYS else 'normal',
         refresh_seconds=min(3600, max(30, seconds)), thrift_plus_open=members.is_enabled(), black_friday=bf_on,
     )
@@ -241,19 +240,13 @@ def shown_retail(tag: Decimal, retail: Decimal | None, retail_check: str, s: Set
     return value if value is not None else ZERO
 
 
-_NO_REWARD = (ItemReward.STATUS_CLOSED, ItemReward.STATUS_EXCLUDED)
-
-
 def thriftbucks(tag: Decimal, *, source: str, reward: Decimal | None, starting_price: Decimal | None,
                 status: str | None, s: Settings) -> Decimal:
     """``scanner.reward_for`` over values already read."""
-    if status is None or status in _NO_REWARD:
+    if source == 'consignment' or tag <= 0 or s.rewards is None:
         return ZERO
-    if not reward or source == 'consignment' or tag <= 0:
-        return ZERO
-    if marked_down(tag, starting_price):
-        reward = s.restart(tag) if s.restart else ZERO
-    value = min(reward, max(ZERO, tag - floor_for(tag, s.floor_share)))
+    value = min(carried(s.rewards, tag, reward=reward, starting_price=starting_price, status=status),
+                max(ZERO, tag - floor_for(tag, s.floor_share)))
     return (value * (Decimal('1') if s.black_friday else s.factor)).quantize(CENT, rounding=ROUND_DOWN)
 
 

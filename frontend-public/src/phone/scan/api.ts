@@ -450,8 +450,26 @@ export async function lookupTag(sku: string, { again = false }: { again?: boolea
   }
 }
 
+/**
+ * A guest's trip is saved on the phone with each card as it was read. On a later day the cards are read again (`again`:
+ * not a scan), so a Price or ThriftBucks that changed since shows as it is now. One that can't be read stays as it was.
+ */
+async function guestCartToday(): Promise<ThriftPlusCart> {
+  const today = new Date().toDateString()
+  const old = guestLines().filter((l) => new Date(l.read_at ?? l.added_at).toDateString() !== today)
+  if (old.length) {
+    const read = await Promise.all(
+      old.map((l) => get<TagLookup>(`/tag/${encodeURIComponent(l.item.sku)}/`, { again: 1 }).catch(() => null)),
+    )
+    const cards = new Map(read.flatMap((r) => (r?.status === 'found' ? [[r.item.sku, r.item] as const] : [])))
+    const read_at = new Date().toISOString()
+    writeJson(LS.cart, guestLines().map((l) => ({ ...l, ...(cards.has(l.item.sku) ? { item: cards.get(l.item.sku)!, read_at } : {}) })))
+  }
+  return guestCart()
+}
+
 export async function getCart(): Promise<ThriftPlusCart> {
-  if (!(await isMember())) return guestCart()
+  if (!(await isMember())) return guestCartToday()
   return get<ThriftPlusCart>('/cart/')
 }
 

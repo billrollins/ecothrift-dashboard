@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import { Alert, Box, Button, Chip, CircularProgress, Divider, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import {
   apiMessage,
@@ -20,15 +20,14 @@ import {
 } from '../../../api/stocktake.api';
 import { fetchBadTagPhoto, type BadTag } from '../../../api/badTags.api';
 import { printPriceTags } from '../../../printing/printTags';
-import QuickRepricePage from '../QuickRepricePage';
 import { priceFromNote } from './countProblems';
 import { clockTime } from './countTimer';
 import { inventoryName } from './inventoryNames';
 import { ScanBar } from './ScanBar';
 import { skuFromScan } from '../../../utils/scanCode';
 
-type Tab = 'pr' | 'relocate' | 'fixed' | 'reprice';
-const TABS: Tab[] = ['pr', 'relocate', 'fixed', 'reprice'];
+type Tab = 'pr' | 'relocate' | 'fixed';
+const TABS: Tab[] = ['pr', 'relocate', 'fixed'];
 
 const money = (v: string | null | undefined) => (v == null || v === '' ? '' : `$${Number(v).toFixed(2)}`);
 
@@ -58,6 +57,8 @@ async function printTag(label: TagLabel | null | undefined): Promise<boolean> {
     return false;
   }
 }
+
+const repricePath = (sku: string) => `/retail/quick-reprice?sku=${encodeURIComponent(sku)}`;
 
 /** A scanned code, not words: one token of letters and digits with at least one digit ("lamp" stays a search). */
 const looksLikeCode = (v: string) => /^[A-Za-z0-9-]{3,}$/.test(v.trim()) && /\d/.test(v);
@@ -475,7 +476,8 @@ type ScanNote = { kind: 'success' | 'info' | 'warning' | 'error'; text: string; 
  *   counter wrote down). Anything that needs an answer opens its card with the cursor in it.
  * - No tag: find the product; claim one of its items the inventory has not found (it leaves the potential shrink),
  *   or print a new one. Wrong title: pick the right product. Shrink: stolen, broken or scrap, with salvage.
- * - Four tabs: To fix and To relocate (what a count put in carts), Fixed, and Quick reprice. The tab is in the URL.
+ * - Three tabs: To fix and To relocate (what a count put in carts), and Fixed. The tab is in the URL. A tag that only
+ *   needs a New Price goes to Retail > Quick reprice, its own page since 2026-12-24.
  * - One inventory at a time (inventory_effort Phase 6): the latest by default; pick an earlier one for a pile found
  *   later (``?count=<id>``, or ``all``). A scanned tag still finds its problem in any inventory.
  */
@@ -502,12 +504,10 @@ export default function PrFixitPage() {
     setParams(q, { replace: true });
   };
 
-  const setTab = (next: Tab, sku?: string) => {
+  const setTab = (next: Tab) => {
     const q = new URLSearchParams(params);
     if (next === 'pr') q.delete('tab');
     else q.set('tab', next);
-    if (next === 'reprice' && sku) q.set('sku', sku);
-    else q.delete('sku');
     setParams(q, { replace: true });
     setFilter('');
     setScanNote(null);
@@ -525,7 +525,7 @@ export default function PrFixitPage() {
   }, [count]);
   useEffect(reload, [reload]);
   useEffect(() => {
-    if (tab !== 'reprice') scanRef.current?.focus();
+    scanRef.current?.focus();
   }, [tab]);
 
   // A fixed row stays where it is (greyed, with Print again and Undo) until the list is refreshed.
@@ -601,7 +601,6 @@ export default function PrFixitPage() {
     { id: 'pr', label: `To fix (${open('pr_cart')})` },
     { id: 'relocate', label: `To relocate (${open('relocate')})` },
     { id: 'fixed', label: 'Fixed' },
-    { id: 'reprice', label: 'Quick reprice' },
   ];
 
   return (
@@ -641,7 +640,7 @@ export default function PrFixitPage() {
         </Stack>
       </Stack>
 
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(4, max-content)' }, gap: 1, mb: 1.5 }}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(3, max-content)' }, gap: 1, mb: 1.5 }}>
         {tabs.map((t) => (
           <Button
             key={t.id}
@@ -656,96 +655,90 @@ export default function PrFixitPage() {
         ))}
       </Box>
 
-      {tab === 'reprice' ? (
-        <QuickRepricePage embedded />
-      ) : (
-        <>
-          <ScanBar
-            inputRef={scanRef}
-            value={filter}
-            onChange={(v) => {
-              setFilter(v);
-              if (!v) setFocusId(null);
-            }}
-            onSubmit={() => void onScan()}
-            label={tab === 'pr' ? 'Scan a tag to fix it' : 'Scan or type to find'}
-            placeholder={tab === 'pr' ? 'Scan a tag, or type words, a cart or a person to find' : 'A SKU, a cart, a few words, or a person'}
-            actionLabel={scanning ? 'Checking…' : filter ? 'Clear' : 'Find'}
-            actionDisabled={!filter || scanning}
-            onAction={() => {
-              setFilter('');
-              setFocusId(null);
-              scanRef.current?.focus();
-            }}
-            helper={
-              rows && !filter
-                ? tab === 'fixed'
-                  ? `${source.length} fixed recently.`
-                  : source.length
-                    ? `${source.filter((r) => !r.fixed_at).length} waiting in ${carts} cart${carts === 1 ? '' : 's'}.`
-                    : undefined
-                : filter && rows
-                  ? `Showing ${shown.length} of ${source.length}.`
-                  : undefined
-            }
-          />
+      <ScanBar
+        inputRef={scanRef}
+        value={filter}
+        onChange={(v) => {
+          setFilter(v);
+          if (!v) setFocusId(null);
+        }}
+        onSubmit={() => void onScan()}
+        label={tab === 'pr' ? 'Scan a tag to fix it' : 'Scan or type to find'}
+        placeholder={tab === 'pr' ? 'Scan a tag, or type words, a cart or a person to find' : 'A SKU, a cart, a few words, or a person'}
+        actionLabel={scanning ? 'Checking…' : filter ? 'Clear' : 'Find'}
+        actionDisabled={!filter || scanning}
+        onAction={() => {
+          setFilter('');
+          setFocusId(null);
+          scanRef.current?.focus();
+        }}
+        helper={
+          rows && !filter
+            ? tab === 'fixed'
+              ? `${source.length} fixed recently.`
+              : source.length
+                ? `${source.filter((r) => !r.fixed_at).length} waiting in ${carts} cart${carts === 1 ? '' : 's'}.`
+                : undefined
+            : filter && rows
+              ? `Showing ${shown.length} of ${source.length}.`
+              : undefined
+        }
+      />
 
-          {scanNote && (
-            <Alert
-              severity={scanNote.kind}
-              onClose={() => setScanNote(null)}
-              sx={{ mb: 1.5 }}
-              action={
-                <Stack direction="row" spacing={1}>
-                  {scanNote.label && (
-                    <Button size="small" color="inherit" onClick={() => void printTag(scanNote.label)} sx={{ textTransform: 'none' }}>
-                      Print again
-                    </Button>
-                  )}
-                  {scanNote.sku && (
-                    <Button size="small" color="inherit" onClick={() => setTab('reprice', scanNote.sku)} sx={{ textTransform: 'none' }}>
-                      Quick reprice
-                    </Button>
-                  )}
-                </Stack>
-              }
-            >
-              {scanNote.text}
-            </Alert>
-          )}
-          {error && (
-            <Alert severity="error" sx={{ mb: 1.5 }}>
-              {error}
-            </Alert>
-          )}
-          {!rows && !error && (
-            <Box sx={{ p: 4, textAlign: 'center' }}>
-              <CircularProgress />
-            </Box>
-          )}
-          {rows && shown.length === 0 && (
-            <Paper variant="outlined" sx={{ p: 3, textAlign: 'center' }}>
-              <Typography sx={{ color: 'text.secondary' }}>
-                {filter ? 'Nothing here matches.' : tab === 'fixed' ? 'Nothing fixed yet.' : 'Nothing waiting. Good.'}
-              </Typography>
-              {filter && looksLikeSku && (
-                <Button variant="contained" onClick={() => setTab('reprice', filter.trim().toUpperCase())} sx={{ ...btn, mt: 1.5 }}>
-                  Quick reprice {filter.trim().toUpperCase()}
+      {scanNote && (
+        <Alert
+          severity={scanNote.kind}
+          onClose={() => setScanNote(null)}
+          sx={{ mb: 1.5 }}
+          action={
+            <Stack direction="row" spacing={1}>
+              {scanNote.label && (
+                <Button size="small" color="inherit" onClick={() => void printTag(scanNote.label)} sx={{ textTransform: 'none' }}>
+                  Print again
                 </Button>
               )}
-            </Paper>
+              {scanNote.sku && (
+                <Button size="small" color="inherit" component={RouterLink} to={repricePath(scanNote.sku)} sx={{ textTransform: 'none' }}>
+                  Quick reprice
+                </Button>
+              )}
+            </Stack>
+          }
+        >
+          {scanNote.text}
+        </Alert>
+      )}
+      {error && (
+        <Alert severity="error" sx={{ mb: 1.5 }}>
+          {error}
+        </Alert>
+      )}
+      {!rows && !error && (
+        <Box sx={{ p: 4, textAlign: 'center' }}>
+          <CircularProgress />
+        </Box>
+      )}
+      {rows && shown.length === 0 && (
+        <Paper variant="outlined" sx={{ p: 3, textAlign: 'center' }}>
+          <Typography sx={{ color: 'text.secondary' }}>
+            {filter ? 'Nothing here matches.' : tab === 'fixed' ? 'Nothing fixed yet.' : 'Nothing waiting. Good.'}
+          </Typography>
+          {filter && looksLikeSku && (
+            <Button variant="contained" component={RouterLink} to={repricePath(filter.trim().toUpperCase())} sx={{ ...btn, mt: 1.5 }}>
+              Quick reprice {filter.trim().toUpperCase()}
+            </Button>
           )}
-          {rows && shown.length > 0 && (
-            <Paper variant="outlined">
-              {shown.map((issue, i) => (
-                <Box key={issue.id}>
-                  {i > 0 && <Divider />}
-                  <FixCard issue={issue} onChanged={onChanged} focus={focusId === issue.id} />
-                </Box>
-              ))}
-            </Paper>
-          )}
-        </>
+        </Paper>
+      )}
+      {rows && shown.length > 0 && (
+        <Paper variant="outlined">
+          {shown.map((issue, i) => (
+            <Box key={issue.id}>
+              {i > 0 && <Divider />}
+              <FixCard issue={issue} onChanged={onChanged} focus={focusId === issue.id} />
+            </Box>
+          ))}
+        </Paper>
       )}
     </Box>
   );

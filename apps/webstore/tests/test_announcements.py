@@ -86,7 +86,7 @@ class TokenTests(TestCase):
 
     def test_regular_hours_token(self):
         text = resolve_tokens('Hours: {{regular_hours}}')
-        self.assertIn('Monday - Saturday', text)
+        self.assertIn('Monday - Sunday', text)
 
 
 class AnnouncementApiTests(TestCase):

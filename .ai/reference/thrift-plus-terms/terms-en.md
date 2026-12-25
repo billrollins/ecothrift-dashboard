@@ -1,4 +1,4 @@
-<!-- Last updated: 2026-10-12 (W14 too many returns added; owner: no cover; ThriftBucks kept, or redeemed instantly at 50%; Thrift+ 3-day returns replace the Limited Warranty) · Version: [date the page goes live] · Draft for Bill, then the CPA and attorney (V7) -->
+<!-- Last updated: 2026-12-24 (how ThriftBucks grow: P3; B.1, the FAQ, 3.1 and 3.2); earlier 2026-10-12 (W14 too many returns added; owner: no cover; ThriftBucks kept, or redeemed instantly at 50%; Thrift+ 3-day returns replace the Limited Warranty) · Version: [date the page goes live] · Draft for Bill, then the CPA and attorney (V7) -->
 # Thrift+ terms (English)
 
 The words for **ecothrift.us/terms**, from the rulebook (`.ai/extended/thrift-plus-decisions.md`). Rule IDs are in [brackets] for the coder and reviewers; **do not print them on the page**. The page shows these blocks in order:
@@ -26,7 +26,7 @@ ThriftBucks, 3-day returns and more! [V3]
 ## 2. All you need to know
 
 - **Free to join.** Nothing owed. [C1, C3]
-- **ThriftBucks on most items.** They grow as an item sits, up to 95% of the tag. Scan any tag to see today's ThriftBucks. [P1, P3]
+- **ThriftBucks on most items.** 5% of the Price on day one, growing to 10% over 30 days. Scan any tag to see today's ThriftBucks. [P1, P3]
 - **Kept for next time, the Default.** Your ThriftBucks stay on your account. Use them from the next day, for 30 days, at full value. [B1, B5]
 - **Or redeem them instantly.** At 50% of their value, off today's price. Just tell the cashier. [B1]
 - **3-day returns.** Bring a qualifying item back within 3 days, for any reason: 80% of what you paid comes back as Thrift+ credit. [W1, W2, W3]
@@ -50,7 +50,7 @@ ThriftBucks, 3-day returns and more! [V3]
 | A.1 | Cost | Free to join. Nothing owed. | §2 |
 | A.2 | Who can join | 18 or older. Up to 2 adults share one membership. | §1 |
 | A.3 | Before your membership works | A photo, your name and phone, a photo ID check, and your signature. | §1 |
-| B.1 | ThriftBucks | On most items. They grow as an item sits, up to 95% of the tag. | §3 |
+| B.1 | ThriftBucks | On most items. 5% of the Price on day one, growing to 10% over 30 days. | §3 |
 | B.2 | Kept (Default) | They stay on your account. Use them from the next day, for 30 days, at full value. | §4 |
 | B.3 | Redeemed instantly | 50% of their value, off today's price. Tell the cashier. | §4 |
 | B.4 | Cash value | None. ThriftBucks can't be sold, traded or moved to someone else. | §6 |
@@ -70,7 +70,7 @@ ThriftBucks, 3-day returns and more! [V3]
 Yes. There's nothing to pay to join and nothing to pay each month. You never owe anything.
 
 **How do ThriftBucks grow?**
-Most items collect ThriftBucks that grow the longer they sit in the store, up to 95% of the tag. Eco-Thrift sets them, and they can change from day to day. Scan any tag with the Thrift+ scanner to see today's ThriftBucks on it.
+Most items carry ThriftBucks: 5% of the Price on day one, growing to 10% over 30 days. A new Price starts them over. Eco-Thrift sets them, and they can change from day to day. Scan any tag with the Thrift+ scanner to see today's ThriftBucks on it.
 
 **What does "redeem instantly" mean?**
 Keeping your ThriftBucks is the Default: they stay on your account, and you can use them from the next day for 30 days at full value. If you'd rather use them right away, tell the cashier and redeem them instantly, at 50% of their value, off today's price. One choice covers the whole trip.
@@ -147,9 +147,9 @@ When they go live, add (never before, [M]):
 
 ### §3 ThriftBucks
 
-3.1 Members collect ThriftBucks on most items. An item in its first 7 days on the sales floor doesn't carry them yet, and neither does back stock that has not yet been on the floor. [P1]
+3.1 Members collect ThriftBucks on most items. Back stock that has not yet been on the floor doesn't carry them yet. [P1]
 
-3.2 ThriftBucks grow as an item sits, up to 95% of its tag price. ThriftBucks are set by Eco-Thrift, can change from day to day, and are shown in the Thrift+ scanner and at the register. [P3, P8]
+3.2 On most items, ThriftBucks start at 5% of the Price on day one and grow to 10% over 30 days. A new Price starts them over. ThriftBucks are set by Eco-Thrift, can change from day to day, and are shown in the Thrift+ scanner and at the register. [P3, P3a, P8]
 
 ### §4 Keeping ThriftBucks or redeeming them instantly
 

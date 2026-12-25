@@ -1,5 +1,6 @@
 import { NAV_ITEM_CATALOG } from './navItemCatalog';
 import type { NavGroupDef, NavIconKey, NavItemDef, ResolvedNavGroup } from './navTypes';
+import type { NavBadgeTone } from './NavWaitingBadge';
 
 export interface SlotCWorkspaceMeta {
   id: string;
@@ -25,7 +26,8 @@ export const SLOT_C_REGISTER_WORKSPACE_ID = 'storeSales';
  * Workspace-first groups for staff sidebar (presentation only).
  * #67 (Bill 2026-11-04): a workspace is the position someone works that day, and its pages become its phone buttons.
  * Inventory is not a workspace (its pages are shortcuts where they are used), Cashier is Retail, HR replaces People
- * for everyone, Facilities is new, Admin is the owner's tools. No page anyone can open today left the menu.
+ * for everyone, Facilities is new, Admin is the owner's tools. No page anyone can open is hidden: what left the menu is
+ * on Retail > Archive for the same people (retailArchive.ts, Bill 2026-12-24).
  */
 export const SLOT_C_NAV_GROUPS: NavGroupDef[] = [
   {
@@ -59,21 +61,18 @@ export const SLOT_C_NAV_GROUPS: NavGroupDef[] = [
   {
     id: 'storeSales',
     label: 'Retail',
-    // Every shift on top; practice, printing and setup below (owner, 2026-10-19: "the cashier workspace is messy").
-    // Retail windows (#49, 2026-11-02): a member opens as the Member window from anywhere, so Thrift+ members (the same
-    // find as Thrift+ Staff) left the list; /pos/members still works.
-    // #67 (Bill 2026-11-04): Register, Transactions, Customers; managers: Command Center and Cash Drops. Returns folded
-    // into the Register (#71, its Return window; /pos/returns opens it). Drawers stays until it folds into Cash Drops.
-    // The floor's inventory pages are shortcuts. PR Fix-it is archived (its address still opens); Quick reprice is its reprice tab.
-    itemIds: [
-      'posTerminal', 'posTransactions', 'customers', 'posDrawers', 'thriftPlusFinalize', 'quickReprice',
-      // THE BINS (#322, Bill 2026-12-17): retail prunes the floor into the bins; on Retail too "for now".
-      'bins',
-    ],
-    setupItemIds: ['posTestTerminal', 'posPrintables'],
-    // Pricing standards (#180): commodity prices (the deep-stock step is retired, #257).
-    managerItemIds: ['retailQa', 'posCash', 'posSetup', 'thriftPlus', 'inventories', 'pricingStandards'],
-    guestItemIds: ['inventoryWorkbench', 'inventoryCount', 'inventoryReview', 'tagErrors'],
+    // Retail V2 (Bill 2026-12-24, "so it's not such a mess in there"): the register, the floor, the managers, then
+    // practice and the Archive under the line. The pages nobody used for weeks (counts, PR Fix-it, Review, Pricing
+    // standards, Printables, three Thrift+ tabs) are on the Archive page (retailArchive.ts).
+    // Retail windows (#49, 2026-11-02): a member opens as the Member window from anywhere; /pos/members still works.
+    // Returns are in the Register (#71, its Return window; /pos/returns opens it).
+    itemsLabel: 'Register',
+    itemIds: ['posTerminal', 'posTransactions', 'customers', 'posDrawers', 'thriftPlusFinalize'],
+    setupLabel: 'Floor',
+    // THE BINS (#322, Bill 2026-12-17) is Processing's page too: retail prunes the floor into the bins.
+    setupItemIds: ['needsAttention', 'quickReprice', 'bins', 'inventoryWorkbench', 'tagErrors'],
+    managerItemIds: ['retailQa', 'posCash', 'thriftPlus', 'posSetup'],
+    guestItemIds: ['posTestTerminal', 'retailArchive'],
   },
   {
     id: 'onlineSales',
@@ -269,20 +268,24 @@ export function startWorkspaceId(
 
 /**
  * For external URL entry: pick the lowest lifecycle-order workspace containing the active route.
+ * `current` (the workspace the person is in) keeps a page it lists itself: a link to Search, Retail's own, does not
+ * move someone out of Processing, nor one to THE BINS out of Retail.
  * Returns null when the route matches no workspace item.
  */
 export function resolveWorkspaceForRoute(
   workspaceGroups: ResolvedNavGroup[],
   workspaceOrder: SlotCWorkspaceMeta[],
   isActive: (item: NavItemDef) => boolean,
+  current: string | null = null,
 ): string | null {
+  const here = workspaceGroups.find((g) => g.id === current);
   for (const meta of workspaceOrder) {
-    const group = workspaceGroups.find((g) => g.id === meta.id);
-    if (group?.items.some((item) => isActive(item))) {
-      return meta.id;
+    const page = workspaceGroups.find((g) => g.id === meta.id)?.items.find((item) => isActive(item));
+    if (page) {
+      return here && [...here.items, ...here.guestItems].some((item) => item.id === page.id) ? here.id : meta.id;
     }
   }
-  // Divider-only pages with no native home (none today).
+  // Divider-only pages with no native home (Retail's Test terminal and Archive).
   // Guest shortcuts that already have a home (Restoration under Processing,
   // Command Center under Retail) stay with that home from the first pass.
   for (const meta of workspaceOrder) {
@@ -376,17 +379,19 @@ export function glowColorForNavItem(itemId: string): string | undefined {
 
 /**
  * Sum item waiting-counts onto the workspace that owns those items.
- * Workspaces with nothing waiting are omitted, same as the item map.
+ * Workspaces with nothing waiting are omitted, same as the item map. A grey count is a plain number (Needs attention's
+ * thousands of products), not work someone is waiting on, so it stays off the workspace's red pip.
  */
 export function rollupWorkspaceBadgeCounts(
   workspaceGroups: { id: string; items: { id: string }[] }[],
   itemCounts: Record<string, number>,
+  tones: Record<string, NavBadgeTone> = {},
 ): Record<string, number> {
   const byWorkspace: Record<string, number> = {};
   for (const group of workspaceGroups) {
     let sum = 0;
     for (const item of group.items) {
-      sum += itemCounts[item.id] ?? 0;
+      if (tones[item.id] !== 'grey') sum += itemCounts[item.id] ?? 0;
     }
     if (sum > 0) byWorkspace[group.id] = sum;
   }

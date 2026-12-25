@@ -72,6 +72,7 @@ urlpatterns = [
     path('api/prep-steps/', include('apps.prep_steps.urls')),  # Truck Prep A: Steps (#225)
     path('api/lightbox/', include('apps.lightbox.urls')),  # Light box: the 100-photo test (#264)
     path('api/projects/', include('apps.projects.urls')),  # department projects and their requests (#268)
+    path('api/retail/', include('apps.retail.urls')),  # Needs attention and AI choose (Retail V2, 2026-12-24)
 ]
 
 # Serve the React SPA for all non-API routes in production

@@ -5,7 +5,8 @@ plain Python data. ``stock_payload`` / ``home_payload`` shape the two feeds; ``h
 
 - **In store:** one row per product with a unit on the shelf (``status='on_shelf'``, ``price > 0``). Its category is
   the store's effective rule (``taxonomy_bucket_case_sql``). Its numbers come from a **representative unit**: the shelf
-  unit with the most ThriftBucks (ties: the lowest price, then the lowest id). ``tag`` only when it is the only unit.
+  unit with the most ThriftBucks (ties: the lowest price, then the lowest id). Never the cheapest one while the site
+  shows one Price for all of a product's units: most of them would ring up higher. ``tag`` only when it is the only unit.
 - **Coming:** the manifest rows of paid or shipped orders, with their retail and quantity, never a price, a cost or a
   note; every such truck, also one with no rows yet.
 - **Best finds:** up to 12 products with a shown retail, by retail less price, at most 2 per category: the best that
@@ -104,8 +105,9 @@ WHERE p.id IN (SELECT product_id FROM {Item._meta.db_table} i WHERE status = 'on
 
 def _instore(s: R.Settings, timings: dict) -> tuple[list[dict], list[int], dict]:
     """One dict per product, the shelf pieces per category index, and the floor's ThriftBucks in two numbers (the home
-    card's proof, owner 2026-11-20): ``share`` = % of items that carry ThriftBucks today, ``typical`` = the median item's
-    ThriftBucks as a % of its tag (among items that carry some)."""
+    card's proof, owner 2026-11-20): ``share`` = % of items that carry ThriftBucks today (99 at most: a gift or an item
+    in THE BINS never carries any, rulebook P8), ``typical`` = the median item's ThriftBucks as a % of its tag (among
+    items that carry some)."""
     t = time.perf_counter()
     with connection.cursor() as cur:
         cur.execute(_instore_sql(s.use_profile))
@@ -123,7 +125,6 @@ def _instore(s: R.Settings, timings: dict) -> tuple[list[dict], list[int], dict]
     pieces = [0] * len(R.CATS)
     best: dict[int, tuple] = {}   # pid -> (sort key, row)
     units: dict[int, int] = {}
-    zero = R.ZERO
     shares: list[float] = []   # tb / tag for each item that carries ThriftBucks
     saturday = R.bf_bucks([row[0] for row in items], s)  # Black Friday (#220): each item's Saturday ThriftBucks
     for row in items:
@@ -131,7 +132,7 @@ def _instore(s: R.Settings, timings: dict) -> tuple[list[dict], list[int], dict]
         cat = R.bucket_index(bucket)
         pieces[cat] += 1
         units[pid] = units.get(pid, 0) + 1
-        tb = R.thriftbucks(tag, source=source, reward=reward, starting_price=start, status=status, s=s) if reward else zero
+        tb = R.thriftbucks(tag, source=source, reward=reward, starting_price=start, status=status, s=s)
         if tb > 0 and tag:
             shares.append(float(tb) / float(tag))
         key = (-tb, tag, iid)
@@ -152,7 +153,7 @@ def _instore(s: R.Settings, timings: dict) -> tuple[list[dict], list[int], dict]
     out.sort(key=lambda r: (0, -(r['retail'] - r['price']), r['pid']) if r['retail'] else (1, -r['tb'], -r['price'], r['pid']))
     shares.sort()
     bucks = {
-        'share': round(100 * len(shares) / len(items)) if items else 0,
+        'share': min(99, round(100 * len(shares) / len(items))) if items else 0,
         'typical': round(100 * shares[len(shares) // 2]) if shares else 0,
     }
     timings['instore_rows'] = time.perf_counter() - t

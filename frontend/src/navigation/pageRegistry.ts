@@ -109,6 +109,7 @@ const TEMPLATE: Record<string, PageTemplate> = {
   prFixit: 'tool', posPrintables: 'list-detail', retailQa: 'command-center', posCash: 'list-detail', posSetup: 'settings',
   thriftPlus: 'overview', inventories: 'list-detail', pricingStandards: 'data-table', inventoryWorkbench: 'data-table', inventoryCount: 'station',
   inventoryReview: 'list-detail', tagErrors: 'list-detail', floorplans: 'tool',
+  needsAttention: 'data-table', retailArchive: 'none',
   // Online Sales
   onlineSalesListings: 'list-detail', onlineSalesHolds: 'list-detail', onlineSalesCustomers: 'list-detail',
   // Deliveries

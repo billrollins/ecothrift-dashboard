@@ -5,9 +5,9 @@ export type NavBadgeTone = 'red' | 'amber' | 'grey';
 
 /**
  * Count of work waiting behind a nav row or workspace. Hidden at zero. Red by default; the
- * Today badge is neutral grey (a plain "due today" count, not a nag).
+ * Today badge is neutral grey (a plain "due today" count, not a nag). Past `max` it reads "99+".
  */
-export function NavWaitingBadge({ count, tone = 'red' }: { count: number; tone?: NavBadgeTone }) {
+export function NavWaitingBadge({ count, tone = 'red', max = 99 }: { count: number; tone?: NavBadgeTone; max?: number }) {
   const theme = useTheme();
   if (!count) return null;
   const bg = tone === 'amber' ? '#C98A00' : tone === 'grey' ? theme.palette.grey[600] : theme.palette.error.main;
@@ -29,7 +29,7 @@ export function NavWaitingBadge({ count, tone = 'red' }: { count: number; tone?:
         textAlign: 'center',
       }}
     >
-      {count > 99 ? '99+' : count}
+      {count > max ? `${max}+` : count.toLocaleString('en-US')}
     </Box>
   );
 }

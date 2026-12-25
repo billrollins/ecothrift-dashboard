@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { NAV_ITEM_CATALOG } from './navItemCatalog';
 import { PAGE_REGISTRY, designBrief, nextStep, pageTitleFor, withChecks } from './pageRegistry';
+import { RETAIL_ARCHIVE } from './retailArchive';
 
 describe('page registry', () => {
   it('gives every sidebar page a page type (none left "not sorted")', () => {
@@ -45,5 +46,18 @@ describe('page registry', () => {
     expect(pageTitleFor('/people/schedule', '', '', 'es')).toBe('Horario');
     expect(pageTitleFor('/schedule')).toBe('');
     expect(pageTitleFor('/admin/design-lab/demo/data-table')).toBe('Orders');
+    expect(pageTitleFor('/retail/attention')).toBe('Needs attention');
+    expect(pageTitleFor('/retail/quick-reprice', '?mode=ai&sku=ITM0000011')).toBe('Quick reprice');
+  });
+
+  it('keeps the own name of a page on the Archive, whose row lights up on every one of them (Bill 2026-12-24)', () => {
+    expect(pageTitleFor('/retail/archive')).toBe('Archive');
+    // Whole pages; a Thrift+ tab is under Thrift+.
+    const archived = RETAIL_ARCHIVE.flatMap((s) => s.pages.filter((p) => !p.tab).map((p) => NAV_ITEM_CATALOG[p.item]!));
+    for (const page of archived) expect(pageTitleFor(page.path), page.id).toBe(page.label);
+    expect([...(NAV_ITEM_CATALOG.retailArchive?.pathAliases ?? [])].sort()).toEqual(archived.map((p) => p.path).sort());
+    // The menu row shows to whoever may open one of them.
+    const listed = new Set(RETAIL_ARCHIVE.flatMap((s) => s.pages.map((p) => p.item)));
+    expect([...(NAV_ITEM_CATALOG.retailArchive?.seenWithAnyOf ?? [])].sort()).toEqual([...listed].sort());
   });
 });

@@ -47,8 +47,8 @@ export const RETAIL_INFO: Info = {
 };
 const PRICING_INFO: Info = {
   title: 'How we price',
-  text: 'Pricing used items is tricky. We start well below retail. Most items carry '
-    + 'ThriftBucks, and they grow over their first month on our floor.',
+  text: 'Pricing used items is tricky. We start well below retail. Most items carry ThriftBucks: 5% of the Price on day one, '
+    + 'growing to 10% over 30 days.',
 };
 export const RETURNS_INFO: Record<'yes' | 'no', Info> = {
   yes: {
@@ -143,7 +143,7 @@ export function TripHeader({ member, onAbout, onWallet, onBalance, onSignIn, bla
  * change the rulebook first, then every surface (`.ai/extended/thrift-plus-surfaces.md`, "The ThriftBucks example").
  * Amounts in cents; the instant choice is half the ThriftBucks' value (B1).
  */
-export const THRIFTBUCKS_EXAMPLE = { retail: 20000, tag: 10000, bucks: 2000, today: 9000 } as const;
+export const THRIFTBUCKS_EXAMPLE = { retail: 20000, tag: 10000, bucks: 1000, today: 9500 } as const;
 
 function ThriftBucksExampleBox() {
   const e = THRIFTBUCKS_EXAMPLE;
@@ -169,7 +169,7 @@ function ThriftBucksExampleBox() {
         </Box>
       </Box>
       <Box sx={{ mt: u(18), fontSize: u(28), lineHeight: 1.4 }}>
-        Most items carry ThriftBucks. They grow over an item&apos;s first month on our floor.
+        Most items carry ThriftBucks: 5% of the Price on day one, growing to 10% over 30 days.
       </Box>
       <Box sx={{ mt: u(10), fontSize: u(28) }}>
         This one carries today: <Box component="b" sx={{ color: sc.priceGreen }}>{tbNumber(e.bucks / 100)} ThriftBucks</Box>
@@ -191,7 +191,7 @@ export function ThriftPlusSheet({ onClose }: { onClose: () => void }) {
   // Words match the standard example (V12): "Keep them" / "Use them now", "collect", never "$" beside ThriftBucks.
   const facts: Array<{ icon: React.ReactNode; title: string; text: string }> = [
     { icon: <VolunteerActivismRounded />, title: 'Free to join.', text: 'Nothing owed.' },
-    { icon: <TrendingUpRounded />, title: 'ThriftBucks on most items.', text: "They grow over an item's first month on our floor. Scan any tag to see today's ThriftBucks." },
+    { icon: <TrendingUpRounded />, title: 'ThriftBucks on most items.', text: "5% of the Price on day one, growing to 10% over 30 days. Scan any tag to see today's ThriftBucks." },
     { icon: <SavingsRounded />, title: 'Keep them.', text: 'They come off your next visit at full value: from the next day, for 30 days.' },
     { icon: <BoltRounded />, title: 'Or use them now.', text: "At 50% of their value, off today's price. Just tell the cashier." },
     { icon: <AssignmentReturnRounded />, title: '3-day returns.', text: 'Bring a qualifying item back within 3 days, for any reason: 80% of what you paid comes back as Thrift+ credit.' },

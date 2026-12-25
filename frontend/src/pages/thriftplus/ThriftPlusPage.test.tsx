@@ -12,6 +12,8 @@ const created = vi.hoisted(() => ({ bodies: [] as unknown[] }));
 const stopped = vi.hoisted(() => ({ calls: [] as [number, string][] }));
 const links = vi.hoisted(() => ({ calls: [] as [number, string | undefined][], finds: [] as [string, string | undefined][] }));
 const deleted = vi.hoisted(() => ({ calls: [] as [number, string][] }));
+/** The 5 to 10% rule (`thrift_plus_curve`): on since 2026-12-22; null = the rule before it. */
+const rule = vi.hoisted(() => ({ curve: null as RewardPreview['rules']['curve'] }));
 
 /** Joined online with a name and email (owner 2026-10-15, J8): no phone, no ID check, no photo yet. */
 const pendingAccount: ThriftPlusAccount = {
@@ -74,11 +76,21 @@ const itemDetail: ItemRewardDetail = {
     floor_date: '2026-10-02', starting_price: '90.00', floor_price: '45.00', grow_days: 13, reward: '13.00', status: 'climbing',
     reason: 'retag', day: 20, computed_on: '2026-10-21', exit_on: null, family_key: 'p4', scans: 0, adds: 0,
   },
-  events: [{ on: '2026-10-15', day: 14, reward: '7.00', status: 'climbing', reason: 'retag', detail: {} }],
+  events: [
+    { on: '2026-10-15', day: 14, reward: '7.00', status: 'climbing', reason: 'retag', detail: {} },
+    { on: '2026-10-14', day: 13, reward: '45.00', status: 'capped', reason: 'reached_floor', detail: {} },
+  ],
 };
 
+// The archived tabs, by name only: here it is the tab bar that is tested.
+vi.mock('./OverstockTab', () => ({ default: () => <div>the overstock list</div> }));
+vi.mock('./CalculatorTab', () => ({ default: () => <div>the calculator</div> }));
+vi.mock('./FloorStockTab', () => ({ default: () => <div>the floor stock</div> }));
+
 vi.mock('../../api/thriftplus.api', () => ({
-  fetchRewardPreview: async () => preview,
+  fetchRewardPreview: async () => (rule.curve
+    ? { ...preview, rules: { ...preview.rules, curve: rule.curve }, by_status: { climbing: 4752, capped: 29812 } }
+    : preview),
   fetchMemberMoney: async () => ({
     banked: '3.00', available: '3.00', credit: '0.00',
     lots: [{ amount: '3.00', earned_on: '2026-10-20', use_by: '2026-11-19', past_due: false }],
@@ -163,6 +175,29 @@ function renderPage(entry = '/thrift-plus') {
 }
 
 describe('Thrift+ page tabs', () => {
+  const tabs = () => screen.getAllByRole('tab').map((tab) => tab.textContent);
+  const IN_USE = ['Members', 'Staff', 'ThriftBucks', 'Register', 'Overview'];
+
+  it('shows the five tabs in use', () => {
+    renderPage();
+    expect(tabs()).toEqual(IN_USE);
+  });
+
+  it.each([
+    ['overstock', 'Overstock', 'the overstock list'],
+    ['families', 'Overstock', 'the overstock list'], // its old name (10-19)
+    ['calculator', 'Calculator', 'the calculator'],
+    ['floor', 'Floor stock', 'the floor stock'],
+  ])('opens ?tab=%s from the Archive, with its own tab only while it is open (2026-12-24)', async (tab, label, page) => {
+    const user = userEvent.setup();
+    renderPage(`/thrift-plus?tab=${tab}`);
+    expect(screen.getByText(page)).toBeInTheDocument();
+    expect(tabs()).toEqual([...IN_USE, label]);
+    expect(screen.getByRole('tab', { name: label })).toHaveAttribute('aria-selected', 'true');
+    await user.click(screen.getByRole('tab', { name: 'Overview' }));
+    expect(tabs()).toEqual(IN_USE);
+  });
+
   it('has no Card batches tab: no physical card since 2026-10-14', () => {
     renderPage('/thrift-plus?tab=cards');
     expect(screen.queryByRole('tab', { name: /card/i })).not.toBeInTheDocument();
@@ -272,7 +307,28 @@ describe('Thrift+ rewards (the dry run)', () => {
     expect(screen.getByText('Old mug')).toBeInTheDocument();
     await user.type(screen.getByLabelText('SKU'), 'ITM0000011');
     await user.click(screen.getByRole('button', { name: 'Look up' }));
-    expect(await screen.findByText(/day 14 · Retagged/)).toBeInTheDocument();
+    expect(await screen.findByText(/day 14 · New Price/)).toBeInTheDocument();
+  });
+
+  it('says the 5% to 10% rule while it is on: nothing waits, holds back or keeps more (owner 2026-12-24)', async () => {
+    rule.curve = { start: '5', cap: '10', days: 30 };
+    try {
+      const user = userEvent.setup();
+      renderPage('/thrift-plus?tab=rewards');
+      expect(await screen.findByText(
+        'Every item carries 5% of its Price on its first day, grows evenly to 10% in 30 days, then holds and needs attention. A New Price starts it over at 5%.',
+      )).toBeInTheDocument();
+      expect(screen.getByText('At 10%: needs attention · 29,812')).toBeInTheDocument();
+      expect(screen.getByText('Growing · 4,752')).toBeInTheDocument();
+      expect(screen.getByText('Reached 10%')).toBeInTheDocument(); // why, on the exit list's row
+      await user.type(screen.getByLabelText('SKU'), 'ITM0000011');
+      await user.click(screen.getByRole('button', { name: 'Look up' }));
+      expect(await screen.findByText(/Growing · 13 of 30 days at this Price/)).toBeInTheDocument();
+      expect(screen.getByText(/day 13 · Reached its most/)).toBeInTheDocument(); // $45 of $90, under the old rule: never "10%"
+      expect(document.body.textContent).not.toMatch(/\btags?\b|selling fine|\bkeep|\bwait|\bheld\b|paus|floor \$/i);
+    } finally {
+      rule.curve = null;
+    }
   });
 });
 

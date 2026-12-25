@@ -44,7 +44,7 @@
     "label": "Once you are a member",
     "_label": "[approved poster 2, 10-15]",
     "h1": "Get ThriftBucks.",
-    "sub": "ThriftBucks grow as an item sits.",
+    "sub": "ThriftBucks: 5% of the Price on day one, growing to 10% over 30 days.",
     "_sub": "[P3]",
     "steps": [
       {
@@ -125,7 +125,7 @@
         "_": "[C1, J8]"
       },
       {
-        "h": "ThriftBucks grow as an item sits.",
+        "h": "ThriftBucks: 5% of the Price on day one, growing to 10% over 30 days.",
         "t": "Use them next visit at full value, within 30 days. Or redeem instantly at 50%.",
         "_": "[P3, F1, B1]"
       },

@@ -17,7 +17,7 @@ It covers the full lifecycle of merchandise and store operations:
 1. **Source / buy** — B-Stock auctions, vendors, purchase orders, manifest preprocessing  
 2. **Inbound** — Receiving, item processing (check-in / disposition / print), restorations  
 3. **Catalog** — Products, check-ins, sellable items  
-4. **Floor** — Quick reprice, floorplans, retail quality audits  
+4. **Floor** — Needs attention, Quick reprice, THE BINS, Search, floorplans, retail quality audits  
 5. **Sell** — POS terminal, drawers, cash, deliveries, transactions  
 6. **People & admin** — Time clock, employees, payroll, settings, labels, blog  
 
@@ -68,9 +68,7 @@ Intended story: *source → prep → ingest → restore → records → floor �
 | 1 | `buying` | Buying | Auctions, vendors, orders, and manifest prep | Auctions, Watchlist, Vendors, Orders, Preprocessing |
 | 2 | `processing` | Processing | Receive through close-out | Receiving, Processing, Finalization*, Disputes*, Restorations |
 | 3 | `restoration` | Restoration | Test, assemble, repair, salvage | TARS (new window), Parts requests (Manager+) |
-| 4 | `inventory` | Inventory | Catalog — products, check-ins, items | Catalog |
-| 5 | `retailFloor` | Floor | Shelf and floorplans | Catalog, Quick reprice, Floorplans |
-| 5 | `storeSales` | Cashier | Register, sales, drawers, and Thrift+ | Terminal, Thrift+ Staff, Transactions, Returns, Drawers, Cash (Manager+; #49, 2026-11-02: Thrift+ members left the menu, the Member window covers it); **Setup:** Test terminal, Printables, POS setup (Manager+), Thrift+ (superuser); Command Center after a line (Manager+) |
+| 4 | `storeSales` | Retail | Register, sales, drawers, customers, Thrift+ and the floor | In its parts since 2026-12-24. **Register:** Register, Transactions, Customers (Manager+), Drawers, Thrift+ Staff. **Floor:** Needs attention, Quick reprice, THE BINS, Search, Tag errors. **Managers:** Command Center, Cash Drops, Thrift+ (superuser), POS setup. After a line: Test terminal, Archive (the pages nobody used for weeks; the old Inventory, Floor and Cashier workspaces are all here) |
 | 7 | `admin` | Admin | Setup and access | Assumptions, Employees, Customers, Permissions, Settings, Label Studio, Blog studio, Time & payroll *(Admin group itself Manager+; items further gated)* |
 
 \*Placeholder pages.
@@ -81,12 +79,12 @@ Intended story: *source → prep → ingest → restore → records → floor �
 |----------|--------|
 | One workspace at a time | Switching workspace replaces the link list under the selector |
 | Persistence | Last selected workspace stored in `localStorage` (`ecothrift.navC.workspace.v1`) |
-| Keyboard | Open the workspace switcher, then press the assigned digit (`1`–`8`, `0` Admin) or the short-name letter. Keys do nothing while the menu is closed. There is no Alt+digit shortcut. |
+| Keyboard | Open the workspace switcher, then press the assigned digit (`1`–`9`, `0` HR) or the short-name letter. Keys do nothing while the menu is closed. There is no Alt+digit shortcut. |
 | Default workspace | If nothing stored: Retail on a register computer, then the person's department's **Starts in** workspace (Admin > Departments; #86), then `buying` |
-| Sidebar click vs deep link | Clicking a sidebar link keeps the current workspace pinned. Opening a URL / refresh resolves which workspace “owns” the active route (lowest lifecycle order that contains a matching item) |
+| Sidebar click vs deep link | Clicking a sidebar link keeps the current workspace pinned. Any other way in (a URL, a link on a page) keeps the workspace you are in when it lists the page too, else it opens the one that “owns” the active route (lowest lifecycle order that contains a matching item) |
 | Role filtering | Items and whole groups can require min role or `superuserOnly`; empty groups disappear |
 | New window | Some items (`TARS`, `Blog Studio`) open in a new browser window without MainLayout chrome |
-| Badges | Nav rows do **not** show notification/count badges today |
+| Badges | A few rows show a count (`useNavBadgeCounts`): red = work waiting, and it rolls up onto the workspace; grey = a plain number (Needs attention: how many products) |
 | Search in nav | Some items use `navSearch` so active-state matching can include query strings |
 
 ### Data architecture (for reorg proposals)
@@ -123,7 +121,7 @@ Intended story: *source → prep → ingest → restore → records → floor �
 
 | Area | Employee | Manager | Admin | Superuser extras |
 |------|----------|---------|-------|------------------|
-| Essentials, Buying, most Processing, Inventory, Sales (ops), Floorplans, Quick reprice, TARS, Restorations | Yes | Yes | Yes | — |
+| Essentials, Buying, most Processing, Retail's Register and Floor parts, the Archive (each sees only what they may open), TARS, Restorations | Yes | Yes | Yes | — |
 | Admin workspace appears | No | Yes (subset) | Yes | — |
 | POS setup, Assumptions, Settings, Label Studio, Parts requests | No | Yes | Yes | — |
 | Employees, Customers, Permissions | No | No | Yes | — |
@@ -189,20 +187,33 @@ Time clock and Routines are on the **account menu** (avatar), not the sidebar. T
 | **Parts requests** | `/restoration/parts-requests` | Manager+ queue of parts requests from restoration work. |
 | **Restoration list** | `/restoration/tracking` | Every item in restoration: path (tested / assembled / repaired / salvaged), next stop, landing, days; In progress or Finished (30 days). |
 
-### Inventory workspace
+### Retail workspace: the Floor part
 
 | Page | Path | What it does |
 |------|------|----------------|
+| **Needs attention** | `/retail/attention` | What sat 30 days at one Price (its ThriftBucks reached 10%), one row per product and Price: a New Price or THE BINS. The sidebar row shows how many products. |
+| **Quick reprice** | `/retail/quick-reprice` | Scan an item, give it a New Price and print its label; **AI choose** picks a New Price or THE BINS (`?mode=ai`). `?sku=` opens with that item. The old addresses (`/inventory/quick-reprice`, `/inventory/pr-fixit?tab=reprice`) land here with the item. |
+| **THE BINS** | `/processing/bins` | Put stagnant stock in the weekly bins and print its pink label (also in Processing). |
 | **Search** (Find item) | `/inventory/search` | One box, one row per product, its items one click away (`/inventory/workbench` redirects here). **Add item** adds Misfit items (no purchase order); **Misfit only** filters to them. Phone: cards. |
-| **Review** | `/inventory/review` | Inventory review, tabs Categories, Vendors, Price points and Flags: Week / 4 weeks of in, out, on hand, weeks of supply, stale, bulk, recovery, days to sell and flags. A category opens its subcategories; a subcategory, vendor or price point opens its items in Search. Flags: each rule, its limit (managers edit it there) and what carries it. Everyone who sees Search. Desk: sortable table; phone: cards. [`inventory-review.md`](inventory-review.md) |
+| **Tag errors** | `/inventory/tag-errors` | Bad tags by week, traced to who checked them in and the truck. |
+| **Review** (Archive) | `/inventory/review` | Inventory review, tabs Categories, Vendors, Price points and Flags: Week / 4 weeks of in, out, on hand, weeks of supply, stale, bulk, recovery, days to sell and flags. A category opens its subcategories; a subcategory, vendor or price point opens its items in Search. Flags: each rule, its limit (managers edit it there) and what carries it. Everyone who sees Search. Desk: sortable table; phone: cards. [`inventory-review.md`](inventory-review.md) |
 | **Item** | `/inventory/search?open=item:<id>` | Single item window over Inventory search: price, status, history, reprice/print. The old `/inventory/items` list and page were removed 2026-10-21. |
 
-### Retail Floor workspace
+### Retail workspace: the Archive
+
+`/retail/archive` (2026-12-24): one page with the Retail pages nobody had used for weeks. Every address still opens for the same people, and each person sees only what they may open. The list: `frontend/src/navigation/retailArchive.ts`.
+
+| Section | Pages |
+|---------|-------|
+| **Counting** | Run count `/inventory/count`, Inventories `/inventory/inventories` (Manager+), PR Fix-it `/inventory/pr-fixit` |
+| **Prices** | Pricing standards `/inventory/pricing-standards` (Manager+), and three Thrift+ tabs (superuser): Price calculator `/thrift-plus?tab=calculator`, Overstock `?tab=overstock`, Floor stock `?tab=floor` |
+| **Numbers** | Review `/inventory/review` |
+| **Printing** | Printables `/pos/printables` |
+
+### Floorplans, Facilities and routines
 
 | Page | Path | What it does |
 |------|------|----------------|
-| **Quick reprice** | `/inventory/quick-reprice` | Scan/SKU session to apply shelf discounts quickly. |
-| **Tag errors** | `/inventory/tag-errors` | Bad tags by week, traced to who checked them in and the truck (Inventory menu, under PR Fix-it). |
 | **Floorplans** | `/floor-ops/floorplans` | List of store floorplans. |
 | **Floorplan editor** | `/floor-ops/floorplans/:id/edit` | Full-screen SVG editor (walls, fixtures, print). Outside main chrome. |
 | **Store map** | `/facilities/store-map` | Facilities: the location's Current floorplan with layers of pins (Signage first). All staff look; managers place, drag and edit pins (#105). |
@@ -210,7 +221,7 @@ Time clock and Routines are on the **account menu** (avatar), not the sidebar. T
 | **Routines** | `/routines` | Account menu. Phone-first My Routines / Catalog; fill-in and live preview in a 9:20 frame. |
 | **Routine runner / editor** | `/routines/run/:id`, `/routines/run/new?routine=&draft=`, `/routines/new`, `/routines/catalog` | Staff fill a run; `?draft=` resumes an in-progress submission. Superuser authors in the left form with a live phone preview. Retail QA kinds (section tally, cross-check, owner spot check, work cycle) carry their own runners instead of an authored checklist. |
 
-### Store Sales workspace
+### Retail workspace: the Register and Managers parts
 
 | Page | Path | What it does |
 |------|------|----------------|
@@ -221,7 +232,7 @@ Time clock and Routines are on the **account menu** (avatar), not the sidebar. T
 | **Delivery Field** | `/pos/deliveries/field/schedule`, `/field/table`, `/field/schedule/:dayId` | Mobile full-day run: Contact → Load → Routes → Deliveries → Finish; Routes API ETAs; sticky timer + step rail. |
 | **Drawers** | `/pos/drawers` | Cash drawer open/close status by register/day. |
 | **Cash** | `/pos/cash` | Managers and the owner: office cash, the safe, bank deposits and change (Retail 5). |
-| **Printables** | `/pos/printables` | Policy sheets / driver logs and similar printables. |
+| **Printables** (Archive) | `/pos/printables` | Policy sheets / driver logs and similar printables. |
 | **POS setup** | `/admin/pos-setup` | Manager+: registers, locations, POS configuration. |
 
 ### Admin workspace
@@ -281,7 +292,7 @@ These are observations from the current structure — not prescriptions.
 
 1. **Overlapping “homes” for inventory work** — Orders live under Buying; Receiving/Processing under Processing; Catalog under Inventory; Restorations under Processing while TARS is its own Restoration workspace. Users may not know which workspace to open for “work this PO.”
 
-2. **URL prefixes ≠ workspace labels** — e.g. Quality Audit lives under `/admin/...` but appears in **Retail Floor**; Vendors/Orders under `/inventory/...` appear in **Buying**.
+2. **URL prefixes ≠ workspace labels** — e.g. the Command Center lives under `/admin/...` and Search under `/inventory/...` but both appear in **Retail**; Vendors/Orders under `/inventory/...` appear in **Buying**.
 
 3. **Essentials are very small** — Only Dashboard + Time clock. Heavy daily tools (Terminal, Processing, Orders) require a workspace switch.
 

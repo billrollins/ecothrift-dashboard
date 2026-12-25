@@ -37,7 +37,7 @@ The three section kinds keep an empty `definition`; the editor hides the Checkli
 
 ## Schedule
 
-`apps/routines/schedule.py` uses `apps/webstore/services/hours.py` (`is_open_day`). Closed Sunday produces nothing. Monday follows `retail_qa.section_check_weekdays` (on by default after `0019`). Period keys: `2026-09-01`, `2026-W36`, `2026-09-08` (bi-weekly window start), `2026-09`, `2026-Q3`, `2026`. Weekly / monthly / quarterly / annual are due on the last open day of the period. Bi-weekly is due on the window start (`anchor_date`, then every 14 days); if that day is closed, the last open day on or before it. Subject draws are deterministic on `(routine, period, user)`.
+`apps/routines/schedule.py` uses `apps/webstore/services/hours.py` (`is_open_day`). A closed day produces nothing (none in the week since Sundays opened, 2026-12). Monday follows `retail_qa.section_check_weekdays` (on by default after `0019`). Period keys: `2026-09-01`, `2026-W36`, `2026-09-08` (bi-weekly window start), `2026-09`, `2026-Q3`, `2026`. Weekly / monthly / quarterly / annual are due on the last open day of the period. Bi-weekly is due on the window start (`anchor_date`, then every 14 days); if that day is closed, the last open day on or before it. Subject draws are deterministic on `(routine, period, user)`.
 
 `python manage.py materialize_routines` (Heroku Scheduler; replaces `materialize_duties`). Saving a routine, and `GET /api/routines/runs/mine/`, also materialize today's open-day runs so a new checklist appears without waiting for cron. Saving a definition rebuilds open drafts onto the new checks and keeps answers for surviving ids.
 

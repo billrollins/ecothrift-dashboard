@@ -70,8 +70,8 @@ def main() -> None:
         'v': 'fixture-home', 'as_of': as_of, 'day': 'normal',
         'shelf': {'pieces': sum(c['pieces'] for c in cats), 'products': len(instore), 'categories': len(cats)},
         'hours': {
-            'timezone': 'America/Chicago', 'open': '09:00', 'close': '18:00', 'closed_weekdays': [6],
-            'label': '9 AM - 6 PM, Monday - Saturday · Closed Sunday', 'regular_label': '9 AM - 6 PM, Monday - Saturday · Closed Sunday',
+            'timezone': 'America/Chicago', 'open': '09:00', 'close': '18:00', 'closed_weekdays': [],
+            'label': '9 AM - 6 PM, Monday - Sunday', 'regular_label': '9 AM - 6 PM, Monday - Sunday',
             'resume_label': '', 'overrides': [],
             'today': {'is_override': False, 'label': '', 'closed': False, 'open': '09:00', 'close': '18:00'},
         },

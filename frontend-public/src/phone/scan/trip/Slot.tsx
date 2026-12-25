@@ -94,7 +94,7 @@ function FoundTag({ item, isGuest, verified18, qty, onFeel, onRetail, onReturns,
       <span className="tr-ans-s">{isGuest ? 'Free to join' : 'saved for your next visit'}</span>
     </>
   ) : (
-    <span className="tr-ans-none">No ThriftBucks on this item yet</span>
+    <span className="tr-ans-none">No ThriftBucks on this item</span>
   )
 
   const feelLink = onFeel ? (

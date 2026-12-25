@@ -175,6 +175,8 @@ export interface ThriftPlusCartLine {
   qty: number;
   /** ISO timestamp. */
   added_at: string;
+  /** A guest's line on the phone site: when its card was last read, if later than it was added. */
+  read_at?: string;
 }
 
 /** Trip totals. An estimate: the register is the source of truth (it prices tax, credit and kept ThriftBucks). */

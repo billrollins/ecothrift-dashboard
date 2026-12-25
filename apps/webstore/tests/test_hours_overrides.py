@@ -8,6 +8,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User
+from apps.core.models import AppSetting
 from apps.webstore.models import StoreHoursOverride
 from apps.webstore.services.hours import (
     confirmed_expiry,
@@ -115,6 +116,7 @@ class HoldExpiryOverrideTests(TestCase):
         self.assertEqual(exp, _aware(2026, 9, 8, 15, 0))
 
     def test_confirmed_counts_override_open_monday(self):
+        AppSetting.objects.update_or_create(key='online_sales.hours', defaults={'value': _cfg()})  # closed Sun and Mon
         _ov(closed=False, open='09:00', close='18:00', label='Open Monday')
         # Sunday Sep 6 → next 3 open days: Mon 7 (override), Tue 8, Wed 9
         exp = confirmed_expiry(_aware(2026, 9, 6, 12, 0), open_days=3)

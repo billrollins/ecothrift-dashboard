@@ -7,10 +7,10 @@
  * The two choices read across as a contrast, row for row (owner 2026-11-20: "Full > Half, 20 > 10, next visit >
  * today"): value, amount, when.
  *
- * Laid out as a store sign, in the order it happens (critic cycle 2026-11-20, the AI panel): the tag; a growth strip
- * that SHOWS the V12 sentence (7 grey days with none, then bars that grow to today's, with no day number, so nothing
- * says 20.00 at day 7); two equal boxes with "or" between them; the non-member as a third row. Static, so the same
- * design prints as the poster and the register's sheet and serves as the scanner's info sheet.
+ * Laid out as a store sign, in the order it happens (critic cycle 2026-11-20, the AI panel): the tag; the V12 sentence
+ * over a growth strip that SHOWS it (even growth, from half height to full, as 5% grows to 10%; since 2026-12-24, rulebook
+ * P3); two equal boxes with "or" between them; the non-member as a third row. Static, so the same design prints as the
+ * poster and the register's sheet and serves as the scanner's info sheet.
  *
  * Shown in a window over the page (fixed, so nothing on the page moves): the × button, a tap outside, or Escape closes
  * it. It opens with no animation.
@@ -24,18 +24,16 @@ import { Tag } from './Tag'
 export const EXAMPLE = {
   retail: 200,
   tag: 100,
-  bucks: 20,
-  today: 90, // tag - bucks / 2
+  bucks: 10, // the most an item carries: 10% of its Price (P3)
+  today: 95, // tag - bucks / 2
 } as const
 
-/** The growth strip: the first 7 days carry none, then the bars grow day by day; the last bar is today's (no day number:
- *  the owner, 11-20, "after 7 days items START getting thrift bucks", never 20.00 at day 7). */
-const FIRST_DAYS = 7
-/** Many thin bars, so they read as steady growth, not a count of days to 20. */
-const GROW = Array.from({ length: 24 }, (_, i) => Math.round(14 + (86 * i) / 23))
+/** The growth strip: thin bars, so they read as steady growth, from half height (5%) to full (10%); the last bar is
+ *  today's. No day or amount on them: a daily rate is never printed (P8). */
+const GROW = Array.from({ length: 30 }, (_, i) => Math.round(50 + (50 * i) / 29))
 
 /** Owner 2026-11-20 (round 8 screens): ".00" only at the top (retail, our tag); whole numbers everywhere else read
- *  easier ("$100", "20 ThriftBucks"). Never a "$" next to ThriftBucks. */
+ *  easier ("$100", "10 ThriftBucks"). Never a "$" next to ThriftBucks. */
 const money = (n: number) => `$${n.toFixed(2)}`
 const whole = (n: number) => `$${n}`
 
@@ -62,30 +60,11 @@ export function ThriftBucksExampleBody({ joinHref, headingId = 'tbx-h' }: { join
         <Tag price={EXAMPLE.tag} />
       </div>
     </div>
-    <p className="tbx-carry">ThriftBucks start after 7 days.</p>
-    <div className="tbx-bars">
-      <div className="tbx-wait" aria-hidden="true">
-        <span>
-          First 7 days
-          <br />
-          on our floor:
-          <br />
-          <b>none yet</b>
-        </span>
-        <div>
-          {Array.from({ length: FIRST_DAYS }, (_, i) => (
-            <i key={i} className="w" />
-          ))}
-        </div>
-      </div>
-      <div className="tbx-rise">
-        <p>They grow every day.</p>
-        <div aria-hidden="true">
-          {GROW.map((h, i) => (
-            <i key={i} className={i === GROW.length - 1 ? 'now' : undefined} style={{ height: `${h}%` }} />
-          ))}
-        </div>
-      </div>
+    <p className="tbx-carry">Most items carry ThriftBucks: 5% of the Price on day one, growing to 10% over 30 days.</p>
+    <div className="tbx-bars" aria-hidden="true">
+      {GROW.map((h, i) => (
+        <i key={i} className={i === GROW.length - 1 ? 'now' : undefined} style={{ height: `${h}%` }} />
+      ))}
     </div>
     <p className="tbx-now">
       Today this item has

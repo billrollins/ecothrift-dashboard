@@ -1,4 +1,4 @@
-<!-- Last updated: 2026-12-08 (#268 department projects) -->
+<!-- Last updated: 2026-12-24 (Retail: Needs attention and AI choose) -->
 
 # Eco-Thrift Dashboard — Backend Context
 
@@ -24,8 +24,9 @@ Django project with apps under `apps/`:
 | `apps.keys` | Keys, key rings and their check-out log; AI key read and photo search (see [`keys.md`](keys.md)) |
 | `apps.routines` | Periodic / on-demand fill-in forms, Sections, Retail QA Command Center (`/api/routines/qa/`) |
 | `apps.documents` | PDF upload, field placement, assignment, flattened signed PDFs |
+| `apps.retail` | Retail > Needs attention and Quick reprice > AI choose: what sat 30 days at one Price, and the pick for it (THE BINS or a New Price) |
 
-Root URL prefixes: `api/auth/`, `api/accounts/`, `api/core/`, `api/hr/`, `api/inventory/`, `api/ai/`, `api/pos/`, `api/consignment/`, `api/buying/`, `api/webstore/`, `api/mailbox/`, `api/blog/`, `api/floorplan/`, `api/labels/`, `api/routines/`, `api/documents/`.
+Root URL prefixes: `api/auth/`, `api/accounts/`, `api/core/`, `api/hr/`, `api/inventory/`, `api/ai/`, `api/pos/`, `api/consignment/`, `api/buying/`, `api/webstore/`, `api/mailbox/`, `api/blog/`, `api/floorplan/`, `api/labels/`, `api/routines/`, `api/documents/`, `api/retail/`.
 
 **Webstore hours + announcements (v2.89.0 / v2.89.1):** Weekly clock stays AppSetting `online_sales.hours`. Dated exceptions are `StoreHoursOverride`; `apps/webstore/services/hours.py` `effective_day()` wins for hold expiry and `GET /api/webstore/config/` (`overrides`, `today`, `regular_label`, `resume_label`). `holiday_sentence()` is `Mon, Sep 7 (Labor Day): 9 AM to 6 PM, note.` Staff: `AnnouncementViewSet` + `StoreHoursOverrideViewSet` (`IsManagerOrAdmin`). Public: `GET /api/webstore/public/announcements/`, `GET /api/webstore/public/announcement-images/<id>/`. Tokens `{{holiday_hours}}` `{{regular_hours}}` `{{sale_end}}` `{{store_name}}` resolve in the public payload.
 
@@ -227,6 +228,20 @@ Department projects for the Store tab cards. Departments are the four card keys 
 | **Project** | name, description, department, person (FK User, optional), target_date, priority (high/normal/low, the owner sets it), done_at, created_by |
 | **ProjectTask** | project, text, position, done_at, done_by |
 | **ProjectRequest** | action (add/edit/delete), project (SET_NULL), department, title, proposed (JSON project + tasks), before (JSON, set on approve or for a delete), note, status (pending/approved/denied/withdrawn), requested_by, decided_by, decided_at, reply |
+
+### Retail: Needs attention and AI choose (`/api/retail/`, 2026-12-24)
+
+Rulebook P12. An item needs attention when its ThriftBucks are at 10% (`ItemReward` capped) on the Price it has now. Nothing is stored for it (`services/attention.py` `flagged()`), so a New Price, a sale or THE BINS takes it off at once. The list has one row per product and Price; the item card carries `attention` (days, ThriftBucks) or null.
+
+| Model | Key Fields |
+|-------|------------|
+| **Pick** | product + price (unique), action (bins/price), new_price (also on a bins pick; null when no lower Price is possible), why, source (ai/rule), model, facts (JSON), picked_on |
+
+- **The pick** (`services/choose.py`): the AI (purpose `RETAIL_CHOOSE`, tier fast) reads plain facts, 25 products a question. Its answer is held to `bounds` (half to 75% of the Price, house rounding) and to what THE BINS may take. No answer: the plain `rule`. Never in the facts: condition and cost. A pick lasts 45 days; one for THE BINS ends when fewer than 5 units are left.
+- **When:** at the end of `recompute_rewards` (`nightly`: up to 4,000 rows or 10 minutes for the AI, the rule for the rest, so every row has one), or the moment an item with none is scanned (8 seconds, then the rule). By hand: `python manage.py retail_picks [--limit N] [--seconds N] [--rule-only] [--dry-run]`; `--dry-run` prints 40 and saves nothing.
+- **Doing it** (`services/moves.py`): a New Price goes on every unit of the product on the shelf at that Price (identical units cannot be told apart), with a `price_change` line "Needs attention: New Price" or "AI choose: New Price" and `rewards.reset_many` (a few queries for any number of units). THE BINS only through `apps/pos/services/bins.py`, when all of them fit. At most 2,000 units a call. The product's row is locked first, so two people take turns. Undo and Switch put back only what still is as it was left. A New Price from here stands 30 days: until then an AI choose scan prints its label again.
+- **Endpoints** (staff; the shapes and codes are `frontend/src/api/retail.api.ts`): `GET attention/`, `GET attention/count/` (kept 3 minutes), `POST attention/act/`, `POST attention/undo/`, `POST choose/`, `POST choose/switch/`.
+- `POST /api/inventory/items/<id>/quick-reprice/` starts the ThriftBucks over at once for every discount type and answers `thriftbucks_before` and `thriftbucks`.
 
 ---
 

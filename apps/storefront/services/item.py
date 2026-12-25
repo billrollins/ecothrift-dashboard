@@ -52,7 +52,7 @@ def product_payload(pid: int) -> dict | None:
         return None
     units = []
     for iid, sku, tag, retail, check, source, condition, notes, reward, start, status, bucket in rows:
-        tb = R.thriftbucks(tag, source=source, reward=reward, starting_price=start, status=status, s=s) if reward else R.ZERO
+        tb = R.thriftbucks(tag, source=source, reward=reward, starting_price=start, status=status, s=s)
         units.append(((-tb, tag, iid), sku, tag, retail, check or '', condition, notes, tb, bucket))
     units.sort(key=lambda u: u[0])
     (_, _, iid), sku, tag, retail, check, condition, notes, tb, bucket = units[0]

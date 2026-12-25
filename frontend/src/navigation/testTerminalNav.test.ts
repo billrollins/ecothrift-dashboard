@@ -4,17 +4,18 @@ import { resolveNavGroups } from './navResolve';
 import { navItemIsActive } from './navUtils';
 import { SLOT_C_NAV_GROUPS } from './slotCNavLayout';
 
-const cashierItems = (role: 'Employee' | 'Manager' | 'Admin' | 'Consignee') =>
-  resolveNavGroups({ role, is_superuser: false }, SLOT_C_NAV_GROUPS)
-    .find((g) => g.id === 'storeSales')?.items.map((item) => item.id) ?? [];
+const cashierItems = (role: 'Employee' | 'Manager' | 'Admin' | 'Consignee') => {
+  const group = resolveNavGroups({ role, is_superuser: false }, SLOT_C_NAV_GROUPS).find((g) => g.id === 'storeSales');
+  return [...(group?.items ?? []), ...(group?.guestItems ?? [])].map((item) => item.id);
+};
 
 describe('Test terminal in the Cashier nav (2026-10-16)', () => {
-  it('links to /pos/test, first under Setup (2026-10-19), after the daily pages', () => {
+  it('links to /pos/test, under the line after the pages used every shift (2026-12-24)', () => {
     expect(NAV_ITEM_CATALOG.posTestTerminal?.path).toBe('/pos/test');
     expect(NAV_ITEM_CATALOG.posTestTerminal?.label).toBe('Test terminal');
     const group = resolveNavGroups({ role: 'Employee', is_superuser: false }, SLOT_C_NAV_GROUPS)
       .find((g) => g.id === 'storeSales');
-    expect(group?.setupItems.map((item) => item.id)).toEqual(['posTestTerminal', 'posPrintables']);
+    expect(group?.guestItems.map((item) => item.id)).toEqual(['posTestTerminal', 'retailArchive']);
     // Register, Transactions, Customers (Bill 2026-11-04, #67); Customers is a manager's, so staff see Drawers next.
     // Returns are in the Register (#71).
     expect(cashierItems('Employee').slice(0, 4)).toEqual(['posTerminal', 'posTransactions', 'posDrawers', 'thriftPlusFinalize']);

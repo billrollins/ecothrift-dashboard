@@ -1,12 +1,14 @@
+from datetime import date
+
 from django.test import TestCase
 from rest_framework.test import APIClient
 
 from apps.core.models import AppSetting
-from apps.webstore.services.hours import DEFAULT_HOURS, format_hours_label, public_hours_payload
+from apps.webstore.services.hours import DEFAULT_HOURS, effective_day, format_hours_label, public_hours_payload
 
 
 class HoursLabelTests(TestCase):
-    def test_default_canfield_copy(self):
+    def test_closed_sunday_copy(self):
         self.assertEqual(
             format_hours_label(
                 {
@@ -18,10 +20,12 @@ class HoursLabelTests(TestCase):
             '9 AM - 6 PM, Monday - Saturday · Closed Sunday',
         )
 
-    def test_default_hours_open_monday_closed_sunday(self):
-        # Eco-Thrift reopened Mondays on 2026-11-02: Monday has the same hours as Tuesday.
-        self.assertEqual(DEFAULT_HOURS['closed_weekdays'], [6])
-        self.assertEqual(format_hours_label(), '9 AM - 6 PM, Monday - Saturday · Closed Sunday')
+    def test_default_hours_open_every_day(self):
+        # Open Sundays since December 2026, with the same hours as the rest of the week.
+        self.assertEqual(DEFAULT_HOURS['closed_weekdays'], [])
+        self.assertEqual(format_hours_label(), '9 AM - 6 PM, Monday - Sunday')
+        # Hours saved without the closed days follow the default too (a Sunday).
+        self.assertTrue(effective_day(date(2026, 12, 27), cfg={'open': '09:00', 'close': '18:00'}, overrides=[]).open)
 
     def test_old_sunday_and_monday_closure_still_renders(self):
         self.assertEqual(

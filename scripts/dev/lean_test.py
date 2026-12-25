@@ -66,7 +66,7 @@ SUITES: dict[str, dict] = {
     'quick': {'tsc': True, 'migrations': True, 'paths': True},
     'ship': {
         'py': ['apps/thriftplus', 'apps/pos', 'apps/core', 'apps/accounts', 'apps/ai', 'apps/qa', 'apps/inventory', 'apps/stocktake', 'apps/hiring', 'apps/buying',
-               'apps/webstore', 'apps/storefront', 'apps/routines/tests.py::NoDashesTests'],
+               'apps/webstore', 'apps/storefront', 'apps/retail', 'apps/routines/tests.py::NoDashesTests'],
         'vitest': ['*'], 'tsc': True, 'migrations': True, 'paths': True, 'compile': True, 'full': True,
     },
 }

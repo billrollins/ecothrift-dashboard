@@ -21,23 +21,27 @@ describe('ThriftPlusPage', () => {
     const example = screen.getByTestId('thriftbucks-example')
     expect(example).toHaveTextContent('ExampleA normal item')
     expect(example).toHaveTextContent('Retail$200.00Our tag$100.00')
-    expect(example).toHaveTextContent('After 7 days on our floor, most items start to carry ThriftBucks. They grow every day.')
-    expect(example).toHaveTextContent('This one carries today20.00 ThriftBucks')
-    expect(example).toHaveTextContent('Keep themPay $100.0020.00 ThriftBucks come off your next visit')
-    expect(example).toHaveTextContent('Use them nowPay $90.00today')
+    expect(example).toHaveTextContent('Most items carry ThriftBucks: 5% of the Price on day one, growing to 10% over 30 days.')
+    expect(example).toHaveTextContent('This one carries today10.00 ThriftBucks')
+    expect(example).toHaveTextContent('Keep themPay $100.0010.00 ThriftBucks come off your next visit')
+    expect(example).toHaveTextContent('Use them nowPay $95.00today')
     expect(example).toHaveTextContent('Non-member: pays $100.00. All sales final.')
-    // The old example is gone from the page; the other two posters stay.
+    // The posters that show the old rule are gone (the lamp example; "Grow as items sit"); the returns poster stays.
     expect(document.body).not.toHaveTextContent('49.36')
     expect(document.body).not.toHaveTextContent('13.69')
-    expect(screen.getAllByRole('img')).toHaveLength(2)
+    expect(screen.getAllByRole('img').map((img) => img.getAttribute('alt'))).toEqual([expect.stringMatching(/^Poster: 3-day returns/)])
+    expect(screen.getByRole('heading', { name: 'Meet Thrift+' })).toBeInTheDocument()
   })
 
   it('shows the same numbers in Spanish', () => {
     renderAt('/thriftplus?lang=es')
     const example = screen.getByTestId('thriftbucks-example')
     expect(example).toHaveTextContent('EjemploUn artículo normal')
-    expect(example).toHaveTextContent('GuárdelosPague $100.0020.00 ThriftBucks se restan en su próxima visita')
-    expect(example).toHaveTextContent('Úselos ahoraPague $90.00hoy')
+    expect(example).toHaveTextContent(
+      'La mayoría de los artículos tienen ThriftBucks: el 5% del precio el primer día, y crecen hasta el 10% en 30 días.',
+    )
+    expect(example).toHaveTextContent('GuárdelosPague $100.0010.00 ThriftBucks se restan en su próxima visita')
+    expect(example).toHaveTextContent('Úselos ahoraPague $95.00hoy')
     expect(example).toHaveTextContent('Quien no es miembro: paga $100.00. Ventas finales.')
   })
 })

@@ -1,7 +1,7 @@
-"""Quick reprice (PR Fix-it > Quick reprice): the "% off retail" choice (#328, owner 2026-12-21).
+"""Quick reprice (Retail > Quick reprice): the "% off retail" choice (#328, owner 2026-12-21), and the two older ones.
 
-The Price is SET to Retail less the percent (up or down), the ThriftBucks go to 0 at once with a new 7-day wait
-(rulebook P3a), one price_change history row says so, the floor and the statuses still hold."""
+The Price is SET to Retail less the percent (up or down); one price_change history row says so, the floor and the
+statuses still hold. Whichever choice, the ThriftBucks start over at once (rulebook P3a, owner 2026-12-24)."""
 from datetime import datetime, time, timedelta
 from decimal import Decimal
 
@@ -138,13 +138,26 @@ class RetailPercentRepriceTests(TestCase):
         self.assertEqual((res.status_code, res.data['thriftbucks_before'], res.data['thriftbucks']), (200, None, '0.00'))
         self.assertFalse(RewardEvent.objects.exists())
 
-    def test_the_two_old_choices_are_unchanged(self):
+    def test_the_other_two_choices_start_the_thriftbucks_over_at_once_too(self):  # owner 2026-12-24
+        for kind, value, price, note in (('percent', 10, '40.50', 'Quick reprice: percent 10 off; ThriftBucks start over'),
+                                         ('fixed', 5, '35.50', 'Quick reprice: fixed 5 off; ThriftBucks start over')):
+            ItemReward.objects.all().delete()
+            self._state()
+            res = self.client.post(f'/api/inventory/items/{self.item.pk}/quick-reprice/',
+                                   {'discount_type': kind, 'discount_value': value}, format='json')
+            self.assertEqual((res.data['new_price'], res.data['thriftbucks_before'], res.data['thriftbucks']), (price, '12.00', '0.00'))
+            self.assertEqual(ItemHistory.objects.filter(item=self.item).order_by('-pk').first().note, note)
+            state = ItemReward.objects.get(pk=self.item.pk)
+            self.assertEqual((state.reward, state.reset_on, state.starting_price), (D('0'), self.today, D(price)))
+            self.item.refresh_from_db()
+
+    def test_a_price_already_at_the_floor_stays_and_keeps_its_thriftbucks(self):
         self._state()
-        res = self.client.post(f'/api/inventory/items/{self.item.pk}/quick-reprice/',
-                               {'discount_type': 'percent', 'discount_value': 10}, format='json')
-        self.assertEqual((res.data['new_price'], res.data['thriftbucks']), ('40.50', None))
-        self.assertEqual(ItemHistory.objects.get(item=self.item).note, 'Quick reprice: percent 10 off')
-        self.assertEqual(ItemReward.objects.get(pk=self.item.pk).reward, D('12.00'))  # the engine's own markdown rule
+        for kind, value in (('percent', 10), ('fixed', 5)):
+            res = self.client.post(f'/api/inventory/items/{self.item.pk}/quick-reprice/',
+                                   {'discount_type': kind, 'discount_value': value, 'min_price': 45}, format='json')
+            self.assertEqual((res.data['new_price'], res.data['thriftbucks_before'], res.data['thriftbucks']), ('45.00', '12.00', '12.00'))
+        self.assertEqual(ItemReward.objects.get(pk=self.item.pk).reward, D('12.00'))
 
     def test_on_the_5_to_10_rule_it_starts_over_at_5_percent_at_once(self):  # owner 2026-12-22
         from apps.core.models import AppSetting

@@ -289,9 +289,9 @@ class RewardRun(models.Model):
 class ItemReward(models.Model):
     """
     One floor item's reward: what a member takes off the tag price. Written only by the nightly
-    recompute (``services/rewards.py``), which never lowers it (a markdown is the one exception,
-    and is logged), and by ``rewards.reset_now`` (Quick reprice "% off retail", #328). A guest
-    always pays the tag.
+    recompute (``services/rewards.py``; it goes down only when a new Price starts it over, or to the
+    5 to 10% rule, and both are logged), and by ``rewards.reset_now`` (a new Price from Quick reprice
+    or Needs attention) and its undo. A guest always pays the tag.
     """
 
     STATUS_WAITING = 'waiting'
@@ -325,6 +325,8 @@ class ItemReward(models.Model):
     exit_on = models.DateField(null=True, blank=True, db_index=True, help_text='The day it reached day 90: on the exit list.')
     # Rulebook P3a (owner 2026-11-19): a markdown sends the ThriftBucks to 0 and the 7-day wait starts again that day.
     reset_on = models.DateField(null=True, blank=True, help_text='The day of the last markdown: the reward clock restarted then.')
+    peak = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True,
+                               help_text='The most ThriftBucks it carried at this Price (what the 12-24 change to 5 to 10% took is here).')
     # Signals (the scanner app and the register fill these from Phase 3 and 4).
     scans = models.PositiveIntegerField(default=0)
     adds = models.PositiveIntegerField(default=0)

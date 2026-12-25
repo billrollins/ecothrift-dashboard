@@ -90,7 +90,7 @@ DEFAULT_PAGE = {
     'photo_url': '',
 }
 
-_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
 # Each area has a lead; these two (optional) help the owner spot people who could grow into it.
 LEAD_INTEREST_KEY = 'lead_interest'

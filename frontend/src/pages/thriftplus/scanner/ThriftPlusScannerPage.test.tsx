@@ -289,10 +289,10 @@ describe('Thrift+ trip scanner (owner 2026-10-13)', () => {
     const example = within(about).getByTestId('thriftbucks-example');
     expect(example).toHaveTextContent('Example · A normal item');
     expect(example).toHaveTextContent('Retail$200.00Our tag$100.00');
-    expect(example).toHaveTextContent('Most items carry ThriftBucks. They grow over an item');
-    expect(example).toHaveTextContent('This one carries today: 20.00 ThriftBucks');
-    expect(example).toHaveTextContent('Keep themPay $100.0020.00 ThriftBucks come off your next visit');
-    expect(example).toHaveTextContent('Use them nowPay $90.00today');
+    expect(example).toHaveTextContent('Most items carry ThriftBucks: 5% of the Price on day one, growing to 10% over 30 days.');
+    expect(example).toHaveTextContent('This one carries today: 10.00 ThriftBucks');
+    expect(example).toHaveTextContent('Keep themPay $100.0010.00 ThriftBucks come off your next visit');
+    expect(example).toHaveTextContent('Use them nowPay $95.00today');
     expect(example).toHaveTextContent('Non-member: pays $100.00. All sales final.');
     // "Non-member", never "guest" (owner 2026-10-15, APP D10).
     expect(about).toHaveTextContent('Non-members pay the tag. Everything a non-member buys is sold AS IS. All sales final.');

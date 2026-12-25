@@ -100,7 +100,7 @@ export const SETTINGS_REGISTRY: Record<string, SettingMeta> = {
   },
   thrift_plus_rewards_start: {
     label: 'Thrift+ ThriftBucks start',
-    help: 'No item counts as on the floor before this date. Blank = each item counts from its own floor date. Try it first in Thrift+ → Calculator.',
+    help: 'No item counts as on the floor before this date. Blank = each item counts from its own floor date. Try it first in Retail → Archive → Price calculator.',
     tab: 'thrift-plus',
     kind: 'date',
   },
@@ -457,7 +457,7 @@ export const SETTINGS_REGISTRY: Record<string, SettingMeta> = {
   },
   inventory_review_stale_days: {
     label: 'Review: stale after (days on the shelf)',
-    help: 'Inventory → Review and the weekly numbers: an item on the shelf longer than this is stale (default 90).',
+    help: 'Retail → Archive → Review and the weekly numbers: an item on the shelf longer than this is stale (default 90).',
     tab: 'inventory',
     kind: 'days',
   },
@@ -505,7 +505,7 @@ export const SETTINGS_REGISTRY: Record<string, SettingMeta> = {
   },
   pricing_commodity_name_share: {
     label: "Commodity: name brand share of retail",
-    help: "Pricing standards (#180): the one steady price of a name-brand commodity (batteries, diapers, laundry, cleaners...), as a share of retail. Never marked down. Default 65%.",
+    help: "Pricing standards (#180): the one steady price of a name-brand commodity (batteries, diapers, laundry, cleaners...), as a share of retail. Default 65%.",
     tab: 'inventory',
     kind: 'weight',
     defaultValue: 0.65,

@@ -14,7 +14,7 @@ import {
 } from '../../navigation/slotCNavLayout';
 import type { ResolvedNavGroup, ResolvedNavItem } from '../../navigation/navTypes';
 import { useStaffNav } from '../../navigation/useStaffNav';
-import { useNavBadgeCounts } from '../../hooks/useNavBadgeCounts';
+import { useNavBadgeCounts, useNavBadgeTones } from '../../hooks/useNavBadgeCounts';
 import { isRegisterDevice } from '../../hooks/useDeviceConfig';
 
 export const SIDEBAR_WIDTH = 252;
@@ -93,12 +93,19 @@ export function Sidebar() {
     }
   }, [selectedWorkspaceId, visibleWorkspaces, user?.id, departmentStart]);
 
+  // The workspace this tab shows. The remembered one is shared by every open tab, so another tab may have changed it.
+  const shownWorkspace = useRef(selectedWorkspaceId);
+  useEffect(() => {
+    shownWorkspace.current = selectedWorkspaceId;
+  }, [selectedWorkspaceId]);
+
   // External URL entry: resolve lowest lifecycle workspace. Sidebar clicks skip via navFromSidebar state.
   useEffect(() => {
     const navState = locationState as { navFromSidebar?: boolean } | null;
     if (navState?.navFromSidebar) return;
 
-    const resolved = resolveWorkspaceForRoute(workspaceGroups, visibleWorkspaces, isActive);
+    const here = shownWorkspace.current ?? loadWorkspace(user?.id);
+    const resolved = resolveWorkspaceForRoute(workspaceGroups, visibleWorkspaces, isActive, here);
     if (resolved) {
       setSelectedWorkspaceId(resolved);
       saveWorkspace(user?.id, resolved);
@@ -114,13 +121,15 @@ export function Sidebar() {
     if (focusFirst) focusFirstPanelItem(panelRef.current);
   }, [user?.id]);
 
-  // Only ask for Online Sales counts when the user can actually open it.
+  // Only ask for Online Sales counts and Needs attention when the user can actually open them.
   const badgeCounts = useNavBadgeCounts({
     onlineSales: workspaceGroups.some((g) => g.id === 'onlineSales'),
+    attention: workspaceGroups.some((g) => g.items.some((item) => item.id === 'needsAttention')),
   });
+  const badgeTones = useNavBadgeTones();
   const workspaceBadgeCounts = useMemo(
-    () => rollupWorkspaceBadgeCounts(workspaceGroups, badgeCounts),
-    [workspaceGroups, badgeCounts],
+    () => rollupWorkspaceBadgeCounts(workspaceGroups, badgeCounts, badgeTones),
+    [workspaceGroups, badgeCounts, badgeTones],
   );
 
   const renderRow = (item: ResolvedNavItem) => (
@@ -131,6 +140,7 @@ export function Sidebar() {
       glowColor={glowColorForNavItem(item.id)}
       isActive={isActive(item)}
       badgeCount={badgeCounts[item.id]}
+      badgeTone={badgeTones[item.id]}
       onClick={() => navigateToItem(item, { fromSidebar: true })}
     />
   );
@@ -193,7 +203,7 @@ function WorkspacePanel({
   const dailyItems = group.items.filter((item) => !group.setupItems.includes(item) && !group.managerItems.includes(item));
   return (
     <List component="div" disablePadding>
-      {group.itemsLabel && dailyItems.length > 0 && group.managerItems.length > 0 ? caption(group.itemsLabel, 0) : null}
+      {group.itemsLabel && dailyItems.length > 0 && group.items.length > dailyItems.length ? caption(group.itemsLabel, 0) : null}
       {dailyItems.map(renderRow)}
       {group.setupItems.length > 0 ? (
         <>

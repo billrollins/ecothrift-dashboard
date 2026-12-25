@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { resolveNavGroups } from './navResolve';
+import { retailArchiveFor } from './retailArchive';
 import { SLOT_C_NAV_GROUPS } from './slotCNavLayout';
 import dayOne from './dayOneAccess.fixture.json';
 
-/** The sidebar a person sees, as "workspace: page, page". */
+/** The sidebar a person sees, as "workspace: page, page", then Retail's Archive page. */
 function sidebar(user: Parameters<typeof resolveNavGroups>[0]): string[] {
-  return resolveNavGroups(user, SLOT_C_NAV_GROUPS).map(
-    (g) => `${g.id}: ${[...g.items, ...g.guestItems].map((i) => i.id).join(', ')}`,
-  );
+  return [
+    ...resolveNavGroups(user, SLOT_C_NAV_GROUPS).map(
+      (g) => `${g.id}: ${[...g.items, ...g.guestItems].map((i) => i.id).join(', ')}`,
+    ),
+    ...retailArchiveFor(user).map((s) => `Archive ${s.label}: ${s.rows.map((r) => r.id).join(', ')}`),
+  ];
 }
 
 describe('sidebar with People → Permissions (#53)', () => {

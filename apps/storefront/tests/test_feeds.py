@@ -116,6 +116,18 @@ class FeedTests(TestCase):
         home = json.loads(self.client.get(HOME).content)
         self.assertEqual(home['bucks'], {'share': 40, 'typical': 90})
 
+    def test_an_item_tagged_today_carries_day_ones_thriftbucks(self):
+        """Owner 2026-12-24: 5% of the Price from day one, before the nightly run has seen the item."""
+        AppSetting.objects.update_or_create(key='thrift_plus_curve', defaults={'value': {'start': '5', 'cap': '10', 'days': 30}})
+        R.forget()
+        new = self._product('New today')
+        item = self._item(new, '40.00')
+        raised = self._product('Raised today')
+        _reward(self._item(raised, '60.00'), D('5.00'), start=D('50.00'))
+        _, data = self._stock()
+        self.assertEqual((self._row(data, new.pk)[5], self._row(data, raised.pk)[5]), (2, 3))
+        self.assertEqual(R.num(scanner.reward_for(item, item.price)), 2)
+
     def test_several_units_count_and_pick_the_representative(self):
         p = self._product('Mug set')
         a = self._item(p, '20.00')
@@ -132,6 +144,18 @@ class FeedTests(TestCase):
         holder.reset()
         _, data = self._stock()
         self.assertEqual(self._row(data, single.pk)[7], item.sku[3:])
+
+    def test_the_price_shown_is_never_one_that_most_units_ring_above(self):
+        """One Price for all of a product's units, so not the cheapest one's; and never "100% of our items" (P8)."""
+        p = self._product('Coffee maker')
+        _reward(self._item(p, '90.00'), D('9.00'))
+        _reward(self._item(p, '36.00'), D('1.80'))
+        _, data = self._stock()
+        self.assertEqual(self._row(data, p.pk)[3:7], [90, 0, 9, 2])
+        page = json.loads(self.client.get(f'/api/storefront/item/{p.pk}/').content)
+        self.assertEqual((page['price'], page['tb'], page['units']), (90, 9, 2))
+        home = json.loads(self.client.get(HOME).content)
+        self.assertEqual(home['bucks']['share'], 99)
 
     def test_category_by_the_effective_rule_and_true_piece_counts(self):
         mixed, _ = Category.objects.get_or_create(name='Mixed lots & uncategorized',

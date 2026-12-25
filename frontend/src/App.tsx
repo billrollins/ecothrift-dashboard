@@ -34,6 +34,10 @@ const PhotoSheetsPage = lazy(() => import('./pages/inventory/photoSheets/PhotoSh
 const LightBoxPage = lazy(() => import('./pages/processing/lightBox/LightBoxPage'));
 const SpecialsPage = lazy(() => import('./pages/processing/specials/SpecialsPage'));
 const BinsPage = lazy(() => import('./pages/processing/bins/BinsPage'));
+// Retail V2 (Bill 2026-12-24): what needs a New Price or THE BINS, Quick reprice, and the pages that left the menu.
+const AttentionPage = lazy(() => import('./pages/retail/AttentionPage'));
+const QuickRepricePage = lazy(() => import('./pages/retail/QuickRepricePage'));
+const ArchivePage = lazy(() => import('./pages/retail/ArchivePage'));
 const ApplicantsPage = lazy(() => import('./pages/people/ApplicantsPage'));
 const JobsPage = lazy(() => import('./pages/people/JobsPage'));
 const InterviewsPage = lazy(() => import('./pages/people/InterviewsPage'));
@@ -247,10 +251,22 @@ function LegacyCountRedirect({ tab }: { tab?: string }) {
   return <Navigate to={`/inventory/inventories/${id}${tab ? `?tab=${tab}` : ''}`} replace />;
 }
 
+/** Quick reprice's old addresses (its own page, then PR Fix-it's reprice tab) open the Retail page, with the scanned item. */
 function LegacyQuickRepriceRedirect() {
   const [params] = useSearchParams();
   const sku = params.get('sku');
-  return <Navigate to={`/inventory/pr-fixit?tab=reprice${sku ? `&sku=${encodeURIComponent(sku)}` : ''}`} replace />;
+  return <Navigate to={`/retail/quick-reprice${sku ? `?sku=${encodeURIComponent(sku)}` : ''}`} replace />;
+}
+
+/** PR Fix-it itself still opens (from Retail > Archive); only its reprice tab moved. */
+function PrFixitRoute() {
+  const [params] = useSearchParams();
+  if (params.get('tab') === 'reprice') return <LegacyQuickRepriceRedirect />;
+  return (
+    <Suspense fallback={<LoadingScreen message="Loading…" />}>
+      <PrFixitPage />
+    </Suspense>
+  );
 }
 
 /** A moved page: same query string (e.g. Reports' ?tab=), new address. */
@@ -472,7 +488,31 @@ function AppRoutes() {
         <Route path="/inventory/products/:id" element={<ProductPage />} />
         {/* The old Catalog page: its links land on Inventory search with the same thing open. */}
         <Route path="/inventory/workbench" element={<LegacyWorkbenchRedirect />} />
-        {/* Quick reprice lives in PR Fix-it (2026-10-02); old links land on its tab. */}
+        {/* Retail V2 (Bill 2026-12-24): every staff login, like the pages around them. */}
+        <Route
+          path="/retail/attention"
+          element={
+            <Suspense fallback={<LoadingScreen message="Loading…" />}>
+              <AttentionPage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/retail/quick-reprice"
+          element={
+            <Suspense fallback={<LoadingScreen message="Loading…" />}>
+              <QuickRepricePage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/retail/archive"
+          element={
+            <Suspense fallback={<LoadingScreen message="Loading…" />}>
+              <ArchivePage />
+            </Suspense>
+          }
+        />
         <Route path="/inventory/quick-reprice" element={<LegacyQuickRepriceRedirect />} />
         {/* The review queue is closed (2026-10-02): products get the standard at intake and from the pipeline. */}
         <Route path="/inventory/product-review" element={<Navigate to="/inventory/search" replace />} />
@@ -506,14 +546,7 @@ function AppRoutes() {
         />
         <Route path="/inventory/count/days" element={<LegacyCountRedirect />} />
         <Route path="/inventory/count/days/:id" element={<LegacyCountRedirect tab="sessions" />} />
-        <Route
-          path="/inventory/pr-fixit"
-          element={
-            <Suspense fallback={<LoadingScreen message="Loading…" />}>
-              <PrFixitPage />
-            </Suspense>
-          }
-        />
+        <Route path="/inventory/pr-fixit" element={<PrFixitRoute />} />
         <Route
           path="/inventory/tag-errors"
           element={

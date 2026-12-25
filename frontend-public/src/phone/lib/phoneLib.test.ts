@@ -156,6 +156,6 @@ describe('lib/hours', () => {
   })
 
   it('no hours in the feed falls back to the store default', () => {
-    expect(hoursRows(null)).toEqual([['Monday to Saturday', '9 AM to 6 PM'], ['Sunday', 'Closed']])
+    expect(hoursRows(null)).toEqual([['Monday to Sunday', '9 AM to 6 PM']])
   })
 })

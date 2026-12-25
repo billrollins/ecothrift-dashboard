@@ -1,8 +1,8 @@
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ObjectLink, ObjectModalProvider } from './ObjectModal';
 import { followCardPosition, ItemPeek } from './ItemPeek';
@@ -68,9 +68,22 @@ describe('universal Item modal', () => {
     expect(screen.getByText('$18.00')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Order PO-12' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(screen.queryByText('Needs attention')).not.toBeInTheDocument();
     const google = screen.getByRole('link', { name: 'Google it' });
     expect(google).toHaveAttribute('href', 'https://www.google.com/search?q=KitchenAid%20Stand%20Mixer%205qt%20KSM150');
     expect(google).toHaveAttribute('target', '_blank');
+  });
+
+  it('an item that needs attention says so next to its status, and the chip opens AI choose with it', async () => {
+    client.get.mockResolvedValue({ data: { ...FULL, attention: { days: 41, thriftbucks: '8.90' } } });
+    const Path = () => { const at = useLocation(); return <p data-testid="path">{at.pathname + at.search}</p>; };
+    wrap(<><ObjectLink type="item" id={9} label="ITM0009" /><Path /></>);
+    fireEvent.click(screen.getByRole('button', { name: 'ITM0009' }));
+    const chip = await screen.findByRole('link', { name: 'Needs attention' });
+    expect(chip).toHaveAttribute('title', '41 days at this Price · ThriftBucks 8.90');
+    fireEvent.click(chip);
+    expect(screen.getByTestId('path')).toHaveTextContent('/retail/quick-reprice?mode=ai&sku=ITM0009');
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Needs attention' })).not.toBeInTheDocument());
   });
 
   it('hover card follows the mouse, never catches it, and hides on leave', async () => {

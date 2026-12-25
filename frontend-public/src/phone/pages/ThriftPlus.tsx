@@ -113,16 +113,16 @@ function SignedOut({ guest }: { guest: boolean }) {
           <Tag price={100} cents="auto" />
           <div className="ac-outs">
             <div className="ac-out if-normal">
-              <b className="tn">Keep 20.00 ThriftBucks</b>for your next visit
+              <b className="tn">Keep 10.00 ThriftBucks</b>for your next visit
             </div>
             <div className="ac-out if-bf">
-              <b className="tn">Black Friday $80.00</b>the same price for everyone
+              <b className="tn">Black Friday $90.00</b>the same price for everyone
             </div>
             <div className="ac-out if-normal">
-              <b className="tn">Or pay $90.00</b>at the register today
+              <b className="tn">Or pay $95.00</b>at the register today
             </div>
             <div className="ac-out if-bf">
-              <b className="tn">Or keep 20.00 ThriftBucks</b>pay $100.00 and ask to build
+              <b className="tn">Or keep 10.00 ThriftBucks</b>pay $100.00 and ask to build
             </div>
           </div>
         </div>

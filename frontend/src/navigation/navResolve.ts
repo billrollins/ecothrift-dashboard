@@ -26,6 +26,9 @@ export function navNeed(item: NavItemDef): AccessNeed | undefined {
 }
 
 function canSeeItem(user: NavAccessUser, item: NavItemDef): boolean {
+  if (item.seenWithAnyOf) {
+    return item.seenWithAnyOf.some((id) => NAV_ITEM_CATALOG[id] != null && canSeeItem(user, NAV_ITEM_CATALOG[id]));
+  }
   if (Array.isArray(user?.access)) return canAccess(user, navNeed(item));
   // A user object from before #53 (no `access`): the old role rule.
   return canAccessNav(user, item.roles) && (!item.superuserOnly || Boolean(user?.is_superuser));

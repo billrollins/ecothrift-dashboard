@@ -9,8 +9,19 @@ import RegisterTab from './RegisterTab';
 import RewardsTab from './RewardsTab';
 import StaffTab from './StaffTab';
 
-const TABS = ['members', 'staff', 'rewards', 'overstock', 'calculator', 'floor', 'register', 'overview'] as const;
-type TabKey = (typeof TABS)[number];
+const TABS = ['members', 'staff', 'rewards', 'register', 'overview'] as const;
+/**
+ * On Retail > Archive since 2026-12-24 (navigation/retailArchive.ts): no overstock mark was ever made, the Calculator
+ * cannot save on the 5 to 10% rule, and Floor stock was for launch. Each still opens by its address, and its own tab
+ * shows while it is open.
+ */
+const ARCHIVED_TABS = ['overstock', 'calculator', 'floor'] as const;
+type TabKey = (typeof TABS)[number] | (typeof ARCHIVED_TABS)[number];
+
+const LABEL: Record<TabKey, string> = {
+  members: 'Members', staff: 'Staff', rewards: 'ThriftBucks', register: 'Register', overview: 'Overview',
+  overstock: 'Overstock', calculator: 'Calculator', floor: 'Floor stock',
+};
 
 /**
  * Thrift+ in Dash: member service (find, sign up, verify, member codes, second adult, revoke; Phase 1); the
@@ -22,22 +33,23 @@ type TabKey = (typeof TABS)[number];
 export default function ThriftPlusPage() {
   const [params, setParams] = useSearchParams();
   const raw = params.get('tab');
-  const asked = (raw === 'families' ? 'overstock' : raw) as TabKey | null; // the Families tab became Overstock (10-19)
-  const tab: TabKey = asked && TABS.includes(asked) ? asked : 'members';
+  const asked = raw === 'families' ? 'overstock' : raw; // the Families tab became Overstock (10-19)
+  const archived = ARCHIVED_TABS.find((key) => key === asked);
+  const tab: TabKey = archived ?? TABS.find((key) => key === asked) ?? 'members';
   return (
     <Box>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
         <Typography variant="h5" component="h1" sx={{ fontWeight: 800, flex: 1 }}>Thrift+</Typography>
       </Box>
-      <Tabs value={tab} onChange={(_, v: TabKey) => setParams(v === 'members' ? {} : { tab: v })} sx={{ mb: 2 }}>
-        <Tab value="members" label="Members" sx={{ textTransform: 'none' }} />
-        <Tab value="staff" label="Staff" sx={{ textTransform: 'none' }} />
-        <Tab value="rewards" label="ThriftBucks" sx={{ textTransform: 'none' }} />
-        <Tab value="overstock" label="Overstock" sx={{ textTransform: 'none' }} />
-        <Tab value="calculator" label="Calculator" sx={{ textTransform: 'none' }} />
-        <Tab value="floor" label="Floor stock" sx={{ textTransform: 'none' }} />
-        <Tab value="register" label="Register" sx={{ textTransform: 'none' }} />
-        <Tab value="overview" label="Overview" sx={{ textTransform: 'none' }} />
+      <Tabs
+        value={tab}
+        onChange={(_, v: TabKey) => setParams(v === 'members' ? {} : { tab: v })}
+        variant="scrollable"
+        sx={{ mb: 2 }}
+      >
+        {[...TABS, ...(archived ? [archived] : [])].map((key) => (
+          <Tab key={key} value={key} label={LABEL[key]} sx={{ textTransform: 'none' }} />
+        ))}
       </Tabs>
       {tab === 'members' ? <MembersTab /> : null}
       {tab === 'staff' ? <StaffTab /> : null}

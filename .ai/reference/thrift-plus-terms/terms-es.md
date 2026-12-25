@@ -1,4 +1,4 @@
-<!-- Last updated: 2026-10-12 (sin cobertura; ThriftBucks guardados o canjeados al instante al 50%; devoluciones en 3 días en lugar de la Limited Warranty) · Draft translation of terms-en.md. A native Spanish speaker must check it before it goes live (V5). The English controls. -->
+<!-- Last updated: 2026-12-24 (cómo crecen los ThriftBucks: P3; B.1, la pregunta frecuente, 3.1 y 3.2); earlier 2026-10-12 (sin cobertura; ThriftBucks guardados o canjeados al instante al 50%; devoluciones en 3 días en lugar de la Limited Warranty) · Draft translation of terms-en.md. A native Spanish speaker must check it before it goes live (V5). The English controls. -->
 # Términos de Thrift+ (español)
 
 The Spanish side of the English | Español toggle on **ecothrift.us/terms**. It has the same blocks, numbers and anchors as `terms-en.md`, with brand words kept in English ("Thrift+", "ThriftBucks", "AS IS"; rulebook V8). In Spanish the brand words are masculine: "los ThriftBucks", "un ThriftBuck". Receipts are printed in English, so the Spanish names their marks as printed ("3-day return", "AS IS") the first time.
@@ -17,7 +17,7 @@ The Spanish side of the English | Español toggle on **ecothrift.us/terms**. It 
 ## 2. Lo que necesita saber
 
 - **Unirse es gratis.** No se debe nada.
-- **ThriftBucks en la mayoría de los artículos.** Los ThriftBucks son el premio de Thrift+: crecen mientras el artículo está en la tienda, hasta el 95% del precio de la etiqueta. Escanee cualquier etiqueta para ver los ThriftBucks de hoy.
+- **ThriftBucks en la mayoría de los artículos.** Los ThriftBucks son el premio de Thrift+: el 5% del precio el primer día, y crecen hasta el 10% en 30 días. Escanee cualquier etiqueta para ver los ThriftBucks de hoy.
 - **Guardados para la próxima, la opción predeterminada.** Sus ThriftBucks se quedan en su cuenta. Úselos a partir del día siguiente, durante 30 días, por su valor completo.
 - **O canjéelos al instante.** Al 50% de su valor, descontado del precio de hoy. Solo dígaselo al cajero.
 - **Devoluciones en 3 días.** Traiga un artículo que califique dentro de 3 días, por cualquier razón: el 80% de lo que pagó se le regresa como crédito Thrift+.
@@ -39,7 +39,7 @@ The Spanish side of the English | Español toggle on **ecothrift.us/terms**. It 
 | A.1 | Costo | Unirse es gratis. No se debe nada. | §2 |
 | A.2 | Quién puede unirse | Mayores de 18 años. Hasta 2 adultos comparten una membresía. | §1 |
 | A.3 | Antes de que su membresía funcione | Una foto, su nombre y teléfono, la revisión de una identificación con foto y su firma. | §1 |
-| B.1 | ThriftBucks | En la mayoría de los artículos. Crecen mientras el artículo está en la tienda, hasta el 95% de la etiqueta. | §3 |
+| B.1 | ThriftBucks | En la mayoría de los artículos. El 5% del precio el primer día, y crecen hasta el 10% en 30 días. | §3 |
 | B.2 | Guardados (predeterminado) | Se quedan en su cuenta. Úselos a partir del día siguiente, durante 30 días, por su valor completo. | §4 |
 | B.3 | Canjeados al instante | Al 50% de su valor, descontado del precio de hoy. Dígaselo al cajero. | §4 |
 | B.4 | Valor en efectivo | Ninguno. Los ThriftBucks no se venden, cambian ni pasan a otra persona. | §6 |
@@ -59,7 +59,7 @@ The Spanish side of the English | Español toggle on **ecothrift.us/terms**. It 
 Sí. No hay que pagar nada para unirse ni nada cada mes. Nunca debe nada.
 
 **¿Cómo crecen los ThriftBucks?**
-La mayoría de los artículos reúnen ThriftBucks que crecen mientras más tiempo estén en la tienda, hasta el 95% de la etiqueta. Eco-Thrift los fija y pueden cambiar de un día a otro. Escanee cualquier etiqueta con el escáner de Thrift+ para ver sus ThriftBucks de hoy.
+La mayoría de los artículos tienen ThriftBucks: el 5% del precio el primer día, y crecen hasta el 10% en 30 días. Con un precio nuevo empiezan de nuevo. Eco-Thrift los fija y pueden cambiar de un día a otro. Escanee cualquier etiqueta con el escáner de Thrift+ para ver sus ThriftBucks de hoy.
 
 **¿Qué significa "canjear al instante"?**
 Guardar sus ThriftBucks es la opción predeterminada: se quedan en su cuenta y los puede usar a partir del día siguiente durante 30 días, por su valor completo. Si prefiere usarlos de inmediato, dígaselo al cajero y canjéelos al instante, al 50% de su valor, descontado del precio de hoy. Una sola decisión cubre toda la compra.
@@ -127,9 +127,9 @@ No. Los ThriftBucks no tienen valor en efectivo. El crédito Thrift+ tampoco es 
 
 ### §3 ThriftBucks
 
-3.1 Los miembros reúnen ThriftBucks en la mayoría de los artículos. Un artículo en sus primeros 7 días en el piso de venta todavía no los tiene, ni tampoco la mercancía de bodega que todavía no ha estado en el piso.
+3.1 Los miembros reúnen ThriftBucks en la mayoría de los artículos. La mercancía de bodega que todavía no ha estado en el piso no los tiene todavía.
 
-3.2 Los ThriftBucks crecen mientras el artículo está en la tienda, hasta el 95% del precio de su etiqueta. Eco-Thrift fija los ThriftBucks, pueden cambiar de un día a otro y se muestran en el escáner de Thrift+ y en la caja.
+3.2 En la mayoría de los artículos, los ThriftBucks empiezan en el 5% del precio el primer día y crecen hasta el 10% en 30 días. Con un precio nuevo empiezan de nuevo. Eco-Thrift fija los ThriftBucks, pueden cambiar de un día a otro y se muestran en el escáner de Thrift+ y en la caja.
 
 ### §4 Guardar los ThriftBucks o canjearlos al instante
 

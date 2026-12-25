@@ -131,6 +131,7 @@ INSTALLED_APPS = [
     'apps.prep_steps',  # Truck Prep A: Steps (#225; live since v2.340.0, Send is still a dry run)
     'apps.lightbox',  # Light box check-in station, step one: the 100-photo test (#264)
     'apps.projects',  # department projects on the Store tab (#268)
+    'apps.retail',  # Retail: Needs attention and AI choose (Retail V2, 2026-12-24)
     'apps.esign',  # shared e-sign app, vendored from {master}/packages/esign (D22); host seam: apps/core/esign_host.py
 ]
 

@@ -1,7 +1,8 @@
 /**
  * PLAN-SCANNER.md risk 6: a join cannot finish when the phone's TERMS_VERSION is out of step. The phone scanner's
  * constant must equal the live scanner's (frontend/src/pages/thriftplus/scanner/FinishJoining.tsx) and the server's
- * (apps/thriftplus/services/register.py), and the terms text the joiner reads must carry the same date.
+ * (apps/thriftplus/services/register.py), and the terms text the joiner reads must carry the same date. Words changed
+ * inside that version add their own date and what changed ("Updated December 25, 2026: ..."); nobody agrees again.
  */
 import { readFileSync } from 'fs'
 import { join } from 'path'
@@ -31,6 +32,8 @@ describe('TERMS_VERSION (risk 6)', () => {
   it('is the date on the terms text the joiner reads', () => {
     const [y, m, d] = TERMS_VERSION.split('-').map(Number)
     const month = new Date(Date.UTC(y, m - 1, d)).toLocaleString('en-US', { month: 'long', timeZone: 'UTC' })
-    expect(THRIFT_PLUS_TERMS_EN.fullIntro.version).toBe(`Version: ${month} ${d}, ${y}.`)
+    const [version, updated] = THRIFT_PLUS_TERMS_EN.fullIntro.version.split(' Updated ')
+    expect(version).toBe(`Version: ${month} ${d}, ${y}.`)
+    if (updated) expect(updated).toMatch(/^[A-Z][a-z]+ \d{1,2}, \d{4}: .+\.$/)
   })
 })

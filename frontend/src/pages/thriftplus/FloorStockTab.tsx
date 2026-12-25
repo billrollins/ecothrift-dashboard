@@ -146,9 +146,8 @@ export default function FloorStockTab() {
   return (
     <Stack spacing={2}>
       <Alert severity="info">
-        What would members pay for the stock already on the floor? Move the sliders. Nothing here changes a price or a
-        setting. Members' ThriftBucks can only be held lower than this (when a family of items is selling fast), never
-        higher.
+        The rule from before December 22: ThriftBucks grew every day until they reached the Price. What would members have
+        paid for the stock already on the floor? Move the sliders. Nothing here changes a price or a setting.
       </Alert>
 
       <Paper variant="outlined" sx={{ p: 2 }}>
@@ -237,7 +236,7 @@ export default function FloorStockTab() {
                   </Typography>
                   <Slider aria-labelledby="horizon-label" value={horizon} min={45} max={180} valueLabelDisplay="auto" onChange={(_, v) => setHorizon(v as number)} />
                   <Typography variant="caption" color="text.secondary">
-                    The store's rules are 7 and 90 days. Changing them here only shows what would happen.
+                    The rule was 7 and 90 days. Changing them here only shows what would happen.
                   </Typography>
                 </Box>
               </Stack>
@@ -245,7 +244,7 @@ export default function FloorStockTab() {
           </Accordion>
           <Box>
             <Button variant="outlined" size="small" onClick={reset}>
-              Back to the store's rules
+              Back to 7 and 90 days
             </Button>
           </Box>
         </Stack>
