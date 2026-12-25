@@ -473,9 +473,10 @@ describe('Sidebar = the workspace you are in (phase 1 redesign)', () => {
 describe('No hiding from staff (#67)', () => {
   // Every page each level saw in the sidebar before #67 (v2.259.0), and what joined Retail since then, up to the day the
   // Archive took the pages nobody used (v2.382.0, 2026-12-24). Returns folded into the Register's Return window (#71);
-  // /pos/returns opens it.
+  // /pos/returns opens it. Today's best and Watchlist are views of Auctions since its redo (Bill 2026-12-24); their
+  // addresses open it.
   const EMPLOYEE_BEFORE = [
-    'wishlist', 'auctions', 'watchlist', 'reportCards', 'vendors', 'orders', 'preprocessing', 'receiving', 'processing',
+    'auctions', 'reportCards', 'vendors', 'orders', 'preprocessing', 'receiving', 'processing',
     'restorations', 'restorationQueue', 'tars', 'restorationPartsRequests', 'restorationTracking', 'inventoryWorkbench',
     'inventoryReview', 'inventoryCount', 'tagErrors', 'posTerminal', 'thriftPlusFinalize', 'posTransactions',
     'posDrawers', 'posTestTerminal', 'posPrintables', 'deliverySchedule', 'deliveryTable', 'socialStudio',
@@ -520,12 +521,12 @@ describe('No hiding from staff (#67)', () => {
 describe('Buying legacy pages (Bill 2026-11-06)', () => {
   it('puts every buying page not yet rebuilt under a Legacy caption, rebuilt ones on top', () => {
     const buying = SLOT_C_NAV_GROUPS.find((g) => g.id === 'buying')!;
-    expect(buying.itemIds.slice(0, 2)).toEqual(['auctions', 'estimateProfit']);
+    expect(buying.itemIds[0]).toBe('auctions');
     expect(buying.setupLabel).toBe('Legacy');
     // Bill 2026-11-25: Prep Truck is the new preprocessing; the old page waits under Legacy until Prep Truck's Send is wired in.
     expect(buying.itemIds).toContain('prepSteps');
     expect(buying.itemIds).not.toContain('preprocessing');
-    expect(buying.setupItemIds).toEqual(['wishlist', 'auctionsOld', 'watchlist', 'reportCards', 'preprocessing']);
+    expect(buying.setupItemIds).toEqual(['estimateProfit', 'reportCards', 'preprocessing']);
   });
 });
 

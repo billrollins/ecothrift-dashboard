@@ -1,4 +1,4 @@
-<!-- Last updated: 2026-12-14 (Buying > Grok Bot, #321) -->
+<!-- Last updated: 2026-12-25 (Dash #320: one Auctions page; Watchlist and Today's best gone) -->
 # Eco-Thrift Dashboard — App Map for Navigation Consultation
 
 **Purpose:** Hand this document to a consulting AI (or UX reviewer) to evaluate whether the staff navbar, workspaces, and page grouping can be organized more clearly.
@@ -65,7 +65,7 @@ Intended story: *source → prep → ingest → restore → records → floor �
 | Order | Workspace id | Short label | Helper text (shown in selector) | Links in that workspace |
 |------:|--------------|-------------|----------------------------------|-------------------------|
 | — | `essentials` | — | — | Dashboard (Time clock and Routines are in the account menu) |
-| 1 | `buying` | Buying | Auctions, vendors, orders, and manifest prep | Auctions, Watchlist, Vendors, Orders, Preprocessing |
+| 1 | `buying` | Buying | Auctions, vendors, orders, and manifest prep | Auctions, Vendors, Orders, Grok Bot, Preprocessing; Legacy: Estimate Profit, Report cards, Preprocessing (old) |
 | 2 | `processing` | Processing | Receive through close-out | Receiving, Processing, Finalization*, Disputes*, Restorations |
 | 3 | `restoration` | Restoration | Test, assemble, repair, salvage | TARS (new window), Parts requests (Manager+) |
 | 4 | `storeSales` | Retail | Register, sales, drawers, customers, Thrift+ and the floor | In its parts since 2026-12-24. **Register:** Register, Transactions, Customers (Manager+), Drawers, Thrift+ Staff. **Floor:** Needs attention, Quick reprice, THE BINS, Search, Tag errors. **Managers:** Command Center, Cash Drops, Thrift+ (superuser), POS setup. After a line: Test terminal, Archive (the pages nobody used for weeks; the old Inventory, Floor and Cashier workspaces are all here) |
@@ -155,9 +155,8 @@ Time clock and Routines are on the **account menu** (avatar), not the sidebar. T
 
 | Page | Path | What it does |
 |------|------|----------------|
-| **Auctions** | `/buying/auctions` | B-Stock auction list with valuation, filters, category-need signals for buying decisions. |
-| **Auction detail** | `/buying/auctions/:id` | Deep dive on one auction (not always a top-level nav row; reached from list). |
-| **Watchlist** | `/buying/watchlist` | Saved / watched auctions. |
+| **Auctions** | `/buying/auctions` | Every live B-Stock lot with what it sells for, the price now, the most to bid, the chance to win and the profit. Shortlist, Mine, All, Buy now. The B-Stock button shows the login, the daily round and takes manifest files. |
+| **A lot** | `/buying/auctions/:id` | The same page with that lot's window open: his max, what it lands at and earns, every manifest line priced, similar lots, Watch / Pass / Won / Lost. |
 | **Grok Bot** | `/buying/grok` | What Grok Bot sent from the owner's B-Stock account (#321): orders against Dash's POs (New, Older, Updates), the live Costco lots (Lots), B-Stock's bids (Bids) and every file with what loaded and what failed. Every staff login sees it; Create PO, Update PO and Learn layout (a held manifest with a layout Dash does not know) are the owner's. |
 | **Vendors** | `/inventory/vendors` | Vendor directory (Amazon, etc.). |
 | **Vendor detail** | `/inventory/vendors/:id` | Vendor profile and related orders. |

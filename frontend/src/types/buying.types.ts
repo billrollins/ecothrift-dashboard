@@ -99,34 +99,6 @@ export interface BuyingWatchlistEntry {
   added_at: string;
 }
 
-/** Row from GET /api/buying/watchlist/ */
-export type BuyingWatchlistAuctionItem = BuyingAuctionListItem & {
-  watchlist_entry: BuyingWatchlistEntry;
-  /** Duplicates watchlist_entry.added_at; set when API annotates for ordering. */
-  added_at?: string | null;
-};
-
-export interface BuyingWatchlistParams {
-  page?: number;
-  page_size?: number;
-  ordering?: string;
-  priority?: string;
-  watchlist_status?: string;
-  marketplace?: string;
-  status?: string;
-  has_manifest?: boolean;
-  thumbs_up?: boolean;
-  /** Title / marketplace name search (split on spaces, AND). */
-  q?: string;
-  /** Recently ended auctions (last 7 days); omit for live-only (default). */
-  completed?: boolean;
-  archived?: boolean;
-  /** ``end_time`` on today's calendar date in America/Chicago. */
-  today?: boolean;
-  /** Ending inside the manifest-pull window, not contracts: the morning Pull's list. */
-  focus?: boolean;
-}
-
 /** Canonical category mix for manifest rows (auction detail). */
 export interface BuyingCategoryDistributionTop {
   canonical_category: string;
@@ -252,50 +224,6 @@ export interface BuyingShippingQuoteInfo {
   quoted_at?: string;
 }
 
-/** Row from GET /api/buying/auctions/:id/manifest_rows/ */
-export interface BuyingManifestRow {
-  id: number;
-  row_number: number;
-  title: string;
-  brand: string;
-  model: string;
-  /** Vendor manifest fast-cat key (slugified category columns). */
-  fast_cat_key: string;
-  /** taxonomy_v1 value from CategoryMapping lookup at upload; not final canonical. */
-  fast_cat_value: string | null;
-  /** Set by downstream processing / categorize_manifests; may stay null after CSV upload. */
-  canonical_category: string | null;
-  /** direct | ai_mapped | fallback | fast_cat */
-  category_confidence: string | null;
-  sku: string;
-  upc: string;
-  quantity: number | null;
-  retail_value: string | null;
-  condition: string;
-  notes: string;
-  /** Phase 4 (manifest analysis): the product this line matched, and how. */
-  matched_product?: number | null;
-  /** upc | title | near | '' */
-  match_method?: string;
-  match_score?: string | null;
-  /** Hazard codes (see `components/buying/manifestHazards.ts`). */
-  hazards?: string[] | null;
-  /** Expected revenue per unit, after hazard discounts. */
-  unit_value?: string | null;
-  /** product (this product's own sales) | category (the category rate) */
-  value_basis?: string;
-  /** The line's category need (High / Med / Low); null when the category has no stats. */
-  need_level?: 'High' | 'Med' | 'Low' | null;
-  /** What the matched product did for us; null when unmatched. */
-  product_sales?: {
-    title: string;
-    sold: number;
-    avg_days: number | null;
-    on_hand: number;
-    ratio: string | null;
-  } | null;
-}
-
 /** Summary of the manifest analysis on an auction (Phase 4). */
 export interface ManifestAnalysis {
   key: string;
@@ -320,19 +248,6 @@ export interface ManifestAnalysis {
   high_volume: Array<{ product_id: number; title: string; units: number; sold: number; avg_days: number | null; on_hand: number }>;
 }
 
-export interface BuyingManifestRowsParams {
-  page?: number;
-  search?: string;
-  /** Canonical or fast_cat value, or `__uncategorized__`. */
-  category?: string;
-  /** One hazard code (Phase 4). */
-  hazard?: string;
-  /** '1' matched lines only, '0' unmatched only. */
-  matched?: string;
-  /** Comma-separated whitelist (first wins), e.g. `-retail_value` or `row_number`. */
-  ordering?: string;
-}
-
 /** POST /api/buying/auctions/:id/upload_manifest/ (multipart field `file`) */
 export interface BuyingUploadManifestResponse {
   rows_saved: number;
@@ -347,141 +262,6 @@ export interface BuyingUploadManifestResponse {
   warnings: string[];
 }
 
-/** POST /api/buying/auctions/:id/map_fast_cat_batch/ (body `{}`) */
-export interface BuyingMapFastCatBatchResponse {
-  error?: 'ai_not_configured' | string;
-  keys_mapped?: number;
-  keys_remaining?: number;
-  has_more?: boolean;
-  mappings?: Array<{
-    fast_cat_key: string;
-    canonical_category: string;
-    confidence: string;
-  }>;
-  usage?: {
-    input_tokens: number;
-    output_tokens: number;
-    cache_creation_tokens: number;
-    cache_read_tokens: number;
-  };
-  estimated_cost_usd?: number;
-}
-
-export interface BuyingWatchlistPostBody {
-  priority?: string;
-}
-
-export interface BuyingAuctionListParams {
-  page?: number;
-  page_size?: number;
-  ordering?: string;
-  marketplace?: string;
-  status?: string;
-  has_manifest?: boolean;
-  thumbs_up?: boolean;
-  /** Title / marketplace name search (split on spaces, AND). */
-  q?: string;
-  /** Recently ended auctions (last 7 days); omit for live-only (default). */
-  completed?: boolean;
-  archived?: boolean;
-  /** ``end_time`` on today's calendar date in America/Chicago. */
-  today?: boolean;
-  /** Ending inside the manifest-pull window, not contracts: the morning Pull's list. */
-  focus?: boolean;
-}
-
-/** GET /api/buying/category-need/ */
-export interface BuyingCategoryNeedRow {
-  category: string;
-  shelf_count: number;
-  sold_count: number;
-  /** Shelf retail $ (on_shelf), same cohort as SQL `have_retail`. */
-  have_retail: string;
-  /** Sold retail $ in need window, same cohort as SQL `want_retail`. */
-  want_retail: string;
-  /** Raw unit leg for need score: `unit_raw_leg(want_units, have_units)` - see `category_stats_sql`. */
-  need_raw_unit_leg: string;
-  /** Raw retail leg: `retail_raw_leg(want_retail, have_retail)`. */
-  need_raw_retail_leg: string;
-  /** Average of the two legs before min-max scale to 1-99. */
-  need_raw_combined: string;
-  shelf_pct: string;
-  sold_pct: string;
-  /** Mean sold_for per good-data sold row (all-time; sale/retail/cost each 0.01-9999). */
-  avg_sale: string | null;
-  /** Mean retail_value per good-data sold row. */
-  avg_retail: string | null;
-  /** Mean cost per good-data sold row. */
-  avg_cost: string | null;
-  /** Mean (sale − cost) per good-data sold row. */
-  avg_profit: string | null;
-  /** Dollar-weighted (sum sale − sum cost) / sum sale on good-data cohort. */
-  profit_margin: string | null;
-  /** Count of inventory rows in the good-data cohort. */
-  good_data_sample_size: number;
-  recovery_pct: string;
-  need_gap: string;
-  bar_scale_max: string;
-  /** From CategoryStats - SUM(sold_for)/SUM(retail_value), 0-1 */
-  recovery_rate: string;
-  /** Need v2 (1-99): weeks of cover vs target; 50 = on target, higher = short. */
-  need_score_1to99: number;
-  /** Items in intake or processing. */
-  in_building_units?: number;
-  /** Units on open POs (recent) with no item yet. */
-  on_order_units?: number;
-  pipeline_units?: number;
-  weekly_sales_units?: string;
-  /** (shelf + pipeline) / weekly sales; null when nothing sold. */
-  cover_weeks?: string | null;
-  /** Target weeks after the goal multiplier. */
-  target_weeks?: string | null;
-  goal?: BuyingCategoryGoal;
-  median_days_to_sell?: number | null;
-  sold_within_90_pct?: string | null;
-}
-
-/** Manager goal per category: moves its target weeks of cover (more x1.5, less x0.5, stop = Need 1). */
-export type BuyingCategoryGoal = 'more' | 'normal' | 'less' | 'stop';
-
-export interface BuyingPipelineSummary {
-  shelf_units: number;
-  in_building_units: number;
-  on_order_units: number;
-  open_pos_by_status: Record<string, number>;
-  open_pos_without_lines: number;
-  open_pos_without_lines_retail: string;
-  checked_in_per_week: number;
-  /** Check-ins per week averaged over 26 weeks. */
-  checked_in_per_week_26?: number;
-  /** (in building + on order) / weekly check-ins: weeks of processing already waiting. */
-  backlog_weeks?: number | null;
-}
-
-export interface BuyingCategoryNeedResponse {
-  need_window_days: number;
-  /** Min of `need_raw_combined` across taxonomy rows (same day’s daily SQL). */
-  need_score_raw_global_min: string | null;
-  /** Max of `need_raw_combined` across taxonomy rows. */
-  need_score_raw_global_max: string | null;
-  categories: BuyingCategoryNeedRow[];
-  need_method?: 'cover_v2';
-  /** Assumptions setting; 0 = auto (the store's average cover). */
-  target_cover_weeks?: number;
-  pipeline_max_age_days?: number;
-  pipeline?: BuyingPipelineSummary;
-  coverage?: BuyingNeedCoverage;
-}
-
-/** How much data backs the Need numbers (data-quality register IDs in `register`). */
-export interface BuyingNeedCoverage {
-  sold_units: number;
-  named_category_pct: number | null;
-  shelf_date_pct: number | null;
-  on_order_mixed_units: number;
-  register: string[];
-}
-
 /** PATCH /api/buying/auctions/:id/valuation-inputs/ */
 export interface BuyingValuationInputsPatch {
   fees_override?: string | null;
@@ -490,97 +270,6 @@ export interface BuyingValuationInputsPatch {
   profit_target_override?: string | null;
   revenue_override?: string | null;
   priority?: number | null;
-}
-
-/** Same filters as the auction list, without pagination (for GET …/summary/). */
-export interface BuyingAuctionSummaryParams {
-  marketplace?: string;
-  status?: string;
-  has_manifest?: boolean;
-  /** Recently ended auctions (last 7 days); omit for live-only (default). */
-  completed?: boolean;
-  archived?: boolean;
-  today?: boolean;
-  /** Ending inside the manifest-pull window, not contracts: the morning Pull's list. */
-  focus?: boolean;
-}
-
-export interface BuyingAuctionSummaryMarketplaceRow {
-  marketplace_id: number;
-  name: string;
-  slug: string;
-  count: number;
-}
-
-/** GET /api/buying/auctions/summary/ */
-export interface BuyingAuctionSummaryResponse {
-  last_refreshed_at: string | null;
-  by_marketplace: BuyingAuctionSummaryMarketplaceRow[];
-}
-
-/** Row from GET /api/buying/auctions/:id/snapshots/ */
-export interface BuyingAuctionSnapshot {
-  id: number;
-  auction: number;
-  price: string | null;
-  bid_count: number | null;
-  time_remaining_seconds: number | null;
-  captured_at: string;
-}
-
-/** POST /api/buying/auctions/:id/poll/ (pipeline.run_watch_poll summary). */
-export interface BuyingPollResponse {
-  polled: number;
-  snapshots: number;
-  skipped: number;
-  errors: string[];
-  refreshed_at?: string;
-}
-
-/** One marketplace row in POST /api/buying/sweep/ when `by_marketplace` is present. */
-export interface BuyingSweepMarketplaceRow {
-  slug: string;
-  name: string;
-  listings_found: number;
-  http_ms?: number;
-  http_error?: string | null;
-  inserted?: number;
-  updated?: number;
-  skipped?: number;
-  db_errors?: number;
-}
-
-/** Response from POST /api/buying/sweep/ (pipeline.run_discovery summary). */
-export interface BuyingSweepResponse {
-  marketplaces: number;
-  rows: number;
-  upserted: number;
-  dry_run: boolean;
-  page_limit: number;
-  max_pages: number | null;
-  /** ISO timestamp when the sweep finished (pipeline clock). */
-  refreshed_at?: string;
-  /** Wall-clock seconds for HTTP + DB (parallel sweep path). */
-  total_seconds?: number;
-  total_listings?: number;
-  inserted?: number;
-  updated?: number;
-  by_marketplace?: BuyingSweepMarketplaceRow[];
-  ai_estimate?: { considered?: number; estimated?: number };
-  /** Count of auctions updated via lightweight recompute after sweep. */
-  lightweight_recomputed?: number;
-  valuation_error?: string;
-  /** True when `defer_valuation=1` skipped post-discovery work (lightweight + AI). */
-  valuation_deferred?: boolean;
-  /** Present when server included timing breakdown (ms). */
-  sweep_timing_ms?: Record<string, number>;
-  /** Whether `run_ai=1` was honored for this request. */
-  run_ai?: boolean;
-}
-
-/** GET /api/buying/bstock_token_status/ */
-export interface BuyingBstockTokenStatus {
-  bstock_token_available: boolean;
 }
 
 /** The B-Stock login handed over from bstock.com. The token itself never comes back. */
@@ -672,52 +361,6 @@ export interface ManifestPullState {
   waiting_retry_count: number;
 }
 
-
-/** GET /api/buying/wishlist/ (Phase 5): one auction worth bidding on. */
-export interface WishlistAuction {
-  id: number;
-  title: string;
-  marketplace: string;
-  url: string;
-  /** The lot's main category (the biggest share of its mix). */
-  top_category?: string | null;
-  origin_city?: string;
-  total_retail_value?: string | null;
-  lot_size?: number | null;
-  /** The buyer's max, else the price target. */
-  max_bid?: string | null;
-  max_is_buyer?: boolean;
-  /** max_bid minus the current price (negative when over). */
-  room?: string | null;
-  need_level?: 'High' | 'Med' | 'Low' | null;
-  profit_low?: string | null;
-  profit_high?: string | null;
-  /** Hazards covering 5% of retail or more. */
-  hazard_count?: number;
-  end_time: string | null;
-  current_price: string | null;
-  bid_count: number | null;
-  price_target: string | null;
-  expected_close: string | null;
-  /** in_range | likely_over | over */
-  state: 'in_range' | 'likely_over' | 'over' | null;
-  priority: number;
-  need_score: number | null;
-  est_profit: string | null;
-  profitability_ratio: string | null;
-  estimated_revenue: string | null;
-  estimated_total_cost: string | null;
-  pallet_count: number | null;
-  condition_summary: string;
-  days_to_sell: number | null;
-  has_analysis: boolean;
-  matched_retail_pct: number | null;
-  hazards: Array<{ code: string; lines: number; retail_pct: number }>;
-  why: string;
-  why_not: string[];
-  watched: boolean;
-}
-
 /** Phase 6: predicted (at the win) vs actual (the PO's items so far). */
 export interface ReportCard {
   purchase_order_id: number;
@@ -766,126 +409,27 @@ export interface ReportCardsResponse {
   last_90_days: { won: number; lost: number };
 }
 
-/** GET /api/buying/wishlist/ */
-export interface WishlistResponse {
-  results: WishlistAuction[];
-  /** Rows that pass (before the 60-row cap) and all live auctions. */
-  eligible?: number;
-  live_total?: number;
-  /** Numbers we really have: won not paid, on order, in the building. */
-  strip?: {
-    /** Lots marked won today: the goal is 1 or 2 a day. */
-    won_today?: number;
-    won_unpaid: { lots: number; total: string | null };
-    on_order: { units: number; retail: string | null };
-    in_building: { units: number; retail: string | null; oldest_days: number | null };
-  };
-  /** Finished won trucks: actual / predicted revenue (Phase 6). */
-  report_cards: { trucks: number; median_ratio: number | null };
-}
-
-/** A watched lot in the buyer's nags. */
+/** A lot in the buyer's nags. */
 export interface BuyingNagLot {
   id: number;
   title: string;
   marketplace: string;
   end_time: string | null;
-  current_price: string | null;
+  current_price: number | null;
 }
 
-/** GET /api/buying/nags/ (superusers; empty for everyone else). */
+/** GET /api/buying/nags/ (the buyer; empty for everyone else). */
 export interface BuyingNags {
-  /** Watched, ending within the hour, still at or under the max. Red in the last 15 minutes. */
+  /** His lots ending within the hour, still at or under the max. Red in the last 15 minutes. `rough`: our max is a guess from the title. */
   ending: Array<
-    BuyingNagLot & { minutes_left: number; max_bid: string | null; max_is_buyer: boolean; room: string | null; tone: 'red' | 'amber' }
+    BuyingNagLot & { minutes_left: number; max_bid: number | null; max_is_buyer: boolean; room: number | null; rough: boolean; tone: 'red' | 'amber' }
   >;
-  /** Watched, ended in the last 7 days, no result recorded yet. */
+  /** New Buy Now lots on the shortlist, until he passes on or watches them. */
+  buy_now: Array<BuyingNagLot & { max_bid: number | null; profit: number | null; rough: boolean }>;
+  /** His lots that ended in the last 7 days with no result recorded yet. */
   unrecorded: BuyingNagLot[];
   count: number;
   tone: 'red' | 'amber' | 'none';
-}
-
-/** GET /api/buying/auctions/:id/decision/ (the auction page's decision panel). */
-export interface AuctionDecision {
-  score: number;
-  verdict: string;
-  bids: {
-    max_bid: string | null;
-    max_is_buyer: boolean;
-    comfortable: string | null;
-    model: string | null;
-    stretch: string | null;
-    room: string | null;
-  };
-  need: {
-    level: 'High' | 'Med' | 'Low' | null;
-    score: number | null;
-    category?: string;
-    share_pct?: number;
-    cover_weeks?: string | null;
-    cover_after_weeks?: string | null;
-    target_weeks?: string | null;
-    note?: string;
-  };
-  hazards: {
-    count: number;
-    named: Array<{ code: string; label: string; lines: number; retail_pct: number }>;
-    clean: string[];
-    known: boolean;
-  };
-  profit: {
-    at_current: string | null;
-    roi_pct: number | null;
-    at_max: string | null;
-    low: string | null;
-    high: string | null;
-    break_even_bid: string | null;
-    per_pallet: string | null;
-  };
-  time_to_sell: { days: number | null; sell_through_30_pct: number | null };
-  landed: {
-    bid: string | null;
-    fee: string | null;
-    freight: string | null;
-    labor: string | null;
-    /** Categories with no sales of their own, valued at the store-wide rate (``store_rate``). */
-    filled_categories?: string[];
-    store_rate?: string;
-    /** Share of predicted revenue this seller's finished trucks really made (null: not fitted). */
-    seller_factor?: string | null;
-    seller_factor_trucks?: number | null;
-    /** Freight per $ of bid when freight is a rate estimate; null when it is a fixed amount. */
-    ship_rate?: string | null;
-    /** Units the labor is on, and where they came from (estimate = pallets x typical units). */
-    labor_units?: number;
-    labor_units_basis?: 'manifest' | 'listing' | 'estimate' | 'none';
-    disposal_pallets?: number;
-    disposal_pallets_basis?: 'listing' | 'estimate' | 'none';
-    disposal: string | null;
-    total: string | null;
-    recovery: string | null;
-    profit: string | null;
-    fee_rate: string | null;
-    recovery_pct_of_retail: number | null;
-    value_basis_pct: number | null;
-  };
-  similar: {
-    lots: Array<{ id: number; title: string; category: string | null; origin_city: string; pallets: number | null; close: string | null; retail: string | null; scaled_close?: string | null }>;
-    likely_low: string | null;
-    /** scaled: similar closes ÷ their retail × this retail (R-068); raw: their closes; model: likely close ±15%. */
-    basis?: 'scaled' | 'raw' | 'model' | null;
-    likely_high: string | null;
-    days: number;
-  };
-  seller: {
-    name: string;
-    won_90_days: number;
-    lost_90_days: number;
-    trucks_judged: number;
-    actual_vs_predicted_pct: number | null;
-  };
-  units: number;
-  retail: string | null;
 }
 
 /** Estimate Profit, ship 1 (Dash Update #73): POST /buying/estimate-profit/. */
@@ -1058,49 +602,226 @@ export interface EstimateScores {
   };
 }
 
-/** Rebuilt auction list (buying rebuild step 1): one live lot. */
-export interface LiveLot {
+// ── Auctions (rebuilt 2026-12-24): GET /buying/live-lots/ and one lot's window ──
+
+/** bid: at or under the max. stretch: between max and stretch. check: no manifest, rough numbers. over, pass, no_math. */
+export type LotVerdict = 'bid' | 'stretch' | 'check' | 'over' | 'pass' | 'no_math';
+export type LotManifest = 'yes' | 'none' | 'requested' | 'pulling' | 'pulled' | 'failed';
+export type LotResult = 'won' | 'lost' | '';
+
+export interface LotFlag {
+  tag: string;
+  text: string;
+  /** 'info' is shown in the window only. */
+  tone: 'good' | 'info' | 'warn' | 'bad';
+}
+
+export interface LotCategory {
+  name: string;
+  short: string;
+  /** Share of retail, 0 to 1. */
+  share: number;
+  units: number;
+  sells: number;
+}
+
+/** One lot on the Auctions page. Money in dollars; null = not known. */
+export interface Lot {
   id: number;
   seller: string;
   seller_slug: string;
   title: string;
-  url: string;
-  retail: number | null;
-  retail_source: 'manifest' | 'B-Stock';
-  price: number | null;
-  price_basis: 'current bid' | 'Buy Now' | 'contract price';
-  bids: number;
-  ends: string | null;
-  pallets: number | null;
-  city: string;
-  manifest: 'yes' | 'none' | 'requested' | 'pulling' | 'pulled' | 'failed';
-  manifest_eligible: boolean;
-  watched: boolean;
-  method: 'manifest' | 'whole truck' | '';
-  estimate_note: string;
-  brings_in: { low: number; likely: number; high: number } | null;
-  freight: number | null;
-  freight_basis: string;
-  landed: number | null;
-  landed_pct: number | null;
-  bid_up_to: number | null;
-  room: number | null;
-  room_pct: number | null;
-  /** Profit if he wins at his max (landed then 20% of retail): brings in (likely) minus 20% of retail. */
-  profit_at_max: number | null;
-  /** Price now against his max: over, under (has bids), no_bids, buy_now; '' when there is no max. */
-  reach: 'over' | 'under' | 'no_bids' | 'buy_now' | '';
   short_title: string;
   units: number | null;
+  url: string;
+  pallets: number | null;
+  truckload: boolean;
+  city: string;
+  /** B-Stock's own for the whole lot ("Used Good"); salvage is a flag. */
+  condition: string;
+  ends: string | null;
+  /** B-Stock said so, or the end is ten minutes behind us. A late bid moves the end, so past it a lot of his is still open. */
+  closed: boolean;
+  /** B-Stock pulled it: nobody won. */
+  cancelled: boolean;
+  /** When Dash last read the price. */
+  seen: string | null;
+  retail: number | null;
+  /** The bid now, the Buy Now price inside its window, or `next_bid` when that is newer or all Dash knows. */
+  price: number | null;
+  /** The least B-Stock takes next, when we asked since the price last moved. */
+  next_bid: number | null;
+  buy_now: boolean;
+  buy_now_ends: string | null;
+  bids: number;
+  manifest: LotManifest;
+  /** Dash can download this manifest itself (with a live B-Stock login). */
+  can_pull: boolean;
+  passed: boolean;
+  /** Watched, or with his max. */
+  mine: boolean;
+  my_max: number | null;
+  notes: string;
+  result: LotResult;
+  po: { id: number; number: string } | null;
+  /** Priced from the title, not from a manifest. */
+  rough: boolean;
+  sells_for: number | null;
+  categories: LotCategory[];
+  brings: number | null;
+  /** Of `brings`: what sells at its price. `moves` = its share of every unit at its price; the rest goes through THE BINS. */
+  at_price: number | null;
+  moves: number | null;
+  weeks: number | null;
+  freight: number | null;
+  freight_basis: 'yours' | 'quote' | 'estimate' | '';
+  max: number | null;
+  stretch: number | null;
+  max_landed_pct: number | null;
+  likely: { low: number; mid: number; high: number; win: number | null } | null;
+  /** All in, at the likely close (never over the max). */
+  landed: number | null;
+  profit: number | null;
+  /** The same at his max (ours, until he sets one). */
+  top_landed: number | null;
+  top_profit: number | null;
+  size: 'fits' | 'big' | 'small' | '';
+  score: number;
+  /** On today's shortlist. */
+  short: boolean;
+  verdict: LotVerdict;
+  flags: LotFlag[];
+  reviewed_at: string | null;
+}
+
+export interface CategoryFact {
+  name: string;
+  short: string;
+  lots: number;
+  /** What we sell of it a week, and how many weeks are on the shelf. */
+  week: number;
+  weeks: number | null;
 }
 
 export interface LiveLots {
   generated_at: string;
   last_listed_at: string | null;
-  landed_pct: number;
-  fit_id: number | null;
-  lots: LiveLot[];
-  contract: LiveLot[];
+  /** Best first. */
+  lots: Lot[];
+  /** His lots that ended in the last 7 days, newest first. */
+  ended: Lot[];
+  contract_count: number;
+  categories: CategoryFact[];
+}
+
+/** One manifest line, in the order of `LotDetail.lines.cols`. */
+export type LotLineRow = (string | number | null)[];
+
+export interface LotSummary {
+  retail: number;
+  sells_for: number;
+  units: number;
+  lines: number;
+  products: number;
+  categories: LotCategory[];
+  /** Products with more than 10 units: units 11 and up are priced for THE BINS. */
+  deep: { title: string; qty: number; ext: number; to_bins: number }[];
+  deep_share: number;
+  top_share: number;
+  top_title: string;
+  ours_share: number;
+  /** Of the value: priced at the seller's average. */
+  averaged_share: number;
+  skip_share: number;
+  seasons: Record<string, number>;
+  zero_lines: number;
+  wrong_manifest: boolean;
+}
+
+/** POST /buying/live-lots/:id/: the price is read from B-Stock first; only what moves with it comes back. */
+export type LotNow = Pick<LotDetail, 'lot' | 'money' | 'pricing' | 'odds' | 'live'>;
+
+/** GET /buying/live-lots/:id/. */
+export interface LotDetail {
+  lot: Lot;
+  money: {
+    fee_rate: number;
+    card_rate: number;
+    landed: number | null;
+    max: number | null;
+    stretch: number | null;
+    landed_at_max: number | null;
+    landed_at_stretch: number | null;
+  };
+  summary: LotSummary | null;
+  lines: { cols: string[]; rows: LotLineRow[] };
+  /** The manifest is being priced right now. */
+  pricing: boolean;
+  /** What the 30 most similar lots closed at, scaled to this lot, low to high. */
+  closes: number[];
+  /** The lots of `closes`, newest first: `share` is what each closed at over its own retail. */
+  similar: { id: number; ended: string; title: string; pallets: number | null; retail: number; share: number }[];
+  /** [likely close, weight]: a bid wins with the weight at or under it. */
+  odds: [number, number][];
+  live: boolean;
+}
+
+/** What he marks on a lot: PATCH /buying/auctions/:id/buyer/. */
+export interface LotMarks {
+  max_bid?: string | number | null;
+  freight?: string | number | null;
+  buyer_notes?: string;
+  watch?: boolean;
+  passed?: boolean;
+  result?: LotResult;
+}
+
+/** POST /buying/manifest-drop/: one manifest file. */
+export interface ManifestDropResult {
+  status: 'ok' | 'choose' | 'none';
+  lot: ManifestDropLot | null;
+  lines: number;
+  retail: number;
+  choices: ManifestDropLot[];
+  detail: string;
+}
+
+export interface ManifestDropLot {
+  id: number;
+  seller: string;
+  short_title: string;
+  retail: number | null;
+  ends: string | null;
+}
+
+export type BuyingStepName = 'orders' | 'prep' | 'manifests' | 'lots';
+
+export interface BuyingStep {
+  name: BuyingStepName;
+  status: 'ok' | 'needs_login' | 'failed';
+  text: string;
+  notes: string[];
+  /** The POs it made, or preprocessed. */
+  orders?: { id: number; order_number: string }[];
+  /** No login this time: this is what the last round that had one did, then. */
+  at?: string;
+}
+
+/** GET /buying/daily/: the newest buying round and the B-Stock login. */
+export interface DailyBuying {
+  run: {
+    id: number;
+    trigger: 'daily' | 'login' | 'button';
+    started_at: string;
+    finished_at: string | null;
+    running: boolean;
+    steps: BuyingStep[];
+  } | null;
+  login: BstockLoginStatus;
+  /** Switched off in Settings: only Run now does a round. */
+  off: boolean;
+  /** Why Dash is not reading B-Stock: switched off in Settings, or B-Stock refused a call. Not sent by a server older than the page (a deploy). */
+  calls?: { off: boolean; paused_until: string | null };
 }
 
 // ── Grok intake (Dash #321): Grok Bot's B-Stock files and what they hold ──

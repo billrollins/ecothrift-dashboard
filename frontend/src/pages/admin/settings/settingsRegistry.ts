@@ -299,9 +299,15 @@ export const SETTINGS_REGISTRY: Record<string, SettingMeta> = {
   },
   buying_manifest_pull_window_hours: {
     label: 'Manifest pull - ending within (hours)',
-    help: 'Buying: the daily B-Stock pull fetches manifests for auctions ending within this many hours (default 36; 1 to 168 is used).',
+    help: 'Buying: a failed manifest counts as waiting for its next try while its auction ends within this many hours (default 36; 1 to 168 is used). Which manifests a Pull fetches follows the Auctions page.',
     tab: 'buying',
     kind: 'count',
+  },
+  buying_daily_off: {
+    label: 'Daily round off',
+    help: 'Buying: On stops the round every morning and on Send login (B-Stock orders in as POs, Preprocessing, manifests). Lots are still reviewed every hour, and Run now on Auctions still does a round.',
+    tab: 'buying',
+    kind: 'switch',
   },
   buying_bstock_calls_off: {
     label: 'B-Stock calls off',
@@ -317,7 +323,7 @@ export const SETTINGS_REGISTRY: Record<string, SettingMeta> = {
   },
   buying_manifest_pull_max_per_run: {
     label: 'Manifest pull - most per run',
-    help: 'Buying: the most manifests one Pull fetches (default 40; at least 1). Watchlisted, then highest priority, go first.',
+    help: 'Buying: the most manifests one Pull fetches (default 40; at least 1). Watched lots go first, then the Shortlist.',
     tab: 'buying',
     kind: 'count',
   },
@@ -369,23 +375,24 @@ export const SETTINGS_REGISTRY: Record<string, SettingMeta> = {
     tab: 'buying',
     kind: 'days',
   },
+  // These three moved the old price target; no page shows it since the new Auctions page (Dash #320).
   buying_profit_factor: {
     label: 'Price target: profit factor',
-    help: "Buying: revenue / all-in cost the price target must make (default 2.0 = double the money). The max bid on every auction follows it; an auction's own profit target overrides it.",
+    help: 'Not used any more.',
     tab: 'buying',
-    kind: 'ratio',
+    kind: 'hidden',
   },
   buying_labor_per_item: {
     label: 'Labor per item ($)',
-    help: 'Buying: dollars of labor to process one unit (for example 0.75). Counts in the landed cost and the price target. 0 (default) = not counted.',
+    help: 'Not used any more.',
     tab: 'buying',
-    kind: 'ratio',
+    kind: 'hidden',
   },
   buying_disposal_per_pallet: {
     label: 'Disposal per pallet ($)',
-    help: 'Buying: dollars to throw away what does not sell, per pallet. Counts in the landed cost and the price target. 0 (default) = not counted.',
+    help: 'Not used any more.',
     tab: 'buying',
-    kind: 'count',
+    kind: 'hidden',
   },
   buying_shrink_new: {
     label: 'Shrink: New listings',

@@ -124,13 +124,19 @@ class RequestTests(_Base):
         self.assertFalse(ManifestPullJob.objects.exists())
         self.assertEqual(manifest_requests.payload(self.lot)['note'], manifest_requests.NO_LOGIN)
 
-    def test_a_login_hand_over_starts_waiting_requests(self):
+    def test_a_login_hand_over_starts_the_buying_round_and_a_round_already_running_still_takes_the_requests(self):
         manifest_requests.request_manifest(self.lot)
         client = APIClient()
         client.force_authenticate(self.owner)
-        with self.captureOnCommitCallbacks(execute=True):
-            res = client.post('/api/buying/bstock-login/', {'token': _jwt(timedelta(minutes=50))}, format='json')
-        self.assertEqual(res.status_code, 200)
+        with patch('apps.buying.services.daily_buying.threading.Thread') as round_thread:
+            with self.captureOnCommitCallbacks(execute=True):
+                res = client.post('/api/buying/bstock-login/', {'token': _jwt(timedelta(minutes=50))}, format='json')
+            self.assertEqual(res.status_code, 200)
+            round_thread.assert_called_once()
+            self.assertFalse(ManifestPullJob.objects.exists())  # the round pulls them, orders first
+            with self.captureOnCommitCallbacks(execute=True):
+                client.post('/api/buying/bstock-login/', {'token': _jwt(timedelta(minutes=50))}, format='json')
+            round_thread.assert_called_once()
         self.assertEqual(ManifestPullJob.objects.get().kind, ManifestPullJob.KIND_REQUESTS)
         self.thread.assert_called_once()
 

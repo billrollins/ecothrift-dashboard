@@ -508,6 +508,13 @@ def recompute_auction_full(
             auction.refresh_from_db()
     except Exception:
         logger.exception('recompute_auction_full: manifest analysis failed for auction %s', auction.pk)
+    # The Auctions page's own pricing of the same lines (2026-12-24): its max bid comes from this.
+    try:
+        from apps.buying.services.lot_review import review_if_stale
+
+        review_if_stale(auction)
+    except Exception:
+        logger.exception('recompute_auction_full: lot review failed for auction %s', auction.pk)
 
     weights = _mix_for_auction(auction)
     retail_manifest = _manifest_retail_sum(auction)

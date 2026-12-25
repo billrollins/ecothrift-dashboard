@@ -2,13 +2,17 @@
 Load B-Stock orders (Dash #269): the owner's won B-Stock orders become purchase orders.
 
 A new kind of call on the owner's B-Stock account, approved by him on 2026-12-08 with these
-limits. Only on his click, only with the login he handed over (``BStockToken``) while it is
-live, direct (never SOCKS5), never on a schedule, never retried:
+limits. Only with the login he handed over (``BStockToken``) while it is live, direct (never
+SOCKS5), never retried. First only on his click; since 2026-12-24, on his order, the daily
+buying round (``daily_buying``) makes the same calls when he sends his login and once a day:
 
-- **preview**: 1 call to B-Stock's orders list (the call B-Stock's own orders page makes).
-  Orders whose number is already a PO are left out; at most ``MAX_PER_LOAD`` are shown.
+- **preview**: B-Stock's orders list (the call B-Stock's own orders page makes), a page at a time
+  until the last 60 days are read, at most ``MAX_ORDER_PAGES``. Orders whose number is already a PO
+  are left out; at most ``MAX_PER_LOAD`` are shown.
 - **create**: for each order he ticks, the PO (status ordered) and 1 manifest download
   (``order-process manifests/{lotId}``, the call the manifest pull already makes).
+- **add_manifest** (the daily round): the same download for an order that is an open PO with no
+  manifest, because that download failed or Grok's order came without its file.
 
 Nothing here needs an ``Auction`` row (Costco lots never have one). A second click skips
 orders that are already POs, so repeats are harmless.
@@ -41,9 +45,10 @@ from apps.buying.services.condition import condition_group
 from apps.buying.services.manifest_requests import paused_reason
 from apps.buying.services.normalize import normalize_manifest_row
 from apps.buying.services.shipping_formula import pallets_from_text
-from apps.buying.services.won_to_po import PO_CONDITION, vendor_named
+from apps.buying.services.won_to_po import PO_CONDITION, link_order, vendor_named
 from apps.inventory.models import PurchaseOrder, Vendor
 from apps.inventory.services.intake_test_reset import upload_manifest_from_bytes
+from apps.inventory.services.order_vendor_guess import guess_vendor
 from apps.inventory.services.po_defaults import get_default_po_est_shrink
 
 logger = logging.getLogger(__name__)
@@ -111,8 +116,11 @@ ORDER_DETAILS_URL = 'https://order.bstock.com/v1/orders/{order_id}'
 DETAILS_TIMEOUT = 10  # seconds for one details call
 DETAILS_BUDGET_SECONDS = 15  # all details calls of one load (Heroku drops a request at 30 s)
 PLAIN_ID = re.compile(r'^[A-Za-z0-9_-]{6,64}$')  # the only order ids that get a call
-# One page, newest first: enough for every order since the last load.
+# A page, newest first. B-Stock lists an order once for each party to it (four records), so a page is about 12 orders.
 ORDERS_LIMIT = 50
+MAX_ORDER_PAGES = 5
+PAGES_BUDGET_SECONDS = 12  # all pages of one load (Heroku drops a request at 30 s)
+PAGE_GAP_SECONDS = 0.5
 
 
 def _get(obj: Any, path: str) -> Any:
@@ -192,6 +200,9 @@ def _vendor_for(storefront_id: str, order_number: str) -> tuple[str, str]:
         )
         if v:
             return v.code, v.name
+    guess = guess_vendor(order_number)  # earlier POs with this prefix, else the vendor whose code it is
+    if guess:
+        return guess[0].code, guess[0].name
     return '', name or 'B-Stock'
 
 
@@ -274,21 +285,53 @@ def buyer_account_id(token: str) -> str:
 ACCOUNT_CLAIM = 'accountId'
 
 
-def fetch_orders(token: str) -> list[dict[str, Any]]:
+def fetch_orders(token: str) -> tuple[list[dict[str, Any]], str]:
+    """
+    The records of B-Stock's orders list, newest first, back to ``RECENT_DAYS`` ago, and '' or why the
+    reading stopped earlier (the page or time limit, or a later page B-Stock did not return). Then the last
+    order's records are left out: the one with the buyer's total may be on the page that was not read.
+    """
+    account = buyer_account_id(token)
+    if not account:
+        raise OrdersError('That B-Stock login does not name your buyer account. Send it again.', code='no_login', status=409)
+    out: list[dict[str, Any]] = []
+    why = 'Older orders not read this time.'
+    ends = time.monotonic() + PAGES_BUDGET_SECONDS
+    for page in range(MAX_ORDER_PAGES):
+        if page:
+            if time.monotonic() >= ends or paused_reason():
+                break
+            time.sleep(PAGE_GAP_SECONDS)
+        try:
+            records = _orders_page(token, account, page * ORDERS_LIMIT)
+        except OrdersError as exc:
+            if not page or exc.code in ('no_login', 'bstock_refused'):  # no B-Stock call may follow these
+                raise
+            logger.warning('B-Stock orders: page %s was not read: %s', page + 1, exc)
+            why = 'B-Stock did not return the older orders this time.'
+            break
+        out += records
+        if len(records) < ORDERS_LIMIT:
+            return out, ''
+        oldest = _day(records[-1].get('createdAt'))
+        if oldest and (timezone.localdate() - date.fromisoformat(oldest)).days > RECENT_DAYS:
+            return out, ''
+    cut = _text(out[-1].get('formattedPrettyId')) if out else ''
+    return [o for o in out if _text(o.get('formattedPrettyId')) != cut], why
+
+
+def _orders_page(token: str, account: str, offset: int) -> list[dict[str, Any]]:
     """
     One GET of B-Stock's orders list with the handed-over login. Direct, one attempt, no retry.
 
     A 401 forgets that login (the owner sends a fresh one); a 403 or 429 starts the shared
     back-off, so no B-Stock call goes out for a while.
     """
-    account = buyer_account_id(token)
-    if not account:
-        raise OrdersError('That B-Stock login does not name your buyer account. Send it again.', code='no_login', status=409)
     headers = scraper._headers_for_request('GET', False)
     headers['Authorization'] = f'Bearer {token}'
     params = {
         'limit': ORDERS_LIMIT,
-        'offset': 0,
+        'offset': offset,
         'sortBy': 'createdAt',
         'sortOrder': 'desc',
         'buyerAccountId': account,
@@ -444,34 +487,37 @@ def _lacks_lot(o: BStockOrder) -> bool:
     return not (o.title and o.lot_id and o.retail)
 
 
-def preview() -> dict[str, Any]:
-    """
-    The owner's B-Stock orders that are not POs yet, newest first. One list call, then one
-    details call for each new order shown whose lot facts the list left out (capped).
-    """
-    token = _live_token()
-    raw_orders = fetch_orders(token)
-    pairs = [(r, o) for r, o in ((r, parse_order(r)) for r in raw_orders) if o is not None]
-    pairs = buyer_records(pairs)
-    if pairs:
-        # Field names only (never values), so a missing lot detail can be traced in the log.
-        raw0 = pairs[0][0]
-        listing0 = raw0.get('listing') if isinstance(raw0.get('listing'), dict) else {}
-        logger.info('B-Stock orders #269: order fields %s; listing fields %s', sorted(raw0.keys()), sorted(listing0.keys()))
-    known = _known_numbers([o.order_number for _, o in pairs])
-    today = timezone.localdate()
-    fresh = []
+def _link_known(pairs: list[tuple[dict[str, Any], BStockOrder]]) -> None:
+    """Orders that are POs already: tie each to the lot it won, when Dash has the lot (no B-Stock call)."""
+    pos = {
+        po.lo: po for po in PurchaseOrder.objects.annotate(lo=Lower('order_number'))
+        .filter(lo__in=[o.order_number.lower() for _, o in pairs], buying_auctions__isnull=True)
+    }
     for r, o in pairs:
-        if o.order_number.lower() in known:
-            continue
-        if o.ordered_date and (today - date.fromisoformat(o.ordered_date)).days > RECENT_DAYS:
-            continue
-        fresh.append((r, o))
-    cap = max_per_load()
-    shown = []
+        po = pos.get(o.order_number.lower())
+        if po is not None:
+            link_order(po, lot_id=o.lot_id, listing_id=_listing_id(r))
+
+
+def _no_manifest(numbers: list[str]) -> set[str]:
+    """Which of these order numbers (lower case) are open POs without a manifest. Not one with items: a new retail total
+    would rewrite the cost of what was already checked in, so that one waits for a person."""
+    return set(
+        PurchaseOrder.objects.annotate(lo=Lower('order_number'))
+        .filter(
+            lo__in=numbers, manifest__isnull=True, manifest_row_count__isnull=True, manifest_rows__isnull=True,
+            finalized_at__isnull=True, items__isnull=True, status__in=('ordered', 'paid', 'shipped', 'delivered'),
+        )
+        .values_list('lo', flat=True)
+    )
+
+
+def _fill_lots(token: str, pairs: list[tuple[dict[str, Any], BStockOrder]]) -> list[dict[str, Any]]:
+    """Each order with its lot facts: one details call where the list left them out (one time budget for all), then Dash's own."""
+    out = []
     details_ok = True
     budget_ends = time.monotonic() + DETAILS_BUDGET_SECONDS
-    for r, o in fresh[:cap]:
+    for r, o in pairs:
         order_id = _text(r.get('_id'))
         if details_ok and time.monotonic() >= budget_ends:
             details_ok = False  # time is up: the rest show with their money only
@@ -481,12 +527,45 @@ def preview() -> dict[str, Any]:
                 o = merge_details(o, details)
             else:
                 details_ok = False  # one failed details call ends them for this load: no retry, no spray
-        shown.append(fill_lot_from_listing(r, o))
-    return {
-        'orders': [o.as_dict() for o in shown],
+        out.append(fill_lot_from_listing(r, o).as_dict())
+    return out
+
+
+def preview(*, missing: bool = False) -> dict[str, Any]:
+    """
+    The owner's B-Stock orders that are not POs yet, newest first. The list, then one details
+    call for each new order shown whose lot facts the list left out (capped). ``unread``: '' or why
+    older orders are not in it. ``missing``: also ``no_manifest``, the recent orders whose PO is open
+    and has no manifest.
+    """
+    token = _live_token()
+    raw_orders, unread = fetch_orders(token)
+    pairs = [(r, o) for r, o in ((r, parse_order(r)) for r in raw_orders) if o is not None]
+    pairs = buyer_records(pairs)
+    if pairs:
+        # Field names only (never values), so a missing lot detail can be traced in the log.
+        raw0 = pairs[0][0]
+        listing0 = raw0.get('listing') if isinstance(raw0.get('listing'), dict) else {}
+        logger.info('B-Stock orders #269: order fields %s; listing fields %s', sorted(raw0.keys()), sorted(listing0.keys()))
+    known = _known_numbers([o.order_number for _, o in pairs])
+    today = timezone.localdate()
+    _link_known([(r, o) for r, o in pairs if o.order_number.lower() in known])
+    recent = [
+        (r, o) for r, o in pairs
+        if not o.ordered_date or (today - date.fromisoformat(o.ordered_date)).days <= RECENT_DAYS
+    ]
+    fresh = [(r, o) for r, o in recent if o.order_number.lower() not in known]
+    bare = _no_manifest([o.order_number.lower() for _, o in recent]) if missing else set()
+    cap = max_per_load()
+    out = {
+        'orders': _fill_lots(token, fresh[:cap]),
         'already_pos': len(known),
         'more': max(len(fresh) - cap, 0),
+        'unread': unread,
     }
+    if missing:
+        out['no_manifest'] = _fill_lots(token, [(r, o) for r, o in recent if o.order_number.lower() in bare][:cap])
+    return out
 
 
 # ── Create ───────────────────────────────────────────────────────────────────
@@ -547,7 +626,10 @@ def manifest_csv_from_items(items: list[dict[str, Any]], lot_label: str) -> tupl
 
 
 def _attach_manifest(po: PurchaseOrder, order: dict[str, Any], token: str, user) -> str:
-    """Download the lot's manifest (1 B-Stock call a page) and attach it. '' when it is on the PO."""
+    """
+    Download the lot's manifest (1 B-Stock call a page, each sent once) and attach it. '' when it is on the PO.
+    A 429 starts the shared back-off. A 403 is that lot's own refusal, as in the manifest pull: it stops nothing else.
+    """
     lot_id = str(order.get('lot_id') or '').strip()
     if not lot_id:
         return 'B-Stock gave no lot id for this order; upload its manifest by hand.'
@@ -562,17 +644,17 @@ def _attach_manifest(po: PurchaseOrder, order: dict[str, Any], token: str, user)
         clear_token(token)
         return 'B-Stock refused the login. Send a fresh login, then load the manifest on the order.'
     except Exception as exc:  # noqa: BLE001 - the PO stays; say why the file is missing
-        _record('order_manifest', getattr(exc, 'status_code', 'ERR'), started)
+        _record('order_manifest', 429 if 'rate limit' in str(exc).lower() else 'ERR', started)
         logger.warning('Load B-Stock orders: manifest for %s failed: %s', po.order_number, exc)
         return f'Manifest not loaded ({exc}); upload it by hand.'
     _record('order_manifest', 200, started, rows=len(fetched.items))
     if not fetched.complete or not fetched.items:
         return 'B-Stock sent an incomplete manifest; upload it by hand.'
     label = str(order.get('lot_label') or '') or po.order_number
-    raw_csv, units, retail = manifest_csv_from_items(fetched.items, label)
     try:
+        raw_csv, units, retail = manifest_csv_from_items(fetched.items, label)
         upload_manifest_from_bytes(po, filename=f'bstock-{label}.csv', raw=raw_csv, uploaded_by=user)
-    except Exception as exc:  # noqa: BLE001 - storage trouble: keep the PO
+    except Exception as exc:  # noqa: BLE001 - a line that cannot be read or storage trouble: keep the PO
         logger.exception('Load B-Stock orders: manifest save failed for %s', po.order_number)
         return f'Manifest did not save ({exc}); upload it by hand.'
     updates = ['item_count']
@@ -587,7 +669,8 @@ def _attach_manifest(po: PurchaseOrder, order: dict[str, Any], token: str, user)
 def create_po(order: dict[str, Any], *, user) -> dict[str, Any]:
     """
     One previewed order becomes a PO (status ordered) with its manifest. Skips an order whose
-    number is already a PO, so a double click or a second load is harmless.
+    number is already a PO, so a double click or a second load is harmless. While B-Stock calls are
+    paused the PO is still made (that takes no call) and its manifest comes later.
     """
     number = str(order.get('order_number') or '').strip()
     if not number:
@@ -595,12 +678,24 @@ def create_po(order: dict[str, Any], *, user) -> dict[str, Any]:
     existing = PurchaseOrder.objects.filter(order_number__iexact=number).first()
     if existing:
         return {'order_number': number, 'po_id': existing.pk, 'skipped': True, 'manifest_note': ''}
-    token = _live_token()
+    token = current_token()
+    if not token:
+        raise OrdersError(NO_LOGIN, code='no_login', status=409)
     po, made = make_po(order, user=user)
     if not made:
         return {'order_number': number, 'po_id': po.pk if po else None, 'skipped': True, 'manifest_note': ''}
+    link_order(po, lot_id=str(order.get('lot_id') or '').strip())
     note = _attach_manifest(po, order, token, user)
     return {'order_number': number, 'po_id': po.pk, 'skipped': False, 'manifest_note': note}
+
+
+def add_manifest(order: dict[str, Any], *, user) -> str:
+    """The manifest of one ``no_manifest`` order onto its PO. '' when it is on; else why not."""
+    number = str(order.get('order_number') or '').strip()
+    po = PurchaseOrder.objects.filter(order_number__iexact=number).first() if number else None
+    if po is None or po.manifest_id:
+        return ''
+    return _attach_manifest(po, order, _live_token(), user)
 
 
 def make_po(order: dict[str, Any], *, user, note: str = '') -> tuple[PurchaseOrder | None, bool]:

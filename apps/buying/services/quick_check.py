@@ -2,10 +2,11 @@
 
 One tick:
 1. One search of every public seller at once, newest first (``storeFrontId`` list, 200 a page;
-   216 live lots on 2026-11-05 = 2 calls). New lots and Buy Now lots appear here first, with the
-   Buy Now price (``listing_mapping``) and ``last_listed_at``.
+   216 live lots on 2026-11-05 = 2 calls). New lots and Buy Now windows appear here first, with
+   ``last_listed_at``.
 2. One anonymous auction-state call for the watched lots that are due (``run_watch_poll``): end
-   time, closed, cancelled.
+   time, closed, cancelled. Another for the Buy Now lots whose price is not known yet
+   (``price_now.read_buy_now``: search has left it out since 2026-11-24).
 3. Ended lots close; new lots get a lightweight valuation. The heavy work (AI categories, full
    recompute, signed-in sellers) stays in the hourly sweep.
 
@@ -23,7 +24,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.buying.models import Auction, Marketplace
-from apps.buying.services import bstock_calls, scraper, sweep_upsert
+from apps.buying.services import bstock_calls, price_now, scraper, sweep_upsert
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +77,11 @@ def run_tick() -> dict[str, Any]:
         except Exception as e:  # noqa: BLE001 - the search part is already saved
             logger.exception('Quick check watch poll failed')
             watch = {'error': str(e)}
+    priced = 0
+    try:
+        priced = price_now.read_buy_now()
+    except Exception:  # noqa: BLE001 - the next check asks again
+        logger.exception('Quick check Buy Now prices failed')
     closed_n = pipeline.close_ended_auctions()
     if new_ids:
         _value_new(new_ids)
@@ -88,6 +94,7 @@ def run_tick() -> dict[str, Any]:
         'updated': result['updated'],
         'new_ids': new_ids,
         'buy_now_live': Auction.objects.filter(pk__in=result['auction_ids'], buy_now_ends_at__gt=timezone.now()).count(),
+        'buy_now_priced': priced,
         'watch_polled': watch.get('polled', 0),
         'closed_ended': closed_n,
         'http_ms': round(ms),

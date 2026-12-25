@@ -2,12 +2,13 @@
 
 B-Stock's order-process manifest API only returns full manifests to a logged-in buyer
 (anonymous callers get the same first 10 lines on every page). The superuser hands the app
-their ~1-hour login token from the daily "Pull B-Stock manifests" routine and taps Pull; a
+their ~1-hour login token (Buying > Auctions, B-Stock, Send login), which starts the buying round; a
 ``ManifestPullJob`` then walks a shortlist fixed at its first run (ending soon, no manifest
 yet, watchlisted and high priority first) and saves rows the same way valuation reads a CSV
 upload.
 
-Only a Pull starts a job, and only one job is live at a time. It runs in a background thread
+Only the buying round (``daily_buying``, 2026-12-24: it gives the Auctions page's own list), a Get manifest tap or
+the Pull button of the old routine starts a job, and only one job is live at a time. It runs in a background thread
 right after the request that asks for it. The ``pull_shortlist_manifests`` command
 (Scheduler, every 10 minutes) only resumes a job whose thread died; it never starts one, so a
 handed-over login pulls what the owner asked for and no more.
@@ -950,10 +951,12 @@ def _start_thread(job_id: int) -> None:
 
 
 def start_job(
-    *, user=None, background: bool = True, kind: str = ManifestPullJob.KIND_SHORTLIST
+    *, user=None, background: bool = True, kind: str = ManifestPullJob.KIND_SHORTLIST,
+    auction_ids: list[int] | None = None,
 ) -> ManifestPullJob:
     """
-    Start a pull, resume one whose runner died, or return the one already running.
+    Start a pull, resume one whose runner died, or return the one already running. ``auction_ids`` is the
+    list a new job works through (none = the shortlist, fixed when it first runs).
 
     Serialized with an advisory lock so two taps (desk and phone) never make two jobs.
     ``background=False`` leaves the job for the caller to ``run_job``. ``kind`` is used only when a
@@ -970,7 +973,8 @@ def start_job(
         )
         if live is not None and not ManifestPullJob.objects.filter(pk=live.pk).filter(_claimable_q(now)).exists():
             return live
-        job = live or ManifestPullJob.objects.create(requested_by=user, kind=kind)
+        ids = list(auction_ids or [])
+        job = live or ManifestPullJob.objects.create(requested_by=user, kind=kind, auction_ids=ids, total=len(ids))
         if background:
             transaction.on_commit(lambda: _start_thread(job.pk))
     return job
@@ -1031,7 +1035,9 @@ def prune_auto_manifests(now=None, *, limit: int = 100) -> int:
             manifest_source=Auction.MANIFEST_SOURCE_AUTO,
             end_time__lt=now - PRUNE_AUTO_AFTER,
         )
-        .exclude(Exists(WatchlistEntry.objects.filter(auction_id=OuterRef('pk'))))
+        .exclude(Exists(
+            WatchlistEntry.objects.filter(auction_id=OuterRef('pk')).exclude(status=WatchlistEntry.STATUS_PASSED)
+        ))
         .exclude(Exists(Outcome.objects.filter(auction_id=OuterRef('pk'))))
         .values_list('pk', flat=True)[:limit]
     )

@@ -38,6 +38,22 @@ def origin_from_listing(raw: dict[str, Any]) -> tuple[str, str]:
     return label[:120], zip_code
 
 
+def buy_now_fields(rows: list[Any]) -> dict[str, int]:
+    """How many listings say something in each Buy Now field, under whatever name: {} = none do.
+
+    For the hourly job's log: since 2026-11-24 search sends the Buy Now flag and the window without a price, so it shows
+    when one comes back, under whatever name. Until then ``price_now.read_buy_now`` gets it from auction state.
+    """
+    out: dict[str, int] = {}
+    for raw in rows:
+        for name, value in (raw.items() if isinstance(raw, dict) else ()):
+            low = name.lower()
+            off = not value or (isinstance(value, dict) and value.get('enabled') is False)
+            if 'buy' in low and 'buyer' not in low and not off:
+                out[name] = out.get(name, 0) + 1
+    return out
+
+
 def _first(raw: dict[str, Any], *keys: str) -> Any:
     for k in keys:
         if k in raw and raw[k] is not None and raw[k] != '':
@@ -241,16 +257,23 @@ def map_listing_raw_to_auction_fields(
         _first(raw, 'buyNowPrice', 'binPrice', 'buyNowAmount')
     )
     buy_now_ends_at = None
-    if raw.get('buyNow') is True:
+    # A flag in search, an object with its own price in auction state: read either shape here.
+    offer = raw.get('buyNow')
+    shape = offer if isinstance(offer, dict) else {}
+    if offer is True or (shape and shape.get('enabled') is not False):
         # Search sends Buy Now as a flag. While its window is open (before buyNowEndTime, when
         # bidding starts) the shown price, winningBidAmount, IS the Buy Now price, not a bid:
-        # 11 of 11 lots matched auction state buyNow.price on 2026-11-05. After the window it is
-        # a real bid again, so it is read as Buy Now only inside the window, with no bids.
-        buy_now_ends_at = _parse_end_time({'endTime': raw.get('buyNowEndTime')})
+        # 11 of 11 lots matched auction state buyNow.price on 2026-11-05. (Empty since 2026-11-24:
+        # price_now.read_buy_now asks auction state.) After the window it is a real bid again, so
+        # it is read as Buy Now only inside the window, with no bids.
+        buy_now_ends_at = _parse_end_time(
+            {'endTime': raw.get('buyNowEndTime') or _first(shape, 'buyNowEndTime', 'endTime', 'endsAt')}
+        )
         bids = _to_int(_first(raw, 'numberOfBids', 'bidCount'))
         if buy_now_ends_at is not None and buy_now_ends_at > timezone.now() and not bids:
             if buy_now_price is None:
-                buy_now_price = current_price
+                own = _price_to_dollars(_first(shape, 'price', 'amount'))
+                buy_now_price = current_price if own is None else own
             current_price = None  # no bid yet: the lot opens for bids at its start price
     bid_count = _to_int(_first(raw, 'bidCount', 'bids', 'numberOfBids'))
 

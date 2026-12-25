@@ -48,9 +48,9 @@ Every page exists to support a **user decision or action**. Elements must either
 
 ### List page (auction list, inventory, orders)
 
-Title + filter chips, then DataGrid (desktop) or card list (mobile). Filters use chip toggle pattern. Summary counts above the grid when applicable. **Buying active auctions (v2.18.2):** pagination sits **with the results** (header row), not only at the bottom; filters use a **two-column** layout (marketplace + attribute rows with **Clear** / **All** / per-row Clear; category need uses **ABA** rhythm). See **Buying — active auctions list & detail** below.
+Title + filter chips, then DataGrid (desktop) or card list (mobile). Filters use chip toggle pattern. Summary counts above the grid when applicable. Buying > Auctions (rebuilt 2026-12-25) keeps its filters in the app's top bar and has no pages: [`frontend.md`](frontend.md) § Auctions.
 
-### Buying — active auctions list & detail (v2.18.2)
+### Buying — active auctions list & detail (v2.18.2; these pages were replaced on 2026-12-25, Dash #320: kept as the source of the patterns, not of today's screens)
 
 **List — snappy interactions:** Watchlist, thumbs, and archive update the **row optimistically** via React Query; the app **does not** invalidate the full auction list query on every toggle, so the grid stays stable without a refetch spinner. List hooks use **`refetchOnMount: false`** and **`staleTime`** so revisiting the page after local actions does not flash a useless refetch. **Single-row archive** uses a **2 second** grace period: the row can leave the list immediately (optimistic removal) and the user can **cancel** from the same archive control; a short progress ring indicates pending POST.
 
@@ -247,6 +247,8 @@ Style empty dashes in normal-weight `body2` typography. Never italic, never a di
 
 ## Component Patterns (Implemented v2.15.0)
 
+These cards were on the old lot page, which Dash #320 replaced on 2026-12-25. Kept as patterns; the files are gone. Today's page: [`frontend.md`](frontend.md) § Auctions.
+
 ### Urgency Strip (`AuctionUrgencyStrip`)
 
 Full-width `Paper variant="outlined"` between action row and analysis grid. Contains ONLY real-time changing data:
@@ -353,7 +355,7 @@ Static reference card. Notable patterns:
 
 ---
 
-## Implementation Status (v2.15.0)
+## Implementation Status (v2.15.0; the old lot page, gone since 2026-12-25)
 
 | Spec Component | Status | Notes |
 |----------------|--------|-------|

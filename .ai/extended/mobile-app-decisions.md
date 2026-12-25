@@ -36,7 +36,7 @@ Step 1 of the "Mobile app" project (#66 audit + design → #67 organize desktop 
 |---|---|---|---|
 | Dashboard | Store · My day | | |
 | HR | Requests · Schedule · People · More | Hiring, Onboarding, Check-ins, Supplies | Time & payroll, Permissions, Jobs, Emails, Payroll deductions |
-| Buying | Today's best · Auctions · Watchlist · More | Orders, Vendors, Report cards | Preprocessing, new order, manifest upload |
+| Buying | Auctions · Vendors · Orders · More | Grok Bot, Estimate Profit, Report cards | Preprocessing, new order, manifest upload |
 | Processing | Receive · Scan item · To Restoration | | Full processing, order table, Close PO |
 | Restoration | Overview · Bench · List · Parts | | |
 | Inventory | Search · Count · Fix-it · More | Review, Tag errors | Inventories |
@@ -66,7 +66,7 @@ Step 3. Drafted overnight from the decisions above and the #67 menus (live in v2
 ### The apps
 | Key | App | Bar after Home | In More | On a computer |
 |---|---|---|---|---|
-| 1 | Buying | Estimate Profit · Vendors · Orders · More | Today's best, Auctions, Watchlist, Report cards | Preprocessing |
+| 1 | Buying | Auctions · Vendors · Orders · More | Grok Bot, Estimate Profit, Report cards | Preprocessing |
 | 2 | Processing | Receiving · Scan item · Send to Restoration · More | Restoration (shortcut), Search | Processing (full), the order table, Close PO |
 | 3 | Restoration | Overview · Bench · Parts Requests · More | Restoration list, Search | |
 | 4 | Retail | Find · Join QR · Run count · More | Scan (member QR), Search, Transactions, Customers, Quick reprice, Review, Tag errors; Managers: Command Center | Register, Test terminal, Printables, Drawers, Returns until the Retail redesign removes it; Managers: Cash Drops, POS setup, Thrift+, Inventories |
@@ -78,7 +78,7 @@ Step 3. Drafted overnight from the decisions above and the #67 menus (live in v2
 | 0 | HR | Requests · Schedule · Profile · More | HR Admin (managers): Staff, Applicants, Interviews, Onboarding, Check-ins | HR Admin: Permissions, Departments, Shifts, Time & payroll, Payroll deductions, Jobs & careers page, Emails, HR documents |
 
 Notes:
-- **Buying** leads with Estimate Profit and Vendors, the tools Bill uses; the auction pages sit in More. (guessed, from "Buying workspace distrust")
+- **Buying** leads with Auctions since the rebuild of 2026-12-25 (Dash #320): on a phone the first screen of a lot is the clock, the price and his max. Estimate Profit moved to Legacy.
 - **Retail** carries all of Thrift+ Staff's screens: Find (which already holds Finalize and Members), Join QR and Scan; its Me is Profile on Home and the floor's inventory pages; the register stays on the register computer (decision 9). Its bar is final only after the Retail redesign (#71, #72, #70) ships; Returns and Drawers drop out then.
 - **Studios** carries Social Studio's screens (Post, Photos, Scan, Schedule). Social Studio's installed icon lands on Studios → Post. Thrift+ Staff's lands on Retail → Find (decision 1).
 - **Keys** is a manager page (owner and Admins), so it sits in More; everyone else sees Facilities as Supplies alone, with no More button.

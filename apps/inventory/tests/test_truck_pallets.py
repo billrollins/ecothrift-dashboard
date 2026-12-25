@@ -70,6 +70,20 @@ class TruckPalletBase(TestCase):
 
 
 class SeedAndMatchTests(TruckPalletBase):
+    def test_a_lot_number_in_the_pallet_column_is_not_a_pallet(self):
+        """Costco's manifest repeats the lot number in its Pallet ID column on every line."""
+        order, _ = self._order(pallet_ids=('OWA-7219704', 'OWA-7219704'), pallet_count=3)
+        for row in ManifestRow.objects.filter(purchase_order=order):
+            ManifestRow.objects.filter(pk=row.pk).update(tracking={**row.tracking, 'lot_id': 'OWA-7219704'})
+        pallets = ensure_truck_pallets(order)
+        self.assertEqual([(p.number, p.code, p.from_manifest) for p in pallets],
+                         [(1, '', False), (2, '', False), (3, '', False)])
+        ledger = pallet_ledger(order)
+        self.assertEqual(ledger['running_basis'], 'no_manifest_pallet_ids')
+        # A real pallet id beside a lot number still names the pallet (Target, Wayfair, Walmart).
+        ManifestRow.objects.filter(purchase_order=order).update(tracking={'lot_id': 'IRC-1', 'pallet_id': 'PTBM79035'})
+        self.assertEqual([p.code for p in ensure_truck_pallets(order)], ['PTBM79035', '', ''])
+
     def test_pallets_seeded_from_manifest_ids_in_order(self):
         order, _ = self._order()
         pallets = ensure_truck_pallets(order)

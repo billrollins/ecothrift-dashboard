@@ -73,10 +73,10 @@ AREA_BY_ID = {a.id: a for a in AREAS}
 
 ITEMS: tuple[Item, ...] = (
     # ── Buying ───────────────────────────────────────────────────────────
-    Item('buying:browse', 'buying', VIEW, 'See auctions, watchlist, report cards, vendors and orders'),
-    Item('buying.thumbs:write', 'buying', WORK, 'Thumbs-up, wishlist and notes on auctions'),
+    Item('buying:browse', 'buying', VIEW, 'See auctions, report cards, vendors and orders'),
+    Item('buying.thumbs:write', 'buying', WORK, 'Watch, pass, set a max and add notes and manifests on auctions'),
     Item('buying.orders:write', 'buying', WORK, 'Create and edit orders, vendors and manifests'),
-    Item('buying.wins:record', 'buying', MANAGE, 'Record a win and make its order', ('buying/auctions/*/won/',)),
+    Item('buying.wins:record', 'buying', MANAGE, 'Record a win', ('buying/auctions/*/won/',)),
     Item('buying.purchase', 'buying', FULL, 'Purchaser: B-Stock sign-in, manifest pulls, shipping quotes and nags',
          ('buying/bstock-login/', 'buying/manifest-pulls/', 'buying/nags/', 'buying/auctions/*/shipping-quote/')),
     Item('buying.valuation:override', 'buying', FULL, 'Change valuation inputs and category goals',

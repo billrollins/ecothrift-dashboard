@@ -7,14 +7,13 @@ import time
 from django.core.management.base import BaseCommand
 
 from apps.buying.models import Auction
-from apps.buying.services import manifest_requests, scraper
+from apps.buying.services import live_lots, manifest_requests, scraper
 from apps.buying.services.bstock_token_store import current_token
 from apps.buying.services.buying_settings import get_manifest_pull_max_per_run
 from apps.buying.services.manifest_pull import (
     prune_auto_manifests,
     pull_manifest_for_auction,
     resume_claimable_jobs,
-    shortlist_queryset,
 )
 
 
@@ -22,8 +21,8 @@ class Command(BaseCommand):
     help = (
         'Heroku Scheduler, every 10 minutes. Resumes a manifest pull job whose thread died '
         '(a queued job, or a running one that has gone silent) and fails it when the B-Stock '
-        'login handed over from the "Pull B-Stock manifests" routine has run out. Never starts '
-        'a new pull: only the routine\'s Pull button does. Also prunes auto-pulled rows for '
+        'login the owner sent has run out. Never starts a new pull: the daily buying round, Get '
+        'manifest and the routine\'s Pull button do. Also prunes auto-pulled rows for '
         'auctions that ended two weeks ago and were not won or bid on.'
     )
 
@@ -77,7 +76,7 @@ class Command(BaseCommand):
 
     def _pull_one(self, auction_id: int) -> None:
         if not current_token():
-            self.stdout.write('No B-Stock login. Hand one over from the "Pull B-Stock manifests" routine.')
+            self.stdout.write('No B-Stock login. Send one from Buying > Auctions (B-Stock, Send login).')
             return
         auction = Auction.objects.select_related('marketplace').get(pk=auction_id)
         try:
@@ -90,11 +89,7 @@ class Command(BaseCommand):
 
     def _print_shortlist(self):
         cap = get_manifest_pull_max_per_run()
-        total = shortlist_queryset().count()
-        self.stdout.write(f'A Pull now would take {min(cap, total)} of {total} (cap {cap}):')
-        for a in shortlist_queryset()[:cap]:
-            watch = 'watch' if a.on_watchlist else '     '
-            self.stdout.write(
-                f'{a.pk:>8}  {watch}  p={a.priority or "-":>2}  ends {a.end_time:%m-%d %H:%M}  '
-                f'{a.marketplace.slug:<10} {a.title[:70]}'
-            )
+        lots = [r for r in live_lots.manifests_wanted() if r['can_pull']]
+        self.stdout.write(f'A Pull now would take {min(cap, len(lots))} of {len(lots)} (cap {cap}):')
+        for r in lots[:cap]:
+            self.stdout.write(f"{r['id']:>8}  {'mine' if r['mine'] else '    '}  ends {r['ends'][5:16]}  {r['seller_slug']:<10} {r['title'][:70]}")

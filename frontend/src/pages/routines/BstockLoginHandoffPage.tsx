@@ -37,9 +37,10 @@ function expiryLabel(token: string): string | null {
  *
  * One tap (Dash #76): when the owner is signed in here, the login is sent by
  * itself, then this tab closes (or shows the page he came from). Cost, stated:
- * any page that opens this link with a B-Stock login could swap in that login;
- * it only changes whose B-Stock account pulls manifests into our Dash and reads
- * nothing of ours. The server still takes only a clean, unexpired B-Stock JWT.
+ * any page that opens this link with a B-Stock login could swap in that login.
+ * A login starts the whole buying round (Dash #320), so that account's orders
+ * would come in as our POs; it reads nothing of ours. The server still takes
+ * only a clean, unexpired B-Stock JWT.
  * The tab the owner started from hears about it and refreshes.
  */
 export default function BstockLoginHandoffPage() {
@@ -58,9 +59,9 @@ export default function BstockLoginHandoffPage() {
     if (token && user && !isOwner) clearPendingBstockToken();
   }, [token, user, isOwner]);
 
-  // The routine is usually still open in the tab the owner came from: go back to it rather
-  // than open a second copy here. Browsers only close tabs a script opened; if this one
-  // stays open, show the routine in it instead.
+  // The page the owner came from (Auctions, the routine) is usually still open in its tab: go
+  // back to it rather than open a second copy here. Browsers only close tabs a script opened;
+  // if this one stays open, show that page in it instead.
   function openHere() {
     navigate(bstockReturnPath(), { replace: true });
   }
@@ -116,16 +117,16 @@ export default function BstockLoginHandoffPage() {
     body = (
       <>
         <Alert severity="info">
-          This tab could not close itself. Switch back to the routine tab, or open the routine here.
+          This tab could not close itself. Go back to the Dash tab, or open it here.
         </Alert>
-        <Button variant="contained" onClick={openHere}>Open the routine here</Button>
+        <Button variant="contained" onClick={openHere}>Open it here</Button>
       </>
     );
   } else if (!token && phase.kind !== 'sent') {
     body = (
       <>
         <Alert severity="info">Nothing to send. Open B-Stock, then tap the Send to Eco-Thrift bookmark.</Alert>
-        <Button variant="contained" onClick={back}>Back to the routine</Button>
+        <Button variant="contained" onClick={back}>Back</Button>
       </>
     );
   } else if (!isOwner) {
@@ -144,8 +145,8 @@ export default function BstockLoginHandoffPage() {
           {phase.kind === 'sending' ? 'Sending your B-Stock login…' : 'Send this B-Stock login?'}
         </Typography>
         <Typography color="text.secondary">
-          The app uses it to pull manifests for you{expires ? ` until about ${expires}` : ''}. Only send one you just
-          took from B-Stock yourself.
+          Dash uses it{expires ? ` until about ${expires}` : ''} to read your orders, make the POs, and get manifests,
+          freight quotes and Costco lots. Only send one you just took from B-Stock yourself.
         </Typography>
         <Stack direction="row" spacing={1} justifyContent="center">
           <Button variant="outlined" onClick={cancel} disabled={phase.kind === 'sending'}>Cancel</Button>
@@ -160,11 +161,11 @@ export default function BstockLoginHandoffPage() {
       <>
         <Alert severity="success" role="status">B-Stock connected · {phase.minutes}.</Alert>
         <Typography color="text.secondary">
-          Close this tab and go back to the routine. It already knows.
+          Close this tab and go back to Dash. It already knows.
         </Typography>
         <Stack direction="row" spacing={1} justifyContent="center">
           <Button variant="contained" onClick={closeTab}>Close this tab</Button>
-          <Button variant="outlined" onClick={openHere}>Open the routine here</Button>
+          <Button variant="outlined" onClick={openHere}>Open it here</Button>
         </Stack>
       </>
     );
@@ -172,7 +173,7 @@ export default function BstockLoginHandoffPage() {
     body = (
       <>
         <Alert severity="error">{phase.message}</Alert>
-        <Button variant="contained" onClick={back}>Back to the routine</Button>
+        <Button variant="contained" onClick={back}>Back</Button>
       </>
     );
   } else {

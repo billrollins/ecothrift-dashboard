@@ -28,7 +28,7 @@ from django.db import transaction
 from django.db.models import Avg, Count, DurationField, ExpressionWrapper, F, Q, Sum
 from django.utils import timezone
 
-from apps.buying.models import Auction, ManifestRow, Outcome, WatchlistEntry
+from apps.buying.models import Auction, LotReview, ManifestRow, Outcome, WatchlistEntry
 from apps.buying.services.condition import (
     DAMAGED,
     LIKE_NEW,
@@ -112,10 +112,17 @@ def _known_header_order(vendor: Vendor | None, headers: list[str]) -> list[str] 
 
 
 def manifest_csv(auction: Auction, vendor: Vendor | None = None) -> bytes | None:
-    """The auction's manifest as B-Stock sent it (original columns), or None without lines."""
+    """
+    The auction's manifest in B-Stock's columns, or None without lines: the file's own when he dropped it;
+    lines Dash pulled itself are API records, so they are written like a B-Stock CSV.
+    """
     rows = list(ManifestRow.objects.filter(auction=auction).order_by('row_number').values_list('raw_data', flat=True))
     if not rows:
         return None
+    if auction.manifest_source == Auction.MANIFEST_SOURCE_AUTO:
+        from apps.buying.services.bstock_orders import manifest_csv_from_items
+
+        return manifest_csv_from_items([raw or {} for raw in rows], auction.lot_id or auction.external_id)[0]
     headers: list[str] = []
     for raw in rows:
         for key in (raw or {}).keys():
@@ -144,9 +151,25 @@ def _manifest_units_and_retail(auction: Auction) -> tuple[int, Decimal]:
     return units, retail
 
 
+def _page_numbers(auction: Auction) -> dict[str, Any]:
+    """What the Auctions page said of the lot: rates and lines move on, so it cannot be worked out again later."""
+    from apps.buying.services import live_lots
+
+    try:
+        row = live_lots.row_of(auction)
+    except Exception:  # noqa: BLE001 - a win is recorded whatever the page thinks of it
+        logger.exception('won lot %s: the page numbers were not kept', auction.pk)
+        return {}
+    return {k: row[k] for k in ('brings', 'max', 'my_max', 'freight', 'freight_basis', 'rough')}
+
+
 def prediction_snapshot(auction: Auction) -> dict[str, Any]:
     summary = auction.manifest_analysis if isinstance(auction.manifest_analysis, dict) else {}
+    # The Auctions page's own number (every manifest line at its price), when the lot was priced.
+    sells_for = LotReview.objects.filter(auction=auction, sells_for__isnull=False).values_list('sells_for', flat=True).first()
     return {
+        **_page_numbers(auction),
+        'sells_for': str(sells_for) if sells_for is not None else None,
         'captured_at': timezone.now().isoformat(),
         'estimated_revenue': str(auction.estimated_revenue) if auction.estimated_revenue is not None else None,
         'est_profit': str(auction.est_profit) if auction.est_profit is not None else None,
@@ -246,6 +269,52 @@ def mark_won(
     return po
 
 
+def link_order(po: PurchaseOrder, *, lot_id: str = '', listing_id: str = '') -> Auction | None:
+    """
+    The lot a B-Stock order won, marked won and tied to its PO, so the Auctions page and the report cards know it.
+    None when Dash has no such lot or it already has a PO. Money comes from the PO; a result already recorded stays.
+    """
+    q = Q()
+    if lot_id:
+        q |= Q(lot_id=lot_id)
+    if listing_id:
+        q |= Q(external_id=listing_id)
+    if not q or po.buying_auctions.exists():
+        return None
+    auction = Auction.objects.filter(q, purchase_order__isnull=True).order_by('-pk').first()
+    if auction is None:
+        return None
+    money = {
+        'hammer_price': po.purchase_cost, 'fees': po.fees, 'shipping_cost': po.shipping_cost,
+        'total_cost': po.total_cost, 'win': True,
+    }
+    now = timezone.now()
+    won_at = auction.end_time if auction.end_time and auction.end_time < now else now
+    with transaction.atomic():
+        auction.purchase_order = po
+        auction.save(update_fields=['purchase_order'])
+        outcome, new = Outcome.objects.get_or_create(
+            auction=auction, defaults={**money, 'captured_at': won_at, 'prediction': prediction_snapshot(auction)},
+        )
+        if not new and outcome.total_cost is None:  # he tapped Won before the order came in
+            Outcome.objects.filter(pk=outcome.pk).update(**money)
+        WatchlistEntry.objects.filter(auction=auction).update(status='won')
+    return auction
+
+
+def record_win(auction: Auction, *, hammer_price: Decimal | None = None) -> Outcome:
+    """He says it was won. No PO here: the B-Stock order brings it (``link_order`` ties the two and fills the money)."""
+    outcome, _ = Outcome.objects.update_or_create(
+        auction=auction,
+        defaults={
+            'win': True, 'hammer_price': hammer_price, 'captured_at': timezone.now(),
+            'prediction': prediction_snapshot(auction),
+        },
+    )
+    WatchlistEntry.objects.filter(auction=auction).update(status='won')
+    return outcome
+
+
 def mark_lost(auction: Auction, *, hammer_price: Decimal | None = None) -> Outcome:
     """Record a loss (and the closing price when known), for price-target checks."""
     outcome, _ = Outcome.objects.update_or_create(
@@ -284,14 +353,21 @@ def report_card(auction: Auction) -> dict[str, Any] | None:
     )
     revenue = agg['revenue'] or Decimal('0')
     cost = po.total_cost or (outcome.total_cost if outcome else None) or Decimal('0')
-    predicted_revenue = Decimal(predicted['estimated_revenue']) if predicted.get('estimated_revenue') else None
+    estimate = Decimal(predicted['estimated_revenue']) if predicted.get('estimated_revenue') else None
+    # What he bought it on: the Auctions page's own number since 2026-12-25, when it came from the manifest.
+    brings = predicted.get('brings') if predicted.get('rough') is False else None
+    promised = Decimal(str(brings)).quantize(CENT) if brings else estimate
+
+    def against(said: Decimal | None) -> float | None:
+        return round(float(revenue / said * 100), 1) if said and said > 0 else None
+
     days = agg['days']
     return {
         'purchase_order_id': po.pk,
         'order_number': po.order_number,
         'po_status': po.status,
         'predicted': {
-            'revenue': predicted.get('estimated_revenue'),
+            'revenue': str(promised) if promised is not None else None,
             'profit': predicted.get('est_profit'),
             'days_to_sell': predicted.get('days_to_sell'),
             'units': predicted.get('units'),
@@ -306,9 +382,8 @@ def report_card(auction: Auction) -> dict[str, Any] | None:
             'avg_days_to_sell': max(int(days / timedelta(days=1)), 0) if days is not None else None,
             'sell_through_pct': round(agg['sold'] / agg['items'] * 100, 1) if agg['items'] else None,
         },
-        'revenue_vs_predicted_pct': (
-            round(float(revenue / predicted_revenue * 100), 1) if predicted_revenue and predicted_revenue > 0 else None
-        ),
+        'revenue_vs_predicted_pct': against(promised),
+        'revenue_vs_estimate_pct': against(estimate),  # the old valuation's, which ``calibration`` tunes
         'cost': str(cost),
     }
 
@@ -324,11 +399,11 @@ def calibration(*, min_age_days: int = 90, min_sold_pct: float = 50.0) -> dict[s
         purchase_order__isnull=False, purchase_order__ordered_date__lte=cutoff,
     ).select_related('purchase_order', 'outcome'):
         card = report_card(auction)
-        if not card or card['revenue_vs_predicted_pct'] is None:
+        if not card or card['revenue_vs_estimate_pct'] is None:
             continue
         if (card['actual']['sell_through_pct'] or 0) < min_sold_pct:
             continue
-        ratios.append(card['revenue_vs_predicted_pct'] / 100)
+        ratios.append(card['revenue_vs_estimate_pct'] / 100)
     return {
         'trucks': len(ratios),
         'median_ratio': round(median(ratios), 3) if ratios else None,

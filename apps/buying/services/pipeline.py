@@ -27,10 +27,14 @@ from apps.buying.services.listing_mapping import (
     _price_to_dollars,
     _to_int,
     apply_closed_inference,
+    buy_now_fields,
     map_listing_raw_to_auction_fields,
 )
 
 logger = logging.getLogger(__name__)
+
+# What a current bid would be called in an auction-state answer. The anonymous one has none of them.
+STATE_PRICE = ('winningBidAmount', 'currentPrice', 'currentBid', 'highBid', 'price')
 
 
 def merge_auction_state_into_fields(
@@ -51,14 +55,7 @@ def merge_auction_state_into_fields(
     aid = _first(state, 'auctionId', 'id', '_id')
     if aid is not None:
         fields['auction_ext_id'] = str(aid)[:64]
-    cp = _first(
-        state,
-        'winningBidAmount',
-        'currentPrice',
-        'currentBid',
-        'highBid',
-        'price',
-    )
+    cp = _first(state, *STATE_PRICE)
     if cp is not None:
         d = _price_to_dollars(cp)
         if d is not None:
@@ -68,6 +65,10 @@ def merge_auction_state_into_fields(
         d = _price_to_dollars(sp)
         if d is not None:
             fields['starting_price'] = d
+    nb = _price_to_dollars(_first(state, 'nextMinBidAmount'))
+    if nb is not None:
+        fields['next_bid'] = nb
+        fields['next_bid_at'] = timezone.now()
     bn = _first(state, 'buyNowPrice', 'buyItNowPrice', 'binPrice')
     if bn is None and isinstance(state.get('buyNow'), dict) and state['buyNow'].get('enabled') is not False:
         bn = _first(state['buyNow'], 'price', 'amount')
@@ -96,6 +97,12 @@ def merge_auction_state_into_fields(
         fields['status'] = Auction.STATUS_CANCELLED
     elif state.get('closed') is True:
         fields['status'] = Auction.STATUS_CLOSED
+
+
+def _price_read_at(auction: Auction, state: dict[str, Any], now: datetime) -> datetime:
+    """When the price was read: now only if this answer has one (anonymous auction state has none). The closing-price
+    model and Grok's files go by it."""
+    return now if _first(state, *STATE_PRICE) is not None else auction.last_updated_at or now
 
 
 def run_discovery(
@@ -362,6 +369,7 @@ def run_discovery(
         'inserted': inserted,
         'updated': updated,
         'closed_ended': closed_n,
+        'buy_now_fields': buy_now_fields([row for b in batches_http for row in b.rows]),
     }
 
 
@@ -402,6 +410,8 @@ def _auction_to_merge_fields(auction: Auction) -> dict[str, Any]:
         'total_retail_value': auction.total_retail_value,
         'current_price': auction.current_price,
         'starting_price': auction.starting_price,
+        'next_bid': auction.next_bid,
+        'next_bid_at': auction.next_bid_at,
         'buy_now_price': auction.buy_now_price,
         'bid_count': auction.bid_count,
         'time_remaining_seconds': auction.time_remaining_seconds,
@@ -428,6 +438,8 @@ def _apply_merge_fields_to_auction(auction: Auction, fields: dict[str, Any], now
         'total_retail_value',
         'current_price',
         'starting_price',
+        'next_bid',
+        'next_bid_at',
         'buy_now_price',
         'bid_count',
         'time_remaining_seconds',
@@ -454,6 +466,8 @@ def _apply_merge_fields_to_auction(auction: Auction, fields: dict[str, Any], now
                 'total_retail_value',
                 'current_price',
                 'starting_price',
+                'next_bid',
+                'next_bid_at',
                 'buy_now_price',
                 'bid_count',
                 'time_remaining_seconds',
@@ -483,6 +497,7 @@ def run_watch_poll(
     qs = (
         Auction.objects.filter(watchlist_entry__isnull=False)
         .filter(archived_at__isnull=True)
+        .exclude(watchlist_entry__status=WatchlistEntry.STATUS_PASSED)
         .exclude(listing_type__iexact=Auction.LISTING_TYPE_CONTRACT)
         .exclude(status__in=[Auction.STATUS_CLOSED, Auction.STATUS_CANCELLED])
         .select_related('watchlist_entry', 'marketplace')
@@ -545,7 +560,7 @@ def run_watch_poll(
             merge_auction_state_into_fields(fields, state)
             apply_closed_inference(fields, now)
             with transaction.atomic():
-                _apply_merge_fields_to_auction(auction, fields, now)
+                _apply_merge_fields_to_auction(auction, fields, _price_read_at(auction, state, now))
                 AuctionSnapshot.objects.create(
                     auction=auction,
                     price=fields.get('current_price'),
@@ -600,7 +615,7 @@ def refresh_auction_from_bstock(auction: Auction) -> dict[str, Any]:
     merge_auction_state_into_fields(fields, state)
     apply_closed_inference(fields, now)
     with transaction.atomic():
-        _apply_merge_fields_to_auction(auction, fields, now)
+        _apply_merge_fields_to_auction(auction, fields, _price_read_at(auction, state, now))
         AuctionSnapshot.objects.create(
             auction=auction,
             price=fields.get('current_price'),
@@ -615,6 +630,31 @@ def refresh_auction_from_bstock(auction: Auction) -> dict[str, Any]:
         shrink_global=valuation_mod.get_global_shrinkage(),
     )
     return {'ok': True}
+
+
+# Past the end Dash knew, a lot is open until B-Stock says closed or this has gone by: a late bid moves the end.
+STATE_GRACE = timedelta(minutes=2)
+
+
+def refresh_states(lots: list[Auction], *, timeout: int = 30, background: bool = False) -> int:
+    """
+    Public auction state of these lots, one call for 25: least next bid, end time, closed, Buy Now price. It has no
+    current bid, so no snapshot is taken and the price keeps its age.
+    """
+    states = scraper.get_auction_states_batch([a.external_id for a in lots], timeout=timeout, background=background)
+    now = timezone.now()
+    n = 0
+    for auction in lots:
+        state = states.get(auction.external_id.strip())
+        if not state:
+            continue
+        auction.refresh_from_db()  # the search just before this wrote the price
+        fields = _auction_to_merge_fields(auction)
+        merge_auction_state_into_fields(fields, state)
+        apply_closed_inference(fields, now, grace=STATE_GRACE)
+        _apply_merge_fields_to_auction(auction, fields, _price_read_at(auction, state, now))
+        n += 1
+    return n
 
 
 def _ensure_origin_miles_for(auction_ids: list[int]) -> None:

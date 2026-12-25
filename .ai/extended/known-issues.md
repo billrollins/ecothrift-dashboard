@@ -1,4 +1,4 @@
-<!-- Last updated: 2026-10-21 (flaky tests made reliable; TARS note lock and slow scanner tests listed) -->
+<!-- Last updated: 2026-12-25 (won lots are tied to their POs; the B-Stock sign-in limit) -->
 # Known issues and live gaps
 
 Load when a task touches one of these areas, or before a ship (docs audit in [`ship.md`](../protocols/ship.md)). Fixed items come off this list.
@@ -15,7 +15,7 @@ Load when a task touches one of these areas, or before a ship (docs audit in [`s
 
 ## Not yet implemented (live gaps)
 
-- No DB link from won **Auction** → **PurchaseOrder**.
+- **B-Stock sign-in:** Dash cannot sign in to B-Stock (the password and code are the owner's). Without the login he sends (it lives about an hour) or Grok's files, the daily buying round adds no orders, Costco lots or manifests, and lots without a manifest stay "~" ([`bstock.md`](bstock.md) § The Auctions page).
 - Email notifications beyond Graph transactional mail (holds, magic links, and password resets are covered).
 - Broad automated test suite (POS and restoration have coverage; most domains do not).
-- Pricing ML model not trained. Buying report cards start empty: only trucks won with "We won it" (v2.104.0+) count, and calibration needs 5 trucks that are 90+ days old and half sold.
+- Pricing ML model not trained. Buying report cards start empty: only trucks tied to the lot they won count (the B-Stock order ties them since 2026-12-25), and calibration needs 5 trucks that are 90+ days old and half sold.

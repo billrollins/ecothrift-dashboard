@@ -43,9 +43,12 @@ _ZERO = Decimal('0')
 
 
 def pallet_code_of(tracking: Any) -> str:
+    """A manifest line's pallet id. Costco's Pallet ID column repeats the lot number on every line, so a pallet id
+    equal to the line's lot id is no pallet id (else the truck gets one pallet named after the lot)."""
     if not isinstance(tracking, dict):
         return ''
-    return str(tracking.get('pallet_id') or '').strip()
+    code = str(tracking.get('pallet_id') or '').strip()
+    return '' if _norm(code) == _norm(str(tracking.get('lot_id') or '')) else code
 
 
 def short_label(code: str) -> str:
@@ -69,10 +72,10 @@ def manifest_pallet_codes(order: PurchaseOrder) -> list[str]:
         ManifestRow.objects.filter(purchase_order=order)
         .exclude(tracking__pallet_id__isnull=True)
         .order_by('row_number')
-        .values_list('tracking__pallet_id', flat=True)
+        .values_list('tracking', flat=True)
     )
-    for raw in rows:
-        code = str(raw or '').strip()
+    for tracking in rows:
+        code = pallet_code_of(tracking)
         if code and _norm(code) not in seen:
             seen[_norm(code)] = code
     return list(seen.values())
@@ -449,7 +452,7 @@ def manifest_line_accounting(order: PurchaseOrder) -> list[dict[str, Any]]:
 
     out = []
     for mr in ManifestRow.objects.filter(purchase_order=order).values(
-        'id', 'row_number', 'quantity', 'unit_retail', 'title', 'tracking__pallet_id',
+        'id', 'row_number', 'quantity', 'unit_retail', 'title', 'tracking',
     ).order_by('row_number'):
         m_units = Decimal(max(0, int(mr['quantity'] or 0)))
         exp = expected.get(mr['id']) or int(m_units)
@@ -461,7 +464,7 @@ def manifest_line_accounting(order: PurchaseOrder) -> list[dict[str, Any]]:
             'manifest_row_id': mr['id'],
             'row_number': mr['row_number'],
             'title': mr['title'] or '',
-            'pallet_code': str(mr['tracking__pallet_id'] or '').strip(),
+            'pallet_code': pallet_code_of(mr['tracking']),
             'unit_retail': unit_retail,
             'manifest_units': m_units,
             'manifest_retail': m_retail,

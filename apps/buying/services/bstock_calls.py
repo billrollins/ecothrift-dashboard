@@ -1,13 +1,13 @@
 """Safe anonymous B-Stock calls (Dash #75): kill switch, cap per hour, back-off, random gaps, call log.
 
-Every anonymous call to a ``*.bstock.com`` API (search, auction state) passes ``check()`` and is
+Every search and auction-state call to B-Stock, signed in (Costco's search) or not, passes ``check()`` and is
 written to ``BStockCall``. Background calls (hourly sweep, quick check) also take ``slot()``: one at a
 time across processes (a Postgres advisory lock), a random gap after the last call, and no retry of
 a 429 in place: a 429 or 403 pauses every call for 5 minutes, doubling to 2 hours while refusals go
-on; one clean answer resets it. Signed-in calls (manifest pull, Costco search) keep their own rules.
+on; one clean answer resets it. The manifest pull and the orders list keep their own rules on top.
 
 Settings (Admin -> Assumptions -> B-Stock calls):
-- ``buying_bstock_calls_off``: the kill switch. True stops every anonymous call.
+- ``buying_bstock_calls_off``: the kill switch. True stops every call.
 - ``buying_bstock_calls_per_hour``: the cap (default 300), counted from the log.
 """
 
@@ -39,6 +39,7 @@ DEFAULT_PER_HOUR = 300
 KIND_SWEEP = 'sweep'
 KIND_QUICK = 'quick'
 KIND_STATE = 'state'
+KIND_PRICE = 'price'  # one seller's search, because a lot of theirs is on screen or about to end
 LOCK_WAIT_SECONDS = 180
 GAP_SECONDS = (4.0, 12.0)
 BACKOFF_FIRST = timedelta(minutes=5)
@@ -61,9 +62,13 @@ def _setting(key: str, default):
         return default
 
 
-def calls_off() -> bool:
-    v = _setting(KEY_OFF, False)
+def is_on(key: str) -> bool:
+    v = _setting(key, False)
     return v is True or str(v).strip().lower() in ('true', '1', 'yes', 'on')
+
+
+def calls_off() -> bool:
+    return is_on(KEY_OFF)
 
 
 def per_hour_cap() -> int:

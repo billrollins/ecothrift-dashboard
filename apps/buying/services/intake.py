@@ -6,7 +6,8 @@ Dash makes no B-Stock call here. Every file is untrusted input:
 - it is saved whole (``IntakeUpload``) before anything is read from it;
 - every field is checked for type and length, and a record that fails is refused with the reason;
 - a file changes only the intake's own rows (``IntakeOrder`` = B-Stock's side of an order). A
-  purchase order is made or changed only on the owner's click (``create_po``, ``apply_to_po``);
+  purchase order is made on the owner's click or, since his 2026-12-24 order, by the daily buying
+  round (``daily_buying``); it is changed only on his click (``create_po``, ``apply_to_po``);
 - loading is idempotent: the same file again changes nothing, and orders are keyed on B-Stock's
   own order number.
 
@@ -36,7 +37,7 @@ from apps.buying.models import Auction, IntakeOrder, IntakeUpload
 from apps.buying.services import bstock_orders
 from apps.buying.services.condition import condition_group
 from apps.buying.services.shipping_formula import pallets_from_text
-from apps.buying.services.won_to_po import PO_CONDITION
+from apps.buying.services.won_to_po import PO_CONDITION, link_order
 from apps.inventory.models import PurchaseOrder, Vendor
 
 logger = logging.getLogger(__name__)
@@ -653,13 +654,13 @@ def bstock_pos() -> list[PurchaseOrder]:
 
 def lots_wanted(limit: int = 40) -> list[dict[str, Any]]:
     """
-    Live lots Dash would like a manifest for (the lots its own pull would pick, and every live lot
-    of a signed-in seller). `needs` is always ["manifest"]: Dash never asks Grok for freight,
-    because no file can give it (a lots file's shipping figure is shown only, never the lot's
-    pallet freight).
+    Live lots Dash would like a manifest for: what the Auctions page wants most (his lots, then the
+    shortlist), then every live lot of a signed-in seller. `needs` is always ["manifest"]: Dash
+    never asks Grok for freight, because no file can give it (a lots file's shipping figure is
+    shown only, never the lot's pallet freight).
     """
     from apps.buying.models import ManifestRow, WatchlistEntry
-    from apps.buying.services.manifest_pull import shortlist_queryset
+    from apps.buying.services.live_lots import manifests_wanted
 
     now = timezone.now()
     out: dict[int, dict[str, Any]] = {}
@@ -675,8 +676,10 @@ def lots_wanted(limit: int = 40) -> list[dict[str, Any]]:
             'needs': [],
         })
 
-    for a in shortlist_queryset(now)[:limit]:
-        row(a)['needs'].append('manifest')
+    ids = [r['id'] for r in manifests_wanted()[:limit]]
+    lots = Auction.objects.select_related('marketplace').in_bulk(ids)
+    for pk in ids:
+        row(lots[pk])['needs'].append('manifest')
     # A signed-in seller's lots come only from Grok's files and carry no B-Stock lot id, so Dash's
     # own shortlist never holds them: every live one with no manifest lines is wanted, watched first.
     signed_in = (
@@ -692,6 +695,7 @@ def lots_wanted(limit: int = 40) -> list[dict[str, Any]]:
             watched=Exists(WatchlistEntry.objects.filter(auction_id=OuterRef('pk'))),
         )
         .filter(has_rows=False)
+        .exclude(watchlist_entry__status=WatchlistEntry.STATUS_PASSED)
         .select_related('marketplace')
         .order_by('-watched', F('priority').desc(nulls_last=True), 'end_time', 'pk')[:limit]
     )
@@ -964,7 +968,11 @@ def _attach_held_manifest(po: PurchaseOrder, order: IntakeOrder, user) -> str:
     except Exception as exc:  # noqa: BLE001 - storage or parse trouble: the PO stays, say why
         logger.exception('Grok intake: manifest for %s did not attach', order.order_number)
         return f'Manifest did not attach: {exc}'
-    units, retail = manifest_totals(header, rows)
+    _set_totals(po, *manifest_totals(header, rows))
+    return ''
+
+
+def _set_totals(po: PurchaseOrder, units: int | None, retail: Decimal | None) -> None:
     fields = []
     if units:
         po.item_count = units
@@ -974,7 +982,6 @@ def _attach_held_manifest(po: PurchaseOrder, order: IntakeOrder, user) -> str:
         fields.append('retail_value')
     if fields:
         po.save(update_fields=fields)
-    return ''
 
 
 def _set_po_facts(po: PurchaseOrder, changes: list[dict[str, str]]) -> None:
@@ -1053,7 +1060,69 @@ def create_po(order_number: str, *, user) -> dict[str, Any]:
     if order.purchase_order_id != po.pk:
         order.purchase_order = po
         order.save(update_fields=['purchase_order'])
+    link_order(po, lot_id=preview.lot_id, listing_id=order.listing_id)
     return {'order_number': number, 'po_id': po.pk, 'skipped': not made, 'manifest_note': note}
+
+
+def attach_held_manifests(*, user) -> list[tuple[str, str]]:
+    """
+    Manifests Grok sent after their order became a PO, onto each open PO that has none (the daily round; on the page
+    it is his click on Update). (order number, '' or why not) for each. Dates and status still wait for his click, and so
+    does a PO with items: a new retail total would rewrite the cost of what was already checked in.
+    """
+    orders = list(IntakeOrder.objects.filter(manifest_upload__isnull=False).select_related('manifest_upload'))
+    pos = _known_po_numbers([o.order_number for o in orders])
+    out = []
+    for order in orders:
+        po = pos.get(order.order_number)
+        if po is None or po.finalized_at or po.status not in (*OPEN_PO_STATUSES, 'delivered') or _po_has_manifest(po):
+            continue
+        if po.items.exists():
+            continue
+        out.append((order.order_number, _attach_held_manifest(po, order, user)))
+    return out
+
+
+def attach_lot_manifests(*, user) -> list[tuple[str, str]]:
+    """
+    The manifest Dash has for the lot an order won (dropped or pulled before it closed), onto its open PO that has none.
+    Only one whose total is the listing's retail: another lot's file would price the whole truck.
+    (order number, '' or why not) for each.
+    """
+    from apps.buying.services.manifest_drop import SAME_RETAIL
+    from apps.buying.services.won_to_po import _manifest_units_and_retail, manifest_csv
+    from apps.inventory.services.intake_test_reset import upload_manifest_from_bytes
+
+    pos = _with_rows(PurchaseOrder.objects.filter(
+        buying_auctions__isnull=False, finalized_at__isnull=True, manifest__isnull=True, items__isnull=True,
+        status__in=(*OPEN_PO_STATUSES, 'delivered'),
+    )).select_related('vendor').distinct()
+    out = []
+    for po in pos:
+        lot = po.buying_auctions.order_by('-pk').first()
+        listed = float(lot.total_retail_value or 0)
+        if _po_has_manifest(po) or listed <= 0:
+            continue
+        units, retail = _manifest_units_and_retail(lot)
+        raw = manifest_csv(lot, po.vendor) if abs(float(retail) - listed) <= listed * SAME_RETAIL else None
+        if raw is None:
+            continue
+        try:
+            upload_manifest_from_bytes(po, filename=f'bstock-{lot.external_id or lot.pk}.csv', raw=raw, uploaded_by=user)
+            _set_totals(po, units, retail)
+            out.append((po.order_number, ''))
+        except Exception as exc:  # noqa: BLE001 - storage trouble: the PO stays, and the round says so
+            logger.exception('intake: lot manifest for %s', po.order_number)
+            out.append((po.order_number, f'Its manifest did not save ({exc}).'))
+    return out
+
+
+def link_lots() -> int:
+    """Orders Grok sent that are POs with no lot yet: tie each to the lot it won. Returns how many."""
+    orders = IntakeOrder.objects.filter(
+        purchase_order__isnull=False, purchase_order__buying_auctions__isnull=True,
+    ).select_related('purchase_order')
+    return sum(link_order(o.purchase_order, lot_id=o.lot_id, listing_id=o.listing_id) is not None for o in orders)
 
 
 def apply_to_po(order_number: str, *, user) -> dict[str, Any]:

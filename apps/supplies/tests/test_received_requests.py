@@ -61,6 +61,7 @@ class Base(TestCase):
 
 class ReceivedTests(Base):
     def test_staff_receive_partial_then_the_rest_with_who_and_when(self):
+        SupplyOrder.objects.update(week_start=timezone.localdate())  # the list shows only the last weeks' orders
         ln = self.line(ordered_at=_at(2026, 10, 27), ordered_by=self.owner)
         c = self.as_(self.staff)
         r = c.get('/api/supplies/receive/')

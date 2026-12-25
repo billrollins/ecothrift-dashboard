@@ -11,12 +11,13 @@ from django.contrib.auth.models import Group
 from django.test import SimpleTestCase, TestCase
 from rest_framework.test import APIClient
 
-from apps.buying.models import Auction, BStockToken
-from apps.buying.services import scraper
+from apps.buying.models import Auction, BStockToken, Marketplace
+from apps.buying.services import bstock_calls, scraper
 from apps.buying.services.bstock_token_store import save_token
-from apps.buying.services.shipping_quote import refresh_shipping_quote
+from apps.buying.services.shipping_quote import refresh_shipping_quote, try_refresh_shipping_quote
 from apps.buying.services.valuation import cost_sources, recompute_auction_valuation
-from apps.buying.tests.test_manifest_pull import _auction, _jwt, _owner, _target
+from apps.buying.tests.test_manifest_pull import _auction, _FakeResponse, _jwt, _owner, _target
+from apps.core.models import AppSetting
 
 User = get_user_model()
 
@@ -135,6 +136,18 @@ class ValuationPrecedenceTests(TestCase):
         self.assertEqual(self.auction.shipping_quote, Decimal('2732.33'))
 
 
+class RefusedQuoteTests(TestCase):
+    def test_a_429_is_one_call_and_pauses_every_b_stock_call(self):
+        """The pull reads a quote after each manifest: a refused one must stop it before the next lot."""
+        lot = _auction(_target(), 'v1')
+        with patch.object(scraper.requests, 'request', return_value=_FakeResponse(429, {'x': 1})) as req, \
+                patch.object(scraper.time, 'sleep') as wait:
+            self.assertIsNone(try_refresh_shipping_quote(lot, bearer='owner-token'))
+        self.assertEqual(req.call_count, 1)
+        wait.assert_not_called()
+        self.assertIsNotNone(bstock_calls.backoff_until())
+
+
 class ShippingQuoteApiTests(TestCase):
     def setUp(self):
         self.owner = _owner()
@@ -164,11 +177,24 @@ class ShippingQuoteApiTests(TestCase):
         self.assertEqual((r.status_code, r.data['code']), (409, 'no_login'))
         fetch.assert_not_called()
 
+    def test_calls_switched_off_or_paused_sends_nothing(self):
+        self._login()
+        bstock_calls.start_backoff()
+        with patch.object(scraper, 'fetch_shipping_quote') as fetch:
+            r = self.client.post(self.url)
+            self.assertEqual((r.status_code, r.data['code']), (409, 'paused'))
+            self.assertIn('Resumes by itself', r.data['detail'])
+            AppSetting.objects.update_or_create(key=bstock_calls.KEY_OFF, defaults={'value': True})
+            self.assertIn('switched off', self.client.post(self.url).data['detail'])
+        fetch.assert_not_called()
+
     def test_quote_is_saved_and_valued(self):
         token = self._login()
         quote = scraper.pick_shipping_quote({'quotes': [_quote()]})
-        with patch.object(scraper, 'fetch_shipping_quote', return_value=quote) as fetch:
+        with patch.object(scraper, 'fetch_shipping_quote', return_value=quote) as fetch, \
+                patch('apps.buying.api_views.clear_live_lots') as fresh:
             r = self.client.post(self.url)
+        fresh.assert_called_once()  # the Auctions page has the new max at once
         self.assertEqual(r.status_code, 200)
         self.assertEqual(fetch.call_args.args[0], 'listing-9')
         self.assertEqual(fetch.call_args.kwargs['bearer'], token)
@@ -305,9 +331,14 @@ class PalletEstimateTests(TestCase):
         self.assertEqual((est['low'], est['high']), (Decimal('1819.20'), Decimal('2728.80')))
 
     def test_ltl_from_distance_and_pallets(self):
-        est = self._estimate(self._lot('l', pallet_count=4, origin_city='Franklin, IN', shipment_type='LTL'))
+        other = Marketplace.objects.update_or_create(slug='wayfair', defaults={'name': 'Wayfair', 'is_active': True})[0]
+        lot = {'pallet_count': 4, 'origin_city': 'Franklin, IN', 'shipment_type': 'LTL', 'current_price': Decimal('1000')}
+        est = self._estimate(_auction(other, 'l', **lot))
         # 300 + 40 x 4 + 0.1 x 4 x 637
-        self.assertEqual((est['mode'], est['amount']), ('ltl', Decimal('714.80')))
+        self.assertEqual((est['mode'], est['amount'], est['typical_error']), ('ltl', Decimal('714.80'), Decimal('0.25')))
+        # Target ships at its own rate: 98 + 94 x 4 + 0.046 x 4 x 637. A truckload costs the same whoever sells it.
+        est = self._estimate(self._lot('own', **lot))
+        self.assertEqual((est['mode'], est['amount'], est['typical_error']), ('ltl', Decimal('591.21'), Decimal('0.18')))
 
     def test_many_pallets_count_as_a_truckload(self):
         est = self._estimate(self._lot('big', pallet_count=20, origin_city='Franklin, IN'))

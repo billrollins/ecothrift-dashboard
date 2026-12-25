@@ -348,13 +348,6 @@ export const NAV_ITEM_CATALOG: Record<string, NavItemDef> = {
     label: 'Table',
     icon: 'deliveryList',
   },
-  wishlist: {
-    id: 'wishlist',
-    path: '/buying/wishlist',
-    label: "Today's best",
-    // The morning list: auctions worth bidding on, each with a buy-at-or-under max.
-    icon: 'wishlist',
-  },
   estimateProfit: {
     id: 'estimateProfit',
     path: '/buying/estimate',
@@ -366,20 +359,8 @@ export const NAV_ITEM_CATALOG: Record<string, NavItemDef> = {
     id: 'auctions',
     path: '/buying/auctions',
     label: 'Auctions',
-    // Rebuilt (Bill 2026-11-06): live lots, what each brings in, bid up to at 20% landed, room left.
+    // The one buying list since the redo (Bill 2026-12-24): it took in Today's best, Watchlist and the old Auctions.
     icon: 'auction',
-  },
-  auctionsOld: {
-    id: 'auctionsOld',
-    path: '/buying/auctions-old',
-    label: 'Auctions (old)',
-    icon: 'auction',
-  },
-  watchlist: {
-    id: 'watchlist',
-    path: '/buying/watchlist',
-    label: 'Watchlist',
-    icon: 'watchlist',
   },
   reportCards: {
     id: 'reportCards',

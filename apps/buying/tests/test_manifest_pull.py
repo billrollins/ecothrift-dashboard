@@ -92,6 +92,7 @@ def _target() -> Marketplace:
 def _auction(mp: Marketplace, ext: str, *, hours: float = 5, priority: int | None = 50, **fields) -> Auction:
     fields.setdefault('lot_id', f'lot-{ext}')
     fields.setdefault('last_updated_at', timezone.now())
+    fields.setdefault('last_listed_at', timezone.now())
     fields.setdefault('status', Auction.STATUS_OPEN)
     return Auction.objects.create(
         marketplace=mp,
@@ -165,6 +166,14 @@ class RequestJsonTests(TestCase):
             with self.assertRaises(scraper.BStockUnavailable):
                 scraper._request_json('GET', URL, proxies={}, raise_errors=True)
         self.assertEqual(sleeps, [scraper.RETRY_AFTER_CAP_SECONDS])
+
+    def test_a_call_with_the_owners_login_is_never_sent_again(self):
+        limited = _FakeResponse(429, {'x': 1})
+        with patch.object(scraper.requests, 'request', return_value=limited) as req, patch.object(scraper.time, 'sleep') as wait:
+            with self.assertRaises(scraper.BStockUnavailable):
+                scraper._request_json('GET', URL, proxies={}, bearer='owner-token', raise_errors=True)
+        self.assertEqual(req.call_count, 1)
+        wait.assert_not_called()
 
     def test_a_401_with_the_owners_login_is_a_refused_login(self):
         with patch.object(scraper.requests, 'request', return_value=_FakeResponse(401, {'x': 1})) as req:
@@ -876,7 +885,9 @@ class ApiTests(TestCase):
     def test_login_pull_stop_disconnect(self):
         self.client.force_authenticate(self.owner)
         self.assertEqual(self.client.post('/api/buying/manifest-pulls/').status_code, 409)
-        res = self.client.post('/api/buying/bstock-login/', {'token': _jwt(timedelta(minutes=50))}, format='json')
+        with patch('apps.buying.services.daily_buying.start') as start_round:
+            res = self.client.post('/api/buying/bstock-login/', {'token': _jwt(timedelta(minutes=50))}, format='json')
+        start_round.assert_called_once()
         self.assertEqual(res.status_code, 200)
         self.assertTrue(res.data['connected'])
         self.assertNotIn('eyJ', json.dumps(res.data))
@@ -891,6 +902,17 @@ class ApiTests(TestCase):
         res = self.client.delete('/api/buying/bstock-login/')
         self.assertFalse(res.data['connected'])
         self.assertEqual(BStockToken.objects.count(), 0)
+
+    def test_a_pull_takes_the_lots_the_auctions_page_wants(self):
+        self.client.force_authenticate(self.owner)
+        save_token(_jwt(timedelta(minutes=50)))
+        far = _auction(_target(), 'far', hours=100)  # past the old 36-hour window
+        near = _auction(_target(), 'near', max_bid=Decimal('500'))
+        _auction(_target(), 'blocked', manifest_pull_blocked=True)
+        self.assertEqual(self.client.get('/api/buying/manifest-pulls/').data['shortlist_count'], 2)
+        with patch.object(manifest_pull, '_start_thread'), self.captureOnCommitCallbacks(execute=True):
+            self.client.post('/api/buying/manifest-pulls/')
+        self.assertEqual(ManifestPullJob.objects.get().auction_ids, [near.pk, far.pk])  # his own lot first
 
     def test_disconnect_stops_a_running_pull(self):
         self.client.force_authenticate(self.owner)
@@ -1017,6 +1039,9 @@ class BstockPullRoutineTests(TestCase):
     def setUp(self):
         self.owner = _owner('o3@x.test')
         self.routine = Routine.objects.get(kind=Routine.KIND_BSTOCK_PULL)
+        self.assertFalse(self.routine.is_active)  # the daily buying round replaced it (#320); he can turn it on again
+        self.routine.is_active = True
+        self.routine.save()
         self.routine.assigned_users.set([self.owner])
 
     def _blockers(self, responses, submitter=None):

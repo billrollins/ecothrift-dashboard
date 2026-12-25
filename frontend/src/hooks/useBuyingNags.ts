@@ -4,11 +4,11 @@ import { canAccess } from '../auth/access';
 import type { BuyingNags } from '../types/buying.types';
 import { useAuth } from './useAuth';
 
-export const NO_BUYING_NAGS: BuyingNags = { ending: [], unrecorded: [], count: 0, tone: 'none' };
+export const NO_BUYING_NAGS: BuyingNags = { ending: [], buy_now: [], unrecorded: [], count: 0, tone: 'none' };
 
 /**
- * The buyer's nags for the nag drawer (superusers: they hold the B-Stock login and bid).
- * Refreshed every minute, because a lot can move from amber to red, or pass the max.
+ * The buyer's nags (whoever may purchase: they bid). Read every minute, also while this tab is in the background: the
+ * five-minute alarm (`useBuyingAlarm`) hangs on it, and reading it has the server price his last-minute lots again.
  */
 export function useBuyingNags(): BuyingNags {
   const { user } = useAuth();
@@ -18,6 +18,7 @@ export function useBuyingNags(): BuyingNags {
     queryFn: fetchBuyingNags,
     enabled: buyer,
     refetchInterval: 60_000,
+    refetchIntervalInBackground: true,
     staleTime: 30_000,
   });
   return (buyer && query.data) || NO_BUYING_NAGS;

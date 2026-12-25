@@ -81,6 +81,8 @@ export default function MainLayout() {
   const isSignage = location.pathname.startsWith('/facilities/signage');
   // Schedule (#239): seven days need the whole window, so the page draws its own lean gutters.
   const isSchedule = location.pathname.startsWith(SCHEDULE_PATH);
+  // Auctions (#320): the list fills the window and scrolls inside itself.
+  const isAuctions = location.pathname.startsWith('/buying/auctions');
   const isStaffRoutines = location.pathname.startsWith('/routines');
   const isFloorDesk = !isMobile && (isDashboard || isToday || isStaffRoutines || isHomeTab);
   const isPhoneShell = isMobile && showsPhoneTabBar(location.pathname, location.search);
@@ -279,8 +281,8 @@ export default function MainLayout() {
             display: 'flex',
             flexDirection: 'column',
             overflowX: 'hidden',
-            overflowY: isFocusPage || isRestorationBench || isRoutines || isRetailQa || isSignage || (isMobile && isTodayRunner) ? 'hidden' : 'auto',
-            p: isFocusPage || isFieldMobile || isRoutines || isRetailQa || isSignage || isSchedule || isFloorDesk || isToday || isHomeTab || (isPhoneShell && isDashboard)
+            overflowY: isFocusPage || isRestorationBench || isRoutines || isRetailQa || isSignage || isAuctions || (isMobile && isTodayRunner) ? 'hidden' : 'auto',
+            p: isFocusPage || isFieldMobile || isRoutines || isRetailQa || isSignage || isSchedule || isAuctions || isFloorDesk || isToday || isHomeTab || (isPhoneShell && isDashboard)
               ? 0
               : isRestoration
                 ? { xs: 0.75, md: 1 }

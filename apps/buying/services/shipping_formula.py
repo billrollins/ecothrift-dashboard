@@ -3,7 +3,8 @@
 Two formulas, because freight is priced two ways:
 - Truckload (B-Stock shipmentType Truckload, or ``truckload_min_pallets``+ pallets):
   ``fixed + per_mile * miles``. A truck costs about the same however full it is.
-- LTL (fewer pallets): ``fixed + per_pallet * pallets + per_pallet_mile * pallets * miles``.
+- LTL (fewer pallets): ``fixed + per_pallet * pallets + per_pallet_mile * pallets * miles``; four sellers have their
+  own numbers (``LTL_BY_SELLER``).
 
 Miles are driving miles from the store to the seller's city (``ShippingOrigin``, one Google
 Routes lookup per new city). ``fit_formula`` takes each formula's shape from every order and
@@ -42,6 +43,16 @@ DEFAULT_FORMULA: dict[str, Any] = {
     'fitted_on': '2026-09-23',
     'rows': 195,
     'cities': 25,
+}
+
+# Under a truckload each seller ships its own way. Fitted 2026-12-25 on what we paid since October 2025 and the quotes
+# B-Stock showed in the Buy Checks; ``error`` = the typical miss. The one ``ltl`` formula above was 36% under on
+# Costco's (23 shipments) and Walmart's 21% (8), 17% over on Target's (25) and 25% on Amazon's (26).
+LTL_BY_SELLER: dict[str, dict[str, float]] = {
+    'costco': {'fixed': 375.0, 'per_pallet': 0.0, 'per_pallet_mile': 0.225, 'error': 0.15},
+    'target': {'fixed': 98.0, 'per_pallet': 94.0, 'per_pallet_mile': 0.046, 'error': 0.18},
+    'amazon': {'fixed': 0.0, 'per_pallet': 180.0, 'per_pallet_mile': 0.0, 'error': 0.17},
+    'walmart': {'fixed': 200.0, 'per_pallet': 210.0, 'per_pallet_mile': 0.0, 'error': 0.28},
 }
 
 # "..., Indianapolis, IN" at the end of a B-Stock title / PO description.
@@ -221,8 +232,10 @@ def estimate_for_auction(
         return None
     formula = formula or get_shipping_formula()
     truckload = is_truckload(i.pallets, i.shipment_type, formula)
-    amount = formula_amount(i.pallets, float(miles), truckload, formula)
-    error = Decimal(str((formula.get('typical_error') or {}).get('truckload' if truckload else 'ltl') or 0))
+    own = LTL_BY_SELLER.get(auction.marketplace.slug) if auction.marketplace_id and not truckload else None
+    amount = formula_amount(i.pallets, float(miles), truckload, {**formula, 'ltl': own} if own else formula)
+    typical = formula.get('typical_error') or {}
+    error = Decimal(str(own['error'] if own else typical.get('truckload' if truckload else 'ltl') or 0))
     return {
         'basis': 'formula',
         'amount': amount,

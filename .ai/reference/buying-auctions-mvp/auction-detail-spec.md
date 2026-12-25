@@ -1,6 +1,8 @@
 <!-- Last updated: 2026-11-09 -->
 # Auction detail: spec (buying rebuild step 2, draft for Bill)
 
+**Replaced on 2026-12-25 (Dash #320).** The lot page and `/buying/auctions-old` are gone; a lot is a window on Buying > Auctions, and its max comes from Bill's rule of 12-09 (50% and 60% of what the lines sell for), not 20% and 23% of retail. Kept as the record of the idea.
+
 From the Buying end goal, page 2. **Its one job:** one lot: its manifest (or Get manifest), what it brings in, your max bid at 20% and 23% landed, how sure, and what is wrong with the manifest. **It will NOT** bid for you. **Done when** its numbers match Estimate a lot for the same lot, and you open it instead of the old detail page.
 
 What Friday's lot reviews showed you check by hand, the page does for you.

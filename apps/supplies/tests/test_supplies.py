@@ -302,11 +302,15 @@ class HourlyHookTests(TestCase):
 
         discovery = 'apps.buying.services.pipeline.run_discovery'
         build = 'apps.supplies.services.orders.run_due'
+        daily = mock.patch('apps.buying.services.daily_buying.run_due', return_value='Lots: ok')
+        self.addCleanup(daily.stop)
+        buying = daily.start()
         with mock.patch(build, return_value='Supplies: ok') as run, \
                 mock.patch(discovery, side_effect=ValueError('no b-stock')):
             with self.assertRaises(CommandError):
                 call_command('scheduled_sweep')
         run.assert_called_once()
+        buying.assert_called_once()  # B-Stock being down never stops the orders and trucks
         with mock.patch(build, side_effect=RuntimeError('boom')), \
                 mock.patch(discovery, side_effect=ValueError('no b-stock')) as sweep:
             with self.assertRaises(CommandError):

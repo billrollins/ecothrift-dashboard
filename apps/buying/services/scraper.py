@@ -175,7 +175,7 @@ def get_auth_headers() -> dict[str, str]:
     token = _auth_token_value()
     if not token:
         raise ValueError(
-            'No B-Stock token. Hand one over from the Pull B-Stock manifests routine, run '
+            'No B-Stock token. Send one from Buying > Auctions (B-Stock, Send login), run '
             'python manage.py bstock_token (writes workspace/.bstock_token), or set '
             'BSTOCK_AUTH_TOKEN in .env.'
         )
@@ -315,7 +315,7 @@ def _request_json(
     On 401 with auth=True, raises BStockAuthError (no retry).
     On 403, logs and returns None.
     On 429, retries with exponential backoff up to BSTOCK_MAX_RETRIES (Retry-After capped
-    at ``RETRY_AFTER_CAP_SECONDS``).
+    at ``RETRY_AFTER_CAP_SECONDS``), but never a call with the owner's login: that goes out once.
     Network errors: log and return None.
 
     ``raise_errors``: instead of returning None, raise ``BStockUnavailable`` (network error,
@@ -323,16 +323,17 @@ def _request_json(
     other non-2xx, including 401 on an anonymous call). ``proxies={}`` forces a direct call.
     ``bearer``: send exactly this token (implies ``auth``) instead of resolving one.
 
-    Anonymous search and auction-state calls (Dash #75, ``bstock_calls``) pass the gate first (kill switch,
-    back-off, hourly cap: a "no" logs and returns None or raises ``BStockUnavailable``), are written
-    to the call log as ``call_kind``, and never retry a 429 in place: the back-off takes over.
+    Search and auction-state calls (Dash #75, ``bstock_calls``), signed in or not, pass the gate first
+    (kill switch, back-off, hourly cap: a "no" logs and returns None or raises ``BStockUnavailable``), are
+    written to the call log as ``call_kind``, and never retry a 429 in place: the back-off takes over.
     """
     from apps.buying.services import bstock_calls
 
     max_retries = int(getattr(settings, 'BSTOCK_MAX_RETRIES', 3))
-    # The public calls this app makes without a login: search and auction state.
-    anonymous = not auth and not bearer and url.startswith((SEARCH_LISTINGS_URL, AUCTION_STATE_URL))
-    if anonymous:
+    # Search and auction state. Costco's search carries the owner's login: his account needs the gate most.
+    gated = url.startswith((SEARCH_LISTINGS_URL, AUCTION_STATE_URL))
+    note = 'signed in' if auth or bearer else ''
+    if gated:
         try:
             bstock_calls.check()
         except bstock_calls.CallsPaused as e:
@@ -340,6 +341,7 @@ def _request_json(
             if raise_errors:
                 raise BStockUnavailable(str(e)) from e
             return None
+    if gated or auth or bearer:
         max_retries = 0
     if bearer:
         auth = True
@@ -384,8 +386,8 @@ def _request_json(
             _log_bstock_request(
                 method, prepared_url, auth=auth, status_code='ERR', elapsed_ms=elapsed_ms
             )
-            if anonymous:
-                bstock_calls.record(call_kind, 'ERR', ms=elapsed_ms, note=type(e).__name__)
+            if gated:
+                bstock_calls.record(call_kind, 'ERR', ms=elapsed_ms, note=f'{note} {type(e).__name__}'.strip())
             detail = type(e).__name__ if redact else str(e)
             logger.error('B-Stock request error %s %s: %s', method, url[:160], detail)
             if raise_errors:
@@ -401,8 +403,8 @@ def _request_json(
             status_code=resp.status_code,
             elapsed_ms=elapsed_ms,
         )
-        if anonymous:
-            bstock_calls.record(call_kind, resp.status_code, ms=elapsed_ms)
+        if gated:
+            bstock_calls.record(call_kind, resp.status_code, ms=elapsed_ms, note=note)
 
         if resp.status_code == 401:
             if auth:
@@ -674,6 +676,8 @@ def _search_post_paginate(
     bearer: str | None = None,
     call_kind: str = 'sweep',
     sort_newest: bool = False,
+    wait_turn: bool = True,
+    timeout: int = 120,
 ) -> tuple[list[dict[str, Any]], str | None, float]:
     """
     POST all pages for one storeFrontId. Returns (rows, error_or_none, total_elapsed_ms).
@@ -683,6 +687,7 @@ def _search_post_paginate(
     time, a random gap); a paused gate ends the search with its reason as the error.
 
     ``sort_newest``: newest listings first (``startTime`` desc), for the quick check.
+    ``wait_turn=False``: a person is waiting (``price_now``), so no queue and no gap; the gate still says yes or no.
     """
     all_rows: list[dict[str, Any]] = []
     offset = 0
@@ -712,14 +717,18 @@ def _search_post_paginate(
         try:
             if bearer:
                 data = _request_json(
-                    'POST', SEARCH_LISTINGS_URL, json_body=body, auth=False, timeout=120,
-                    bearer=bearer, proxies={},
+                    'POST', SEARCH_LISTINGS_URL, json_body=body, auth=False, timeout=timeout,
+                    bearer=bearer, proxies={}, call_kind=call_kind,
+                )
+            elif not wait_turn:
+                data = _request_json(
+                    'POST', SEARCH_LISTINGS_URL, json_body=body, auth=False, timeout=timeout, call_kind=call_kind,
                 )
             else:
                 with bstock_calls.slot(call_kind):
                     t0 = time.perf_counter()
                     data = _request_json(
-                        'POST', SEARCH_LISTINGS_URL, json_body=body, auth=False, timeout=120,
+                        'POST', SEARCH_LISTINGS_URL, json_body=body, auth=False, timeout=timeout,
                         bearer=None, proxies=None, call_kind=call_kind,
                     )
         except BStockAuthError:
@@ -827,7 +836,7 @@ class MarketplaceSearchBatch:
 
 
 LOGIN_NEEDED_FOR_SEARCH = (
-    'Signed-in only on B-Stock: send your login from the Pull B-Stock manifests routine to load it.'
+    'Signed-in only on B-Stock: send your login from Buying > Auctions to load it.'
 )
 
 
@@ -969,6 +978,7 @@ def get_auction_states_batch(
     chunk_size: int = 25,
     auth: bool = False,
     background: bool = False,
+    timeout: int = 30,
 ) -> dict[str, dict[str, Any]]:
     """
     GET auction.bstock.com/v1/auctions with comma-separated listingId (batch).
@@ -1004,12 +1014,12 @@ def get_auction_states_batch(
 
             try:
                 with bstock_calls.slot(bstock_calls.KIND_STATE):
-                    data = _request_json('GET', AUCTION_STATE_URL, params=params, call_kind='state')
+                    data = _request_json('GET', AUCTION_STATE_URL, params=params, call_kind='state', timeout=timeout)
             except bstock_calls.CallsPaused as e:
                 logger.warning('Batch auction state not sent: %s', e)
                 break
         else:
-            data = _request_json('GET', AUCTION_STATE_URL, params=params, auth=auth, call_kind='state')
+            data = _request_json('GET', AUCTION_STATE_URL, params=params, auth=auth, call_kind='state', timeout=timeout)
         if data is None:
             logger.warning(
                 'Batch auction state returned no data for chunk starting %s', chunk[:1]

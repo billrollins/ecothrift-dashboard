@@ -14,7 +14,7 @@ import requests
 from django.utils import timezone
 
 from apps.buying.models import Auction
-from apps.buying.services import scraper
+from apps.buying.services import bstock_calls, scraper
 
 logger = logging.getLogger(__name__)
 
@@ -43,12 +43,18 @@ def refresh_shipping_quote(
 ) -> scraper.ShippingQuote | None:
     """
     Read B-Stock's quote for this auction's listing and store it. Returns None (and keeps
-    any quote already stored) when B-Stock has none. Raises the scraper's errors.
+    any quote already stored) when B-Stock has none. Raises the scraper's errors; a 429 also
+    starts the back-off, so the pull that asked stops before its next lot.
     """
     listing_id = (auction.external_id or '').strip()
     if not listing_id:
         return None
-    quote = scraper.fetch_shipping_quote(listing_id, bearer=bearer, session=session)
+    try:
+        quote = scraper.fetch_shipping_quote(listing_id, bearer=bearer, session=session)
+    except scraper.BStockUnavailable as e:
+        if 'rate limit' in str(e).lower():
+            bstock_calls.start_backoff()
+        raise
     if quote is not None:
         save_shipping_quote(auction, quote)
     return quote

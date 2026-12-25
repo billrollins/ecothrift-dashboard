@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import requests
+from django.core.cache import cache
 from django.core.management import call_command
 from django.test import TestCase
 from django.utils import timezone
@@ -16,7 +17,7 @@ from django.utils import timezone
 from apps.buying.management.commands.fix_bstock_price_slip import find_slips
 from apps.buying.models import Auction, AuctionSnapshot, BStockCall, Marketplace, WatchlistEntry
 from apps.buying.services import bstock_calls, pipeline, quick_check, scraper, sweep_upsert
-from apps.buying.services.listing_mapping import _price_to_dollars, map_listing_raw_to_auction_fields
+from apps.buying.services.listing_mapping import _price_to_dollars, buy_now_fields, map_listing_raw_to_auction_fields
 from apps.core.models import AppSetting
 
 
@@ -63,6 +64,37 @@ def _http(resp):
     return patch('apps.buying.services.scraper.requests.request', return_value=resp)
 
 
+class SignedInSearchTests(TestCase):
+    """Costco's search carries the owner's login: same kill switch, log and back-off as every other search."""
+
+    def _search(self, resp):
+        with _http(resp) as req:
+            out = scraper._search_post_paginate(
+                'sf-c', page_limit=200, max_pages=None, log_full_first_response=False, slug_for_log='costco', bearer='his-login',
+            )
+        return out, req
+
+    def test_it_is_logged_and_a_429_is_never_retried(self):
+        (rows, err, _), req = self._search(_Resp(200, {'listings': [_row(sf='sf-c')], 'total': 1}))
+        self.assertEqual((len(rows), err), (1, None))
+        self.assertEqual(req.call_args.kwargs['headers']['Authorization'], 'Bearer his-login')
+        call = BStockCall.objects.get()
+        self.assertEqual((call.status, call.note), ('200', 'signed in'))
+        (_, err, _), req = self._search(_Resp(429))
+        self.assertEqual(req.call_count, 1)
+        self.assertTrue(err)
+        self.assertIsNotNone(bstock_calls.backoff_until())
+        (_, err, _), req = self._search(_Resp(200))
+        req.assert_not_called()
+
+    def test_the_kill_switch_stops_it(self):
+        AppSetting.objects.update_or_create(key=bstock_calls.KEY_OFF, defaults={'value': True})
+        (rows, err, _), req = self._search(_Resp(200, {'listings': [_row(sf='sf-c')], 'total': 1}))
+        req.assert_not_called()
+        self.assertEqual(rows, [])
+        self.assertTrue(err)
+
+
 class DollarsTests(TestCase):
     def test_whole_dollars_are_never_cents(self):
         self.assertEqual(_price_to_dollars(10750), Decimal('10750.00'))
@@ -79,6 +111,21 @@ class BuyNowMappingTests(TestCase):
         self.assertEqual(f['buy_now_price'], Decimal('10750.00'))
         self.assertIsNone(f['current_price'])
         self.assertIsNotNone(f['buy_now_ends_at'])
+
+    def test_an_object_reads_like_the_flag(self):
+        until = timezone.now() + timedelta(hours=3)
+        f = map_listing_raw_to_auction_fields(
+            _row(win=None, buy_now={'enabled': True, 'price': 4125, 'endTime': _iso(until)})
+        )
+        self.assertEqual((f['buy_now_price'], f['current_price']), (Decimal('4125.00'), None))
+        self.assertAlmostEqual(f['buy_now_ends_at'], until, delta=timedelta(seconds=1))
+        f = map_listing_raw_to_auction_fields(_row(win=300, bids=1, buy_now={'enabled': False}))
+        self.assertEqual((f['buy_now_price'], f['current_price']), (None, Decimal('300.00')))
+
+    def test_the_log_counts_every_buy_now_field_under_its_own_name(self):
+        rows = [{'buyNow': True, 'buyerSegments': ['a']}, {'buyNow': {'enabled': False}}, {'buyItNow': {'price': 5}}, {'buyNow': False}, None]
+        self.assertEqual(buy_now_fields(rows), {'buyNow': 1, 'buyItNow': 1})
+        self.assertEqual(buy_now_fields([{'title': 'x'}]), {})
 
     def test_after_the_window_the_price_is_a_bid(self):
         f = map_listing_raw_to_auction_fields(
@@ -262,6 +309,25 @@ class QuickCheckTests(TestCase):
         a.refresh_from_db()
         self.assertEqual(a.status, Auction.STATUS_CLOSED)
         self.assertEqual(sorted(BStockCall.objects.values_list('kind', flat=True)), ['quick', 'state'])
+
+    def test_the_buy_now_price_search_leaves_out_comes_from_auction_state(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        ends = timezone.now() + timedelta(hours=5)
+        page = _Resp(200, {'listings': [
+            _row('N1', win=None, buy_now=True, bn_end=ends), _row('N2', win=None, buy_now=True, bn_end=ends), _row('N3', win=300, bids=2),
+        ]})
+        state = _Resp(200, {'auctions': [
+            {'listingId': 'N1', 'startPrice': 100, 'nextMinBidAmount': 100, 'buyNow': {'enabled': True, 'price': 4125}},
+            {'listingId': 'N2', 'startPrice': 100, 'nextMinBidAmount': 100},
+        ]})
+        with patch('apps.buying.services.scraper.requests.request', side_effect=[page, state, page]) as req:
+            first, second = quick_check.run_tick(), quick_check.run_tick()  # N2 has none: not asked again this hour
+        self.assertEqual((first['buy_now_priced'], second['buy_now_priced'], req.call_count), (1, 0, 3))
+        self.assertEqual(set(req.call_args_list[1].kwargs['params']['listingId'].split(',')), {'N1', 'N2'})
+        n1, n2 = (Auction.objects.get(external_id=x) for x in ('N1', 'N2'))
+        self.assertEqual((n1.buy_now_price, n1.current_price, n1.next_bid), (Decimal('4125'), None, Decimal('100')))
+        self.assertEqual((n2.buy_now_price, n2.buy_now_ends_at is not None), (None, True))
 
     def test_paused_tick_sends_nothing(self):
         AppSetting.objects.update_or_create(key=bstock_calls.KEY_OFF, defaults={'value': True})

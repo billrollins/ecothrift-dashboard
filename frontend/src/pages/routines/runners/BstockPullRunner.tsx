@@ -442,12 +442,12 @@ function JobResults({ job, heading }: { job: ManifestPullJob; heading?: string }
             fullWidth
             variant="contained"
             component="a"
-            href="/buying/wishlist"
+            href="/buying/auctions"
             target="_blank"
             rel="noopener noreferrer"
             sx={{ height: 44, fontWeight: 800 }}
           >
-            Open Today&apos;s best
+            Open Auctions
           </Button>
         </Box>
       ) : null}

@@ -214,7 +214,7 @@ class LotsFileTests(FeedBase):
         for _ in range(2):
             wanted = self.grok.get('/api/buying/intake/have/').data['lots_wanted']
             self.assertEqual({w['listing_id']: w['needs'] for w in wanted},
-                             {'lotshown': ['manifest'], 'lotplain': ['manifest']})
+                             {'lotshown': ['manifest'], 'lotplain': ['manifest'], 'tgtwatched': ['manifest']})
 
     def test_a_field_left_out_or_null_keeps_what_dash_holds(self):
         self.send('lots', [_lot(shipping_quote=35)])

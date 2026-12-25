@@ -1,8 +1,9 @@
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { SnackbarProvider } from 'notistack';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NotificationBell } from './NotificationBell';
 
@@ -12,7 +13,7 @@ const state = vi.hoisted(() => ({
   approvals: 0,
   work: { count: 0, nagCount: 0, nagTone: 'none', owed: [], next: null } as Record<string, unknown>,
   hours: 'none' as string,
-  buying: { ending: [], unrecorded: [], count: 0, tone: 'none' } as Record<string, unknown>,
+  buying: { ending: [], buy_now: [], unrecorded: [], count: 0, tone: 'none' } as Record<string, unknown>,
   safe: false,
   texts: 0,
 }));
@@ -56,20 +57,25 @@ vi.mock('../routines/NagMessages', () => ({
 
 const theme = createTheme();
 
+let goBack: () => void;
 function Where() {
   const location = useLocation();
+  const navigate = useNavigate();
+  goBack = () => navigate(-1);
   return <div data-testid="where">{location.pathname}{location.search}</div>;
 }
 
-function renderBell() {
+function renderBell(path = '/inventory/search') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <ThemeProvider theme={theme}>
-        <MemoryRouter initialEntries={['/inventory/search']}>
-          <NotificationBell />
-          <Where />
-        </MemoryRouter>
+        <SnackbarProvider>
+          <MemoryRouter initialEntries={[path]}>
+            <NotificationBell />
+            <Where />
+          </MemoryRouter>
+        </SnackbarProvider>
       </ThemeProvider>
     </QueryClientProvider>,
   );
@@ -87,7 +93,7 @@ describe('NotificationBell', () => {
     state.texts = 0;
     state.work = { count: 0, nagCount: 0, nagTone: 'none', owed: [], next: null };
     state.hours = 'none';
-    state.buying = { ending: [], unrecorded: [], count: 0, tone: 'none' };
+    state.buying = { ending: [], buy_now: [], unrecorded: [], count: 0, tone: 'none' };
     localStorage.clear();
   });
 
@@ -179,5 +185,40 @@ describe('NotificationBell', () => {
     renderBell();
     await user.click(screen.getByTestId('notification-bell'));
     expect(screen.queryByTestId('bell-row-texts')).not.toBeInTheDocument();
+  });
+
+  const closing = () => {
+    const ends = new Date(Date.now() + 4 * 60_000).toISOString();
+    state.buying = {
+      ending: [{ id: 7, title: 'Oral Care', marketplace: 'Costco', end_time: ends, current_price: 1525, minutes_left: 4,
+        max_bid: 6050, max_is_buyer: true, room: 4525, rough: false, tone: 'red' }],
+      buy_now: [], unrecorded: [], count: 1, tone: 'red',
+    };
+  };
+
+  it("opens its panel by itself when one of the buyer's lots has five minutes left", async () => {
+    closing();
+    renderBell();
+    await userEvent.setup().click(await screen.findByText('Ends in 4 min · $4,525 under your max'));
+    expect(screen.getByTestId('where')).toHaveTextContent('/buying/auctions/7');
+  });
+
+  it('says so in a toast on Auctions, where the panel would take the cursor from his bid', async () => {
+    closing();
+    renderBell('/buying/auctions/3');
+    expect(await screen.findByText(/^Ends \d+:\d\d [AP]M: Costco Oral Care · \$4,525 under your max$/)).toBeInTheDocument();
+    expect(screen.queryByText('Notifications')).toBeNull();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Open' }));
+    expect(screen.getByTestId('where')).toHaveTextContent('/buying/auctions/7');
+    act(() => goBack());
+    expect(screen.getByTestId('where')).toHaveTextContent('/buying/auctions/7'); // it took the place of lot 3: nothing before it
+  });
+
+  it('only rings when he already has that lot open', async () => {
+    closing();
+    renderBell('/buying/auctions/7');
+    await waitFor(() => expect(localStorage.getItem('buying_alarms')).toContain('"7"'));
+    expect(screen.queryByText(/^Ends /)).toBeNull();
+    expect(screen.queryByText('Notifications')).toBeNull();
   });
 });

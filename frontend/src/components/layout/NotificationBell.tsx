@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Badge, Box, ButtonBase, IconButton, Popover, Typography } from '@mui/material';
+import { Badge, Box, Button, ButtonBase, IconButton, Popover, Typography } from '@mui/material';
 import ChecklistRounded from '@mui/icons-material/ChecklistRounded';
 import FactCheckOutlined from '@mui/icons-material/FactCheckOutlined';
 import MailOutlineRounded from '@mui/icons-material/MailOutlineRounded';
 import BuildCircleOutlined from '@mui/icons-material/BuildCircleOutlined';
 import NotificationsNoneRounded from '@mui/icons-material/NotificationsNoneRounded';
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
+import { useSnackbar } from 'notistack';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { fetchApprovalRequests } from '../../api/approvalRequests.api';
 import { useWaitingProjectRequests } from '../../api/projects.api';
 import AssignmentOutlined from '@mui/icons-material/AssignmentOutlined';
 import { useAuth } from '../../hooks/useAuth';
+import { endsText, roomText, useBuyingAlarm } from '../../hooks/useBuyingAlarm';
 import { useBuyingNags } from '../../hooks/useBuyingNags';
 import { useHoursNag } from '../../hooks/useHoursNag';
 import { useDashFixCount } from '../../hooks/useDashFixes';
@@ -32,6 +34,7 @@ import { NagMessages, useNagMessages } from '../routines/NagMessages';
 import { nagSummary } from '../routines/nagSummary';
 
 const RED = dutyColors.red;
+const AUCTIONS = '/buying/auctions';
 const AMBER = '#B45309';
 
 /** Superusers only: approval requests waiting on the owner. Same query the Requests page uses for its Waiting tab. */
@@ -54,12 +57,18 @@ export function useWaitingApprovals(enabled: boolean): number {
  *   Project requests  superusers only (#268)         -> Dashboard, Store tab, Projects window on Requests
  *   Payroll           Mon-Tue of a new period, until checked (#254) -> TimeClock
  * Polling is whatever those three already did. Manager nudges, the buyer's bid-now cards and the
- * hours nag keep their cards at the top of the panel, and a new nudge opens the panel by itself.
+ * hours nag keep their cards at the top of the panel. A new nudge opens the panel by itself, and so does the buyer's
+ * alarm, five minutes before one of his lots ends (on Auctions a toast: the panel would take the cursor from his bid).
  */
 export function NotificationBell() {
   const { user, hasRole } = useAuth();
   const lang = user?.language === 'es' ? 'es' : 'en';
   const navigate = useNavigate();
+  const location = useLocation();
+  const { pathname } = location;
+  const here = useRef(location); // a toast's Open is tapped up to 30 seconds after it came
+  useEffect(() => { here.current = location; }, [location]);
+  const { enqueueSnackbar, closeSnackbar } = useSnackbar();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const seen = useRef<Set<number>>(new Set());
@@ -92,6 +101,15 @@ export function NotificationBell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messageKey]);
 
+  useBuyingAlarm(buying, (lot) => {
+    if (!pathname.startsWith(AUCTIONS)) { setAnchor(buttonRef.current); return; }
+    if (pathname === `${AUCTIONS}/${lot.id}`) return;
+    enqueueSnackbar(`${endsText(lot)}: ${lot.marketplace} ${lot.title} · ${roomText(lot)}`, {
+      variant: 'warning', autoHideDuration: 30_000, anchorOrigin: { vertical: 'top', horizontal: 'center' },
+      action: (key) => <Button color="inherit" size="small" onClick={() => { closeSnackbar(key); goLot(lot.id); }}>Open</Button>,
+    });
+  }, goLot);
+
   const nag = nagSummary(work, messages.map((row) => row.run_id), hours.level, buying);
   const routines = nag.tone === 'none' ? 0 : nag.count;
   const total = unread + routines + approvals + projectRequests + dashFixes + safeAlert + texts + payrollCount;
@@ -103,6 +121,13 @@ export function NotificationBell() {
   function go(href: string) {
     close();
     navigate(href);
+  }
+  /** One lot. On Auctions it takes the place of the one that is open, as there (`AuctionsPage`): Back is the list. */
+  function goLot(id: number) {
+    const { pathname: at, search, state } = here.current;
+    close();
+    if (!at.startsWith(AUCTIONS)) navigate(`${AUCTIONS}/${id}`);
+    else navigate(`${AUCTIONS}/${id}${search}`, at === AUCTIONS ? { state: { list: true } } : { state, replace: true });
   }
   function goTab(tab: 'myday' | 'routines', extra = '') {
     close();
@@ -161,7 +186,7 @@ export function NotificationBell() {
                   <HoursNagCard nag={hours} lang={lang} onOpen={() => goTab('myday')} />
                 </Box>
               ) : null}
-              <BuyingNagCards nags={buying} onOpen={(id) => go(`/buying/auctions/${id}`)} />
+              <BuyingNagCards nags={buying} onOpen={goLot} />
               <NagMessages
                 messages={messages}
                 busy={inbox.busy}

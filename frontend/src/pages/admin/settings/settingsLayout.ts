@@ -132,17 +132,17 @@ export const SETTINGS_LAYOUT: SettingsTabDef[] = [
       {
         id: 'valuation',
         title: 'Valuation',
-        help: 'What an auction is worth: the money it must make, and how much of its revenue to expect.',
+        help: 'How much revenue to expect from a lot, by condition.',
         keys: [
-          'buying_profit_factor', 'pricing_shrinkage_factor', 'buying_shrink_new', 'buying_shrink_like_new',
-          'buying_shrink_used_good', 'buying_shrink_used_fair', 'buying_shrink_damaged',
+          'pricing_shrinkage_factor', 'buying_shrink_new', 'buying_shrink_like_new', 'buying_shrink_used_good',
+          'buying_shrink_used_fair', 'buying_shrink_damaged',
         ],
       },
       {
         id: 'costs',
         title: 'Costs',
-        help: 'Counted in the landed cost. PO shrink drives item cost allocation on new orders.',
-        keys: ['buying_labor_per_item', 'buying_disposal_per_pallet', 'po_default_est_shrink'],
+        help: 'PO shrink drives item cost allocation on new orders.',
+        keys: ['po_default_est_shrink'],
       },
       {
         id: 'shipping',
@@ -157,6 +157,12 @@ export const SETTINGS_LAYOUT: SettingsTabDef[] = [
           'category_from_profile', 'pricing_need_window_days', 'buying_target_cover_weeks', 'buying_priority_profit_weight',
           'buying_priority_speed_weight', 'buying_pipeline_max_age_days',
         ],
+      },
+      {
+        id: 'daily-round',
+        title: 'Daily round',
+        help: 'Every morning from 6 AM: B-Stock orders in as POs, Preprocessing, manifests, lots.',
+        keys: ['buying_daily_off'],
       },
       {
         id: 'bstock-calls',

@@ -1,6 +1,6 @@
 # B-Stock JWT bookmarklet (Next.js `accessToken`)
 
-> **2026-09-22:** for manifests, use the **Pull B-Stock manifests** routine instead: it builds its own Send to Eco-Thrift bookmark (see `.ai/extended/bstock.md` → Manifests) and stores the login in the database (`BStockToken`), which the scraper reads before `workspace/.bstock_token` and `BSTOCK_AUTH_TOKEN`. The bookmarklets below are for local command-line use.
+> **2026-09-22:** for manifests, use **Buying > Auctions > B-Stock** instead: it builds its own Send to Eco-Thrift bookmark (see `.ai/extended/bstock.md` → Manifests) and stores the login in the database (`BStockToken`), which the scraper reads before `workspace/.bstock_token` and `BSTOCK_AUTH_TOKEN`. The bookmarklets below are for local command-line use.
 
 
 The old **`elt` cookie** approach does not work for API calls:
@@ -48,7 +48,7 @@ python manage.py sweep_auctions
 python manage.py watch_auctions
 ```
 
-The scraper reads the **`BStockToken`** row handed over from the Pull B-Stock manifests routine first, then **`workspace/.bstock_token`**, then **`BSTOCK_AUTH_TOKEN`** in `.env` (the manifest pull itself uses only the handed-over row). Manifests arrive two ways: **CSV upload** in the staff UI, or the routine's **Pull** (`pull_shortlist_manifests` only resumes a pull).
+The scraper reads the **`BStockToken`** row sent from Buying > Auctions first, then **`workspace/.bstock_token`**, then **`BSTOCK_AUTH_TOKEN`** in `.env` (the manifest pull itself uses only the handed-over row). Manifests arrive two ways: **CSV upload** in the staff UI, or the buying round and Get manifest (`pull_shortlist_manifests` only resumes a pull).
 
 ## Token lifetime
 

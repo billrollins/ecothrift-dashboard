@@ -75,9 +75,12 @@ def process_manifest_upload(
     auction: Auction,
     file_content: bytes | str,
     filename: str,
+    *,
+    value: bool = True,
 ) -> tuple[dict[str, Any], int]:
     """
-    Parse CSV, match template, create ManifestRow rows.
+    Parse CSV, match template, create ManifestRow rows. ``value=False`` leaves the valuation (seconds to a minute) to
+    the caller, who runs it off the request.
 
     Returns (response_dict, http_status).
     Unknown / unreviewed template: 400, stub created, no rows.
@@ -109,8 +112,9 @@ def process_manifest_upload(
     template = detect_template(marketplace, columns)
     template_source: str = 'existing'
 
-    if template is None:
-        stub = create_template_stub(marketplace, columns)
+    if template is None or not (template.is_reviewed or template.column_map):
+        # New columns, or a stub from a time the AI did not answer: ask it (again).
+        stub = template or create_template_stub(marketplace, columns)
         from apps.core.services.llm_router import ai_model, is_provider_configured
 
         ai_ok = is_provider_configured(ai_model('MANIFEST_TEMPLATE'))
@@ -228,7 +232,7 @@ def process_manifest_upload(
 
     auction.refresh_from_db()
     compute_and_save_manifest_distribution(auction)
-    if unmapped_key_count == 0:
+    if value and unmapped_key_count == 0:
         auction.refresh_from_db()
         recompute_auction_valuation(auction)
 

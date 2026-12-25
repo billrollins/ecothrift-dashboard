@@ -24,7 +24,7 @@ Reports is not a sidebar link. Owner is in the avatar menu and the first row of 
 
 Workspaces (assigned digits; letter is the first letter of the short name):
 
-1. **Buying** (`1` / `B`): Auctions, Estimate Profit, Vendors, Orders, Grok Bot, Preprocessing; Legacy: Today's best, Auctions (old), Watchlist, Report cards, Preprocessing (old)
+1. **Buying** (`1` / `B`): Auctions, Vendors, Orders, Grok Bot, Preprocessing; Legacy: Estimate Profit, Report cards, Preprocessing (old)
 2. **Processing** (`2` / `P`): Receiving, Processing, My numbers, Photo drops, Photo projects, Specials, THE BINS; In progress: Returns, Floor issues, Photo sheets, Light box; Managers: Command Center; shortcuts: Restoration, Search
 3. **Restoration** (`3` / `R`): Overview, Bench, Parts Requests, Restoration list; shortcut: Search
 4. **Retail** (`4`; `R` is Restoration's), in its parts since 2026-12-24:

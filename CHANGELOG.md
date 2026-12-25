@@ -1,5 +1,5 @@
-<!-- Line 1 release: ## [2.383.0] -->
-<!-- Last reviewed: 2026-12-25 (2.383.0) -->
+<!-- Line 1 release: ## [2.384.0] -->
+<!-- Last reviewed: 2026-12-25 (2.384.0) -->
 # Changelog
 
 All notable changes to this project are documented here at the **version level**.
@@ -11,6 +11,52 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 
 ## [Unreleased]
+
+## [2.384.0] - 2026-12-25
+
+User-facing theme: **Auctions rebuilt: what each lot sells for, the most to bid and the chance to win, plus a daily B-Stock round**
+
+> **For Bill:** Buying > Auctions is one new page. Each lot shows the price now, the most to bid, the chance that bid wins and the profit; click it for every manifest line priced and one box to type your max. Drop B-Stock's CSV files on the page and each finds its lot. "~" means there is no manifest yet and the number comes from the title. Buy Now prices are back: B-Stock's search stopped sending them on November 24, so Dash now reads them another way. Salvage lots are marked red and stay off the shortlist. Every morning at 6 Dash adds B-Stock orders that are missing, preprocesses them up to the price check and reviews the live lots. It cannot sign in to B-Stock by itself: tap Send login on the page once a day and the whole round runs, with the manifests. That replaces the daily Pull B-Stock manifests routine, which is off now. Gone with the old pages: completed lots, price history, the category need panel, and your own fee and profit numbers on a lot. Costco trucks no longer get a pallet named after the lot. Dash never bids.
+
+### Added
+
+- **Buying > Auctions, rebuilt** (Dash Update #320, Bill 2026-12-24): one page for every live B-Stock lot with what it sells for, the price now, the most to bid, the chance that bid wins, what it lands at and the profit. Views: Shortlist (the 25 best that land for $300 to $15,000, plus his own), Mine, All, and Buy now while there are any. A row opens the lot in a fixed window with every manifest line priced and what each price rests on, the similar lots behind the likely close, and one box for his max: type a number and the landed cost, share, profit and chance follow; Enter keeps it. "Bid $X on B-Stock" copies the number and opens the lot there. Dash never bids. The phone has its own layout with the clock, the price and the max on the first screen. `pages/buying/auctions/`, `services/live_lots.py`.
+- **The max comes from the manifest, line by line** (Bill's rule of 2026-12-09): each line at what our own pieces of that product sold for, else at that seller's rate for the category over the last 120 days (THE BINS sales left out), units 11 and up of one product at 30%; max landed at 50% of the total, 60% shown beside it; fees per seller; down to $10. No manifest yet = the same math from the title, marked "~". `services/lot_review.py`, `LotReview`.
+- **Likely close and chance to win** from the 30 most similar closed lots of the last 150 days and, near the end, the price now. `services/likely_close.py`.
+- **Prices read while it matters:** the open lot every minute, his lots and the shortlist every minute in their last 15 minutes, at most one look every 45 seconds however many screens are open, all inside the existing B-Stock limits. `services/price_now.py`, `Auction.next_bid`.
+- **Manifests dropped on the page:** any number of B-Stock's CSV files, each finds its own lot by its name and its total retail; two lots that fit, or a name with another total = he picks. A file never replaces another lot's manifest. No login needed. `services/manifest_drop.py`.
+- **The daily buying round** (Bill 2026-12-24): once a day from 6 AM, whenever he sends his B-Stock login, and on Run now: B-Stock orders that are not in Dash become POs with their manifests (also the orders Grok already sent), POs whose manifest came late get it, open trucks with a manifest are preprocessed up to the price check (never sent on by themselves), the manifests the page wants most are pulled, and every live lot is reviewed. It runs inside the hourly job that already exists, and a round a deploy cut off is done again the next hour. It never signs in to B-Stock: without a login he sent, it uses what Dash holds and says so. Settings > Buying > Daily round off stops it. `services/daily_buying.py`, `BuyingRun`, `manage.py daily_buying`.
+- **Won orders are tied to the lot they won**, so the page and the report cards know the result (`won_to_po.link_order`). The lot's own manifest goes on the PO when B-Stock's file is missing, and a report card compares the truck with what its page said it would bring in.
+- **Salvage lots are tagged red** and stay off the shortlist: B-Stock sells them as salvage, their titles never say so (389 of Home Depot's 1,078 lots in 60 days), and Dash's rates come from goods that work. The condition stands beside the seller on every lot.
+
+### Changed
+
+- **The bell** rings 5 minutes before each of his lots ends, up to the 60% number, and names new Buy Now lots from the shortlist. On the Auctions page it is a note at the top with Open, never the panel, so it cannot take the cursor out of a bid.
+- **Won / Lost** only marks the lot; the PO comes from the B-Stock order, so nothing is made twice. A win is a manager's to record. Dash fills in Lost by itself only when the lot closed past the 60% number and over 1.2 times his max.
+- **Freight without a B-Stock quote** has its own formula for Costco, Target, Amazon and Walmart pallets, from what we paid since October 2025 and B-Stock's own quotes. The one formula for everyone was 36% low on Costco, 21% low on Walmart, 17% high on Target and 25% high on Amazon; now the middle one is within 6%.
+- **A Walmart line that is a case** ("18 PC ...") counts its pieces.
+- **The daily Pull B-Stock manifests routine is switched off:** the daily buying round does its work (90 of its 93 runs were missed). The Routines page turns it on again.
+- **Grok's list of wanted manifests** follows the new page: his lots, then the shortlist.
+- **Costco's signed-in search** now obeys the same B-Stock switch, back-off and hourly limit as every other search, and is in the call log.
+- **A call with his B-Stock login is sent once.** When B-Stock said slow down, a manifest or shipping quote was asked up to three times more; now every B-Stock call waits at once. Get quote obeys the off switch too.
+- Estimate Profit moved under Legacy.
+
+### Fixed
+
+- **Costco trucks no longer get a pallet named after the lot** (Dash Update #330): Costco's manifest repeats the lot number in its Pallet ID column on every line, so a 3-pallet truck listed one pallet called "OWA-7219704" and two blanks. A pallet number equal to the line's lot number is no pallet number now; the truck shows its three blank pallets, to be named from their labels. Target, Wayfair, Walmart and Amazon carry real pallet numbers there and are unchanged.
+- **Buy Now prices are back.** Since 2026-11-24 B-Stock's search sends a Buy Now lot without its price, so Dash showed 1,895 lots in a month with no price and no alert; 637 of them were gone inside the window. The ten-minute check now asks B-Stock's public auction state for it (`price_now.read_buy_now`).
+- **Load B-Stock orders** read only the newest 50 records, about 12 orders (B-Stock lists each order four times). It now reads page after page until the last 60 days are in, and finds the vendor from the order number when B-Stock leaves the seller out.
+- **Sold lots** leave the list within the half hour instead of staying three hours. When B-Stock is not read for hours (calls switched off, or B-Stock refusing them) the last list stays for a day with the age of its prices, and the B-Stock button says why.
+
+### Removed
+
+- The old auction list, lot page, Today's best and watchlist pages with their 71 files. Links to a lot open the new page.
+- What only those pages had: the Refresh auctions button (the lists refresh by themselves), completed lots with their search, contract lots, a lot's price history, the category need panel with its goals, the strip of trucks won, on order and in the building, a manifest's UPC, SKU, condition, hazard, share, need and sell-time columns, thumbs and archive, and his own fee, shipping, revenue, shrink and profit numbers on a lot (freight stays).
+- Three settings no page follows any more: the price target's profit factor, labor per item and disposal per pallet.
+
+### Migrations
+
+- `buying.0045` to `0048` add two tables (`LotReview`, `BuyingRun`) and three columns; `routines.0033` switches the Pull B-Stock manifests routine off.
 
 ## [2.383.0] - 2026-12-25
 

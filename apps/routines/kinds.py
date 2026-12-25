@@ -494,7 +494,7 @@ def submit_blockers(routine: Routine, responses: dict, *, min_items: int = 0, ru
         from django.contrib.auth import get_user_model
 
         from apps.buying.models import ManifestPullJob
-        from apps.buying.services.manifest_pull import shortlist_queryset
+        from apps.buying.services.live_lots import lots_to_pull
 
         submitter = get_user_model().objects.filter(pk=submitter_id).first() if submitter_id else None
         from apps.accounts.services.access import owner_or
@@ -509,7 +509,7 @@ def submit_blockers(routine: Routine, responses: dict, *, min_items: int = 0, ru
             return []
         # No pull, or a failed one: fine when nothing is left to pull (a quiet day, or a
         # failure that left every lot in the retry wait); otherwise the pull still owes.
-        if not shortlist_queryset().exists():
+        if not lots_to_pull(1):
             return []
         if job is None:
             return ["Pull today's manifests first."]

@@ -419,6 +419,14 @@ class Auction(models.Model):
         blank=True,
         help_text='Optional user override for fees in dollars; else fee rate times current price.',
     )
+    next_bid = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="The least B-Stock took next at the last look at the lot's auction state; old once the price passes it.",
+    )
+    next_bid_at = models.DateTimeField(null=True, blank=True, help_text='When B-Stock said so.')
     shipping_override = models.DecimalField(
         max_digits=12,
         decimal_places=2,
@@ -829,7 +837,7 @@ class BStockToken(models.Model):
 
 
 class ManifestPullJob(models.Model):
-    """One run over the manifest shortlist. Started only by the routine's Pull; the scheduler resumes it."""
+    """One run over the manifest shortlist, from the buying round, Get manifest or the old routine; the scheduler resumes it."""
 
     STATUS_QUEUED = 'queued'
     STATUS_RUNNING = 'running'
@@ -1399,3 +1407,53 @@ class IntakeLotChange(models.Model):
 
     def __str__(self) -> str:
         return f'intake lot change {self.lot_id} by upload {self.upload_id}'
+
+
+class LotReview(models.Model):
+    """
+    What Dash worked out about one live lot, kept so the Auctions page only does table math:
+
+    - its manifest priced line by line at what it should sell for in our store (``services/lot_review.py``);
+      ``key`` is '' while there is no manifest;
+    - ``closes``: what the most similar lots closed at, as shares of retail (``services/likely_close.py``).
+
+    The max bid, the landed cost and the win chance are worked out from these and the price and freight now.
+    """
+
+    auction = models.OneToOneField(Auction, on_delete=models.CASCADE, related_name='review')
+    key = models.CharField(max_length=80, blank=True, default='', help_text='The manifest version this priced.')
+    sells_for = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    summary = models.JSONField(default=dict, blank=True, help_text='Totals, categories, deep products and warnings.')
+    lines = models.JSONField(default=list, blank=True, help_text='Every manifest line priced, most money first.')
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    closes = models.JSONField(default=list, blank=True, help_text='Similar closed lots: price / retail, low to high.')
+    close_ids = models.JSONField(default=list, blank=True, help_text='The auctions of ``closes``, in the same order.')
+    closes_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-pk']
+
+    def __str__(self) -> str:
+        return f'review of auction {self.auction_id}: sells for {self.sells_for}'
+
+
+class BuyingRun(models.Model):
+    """One round of the daily buying job: orders, preprocessing, manifests, lot reviews (``services/daily_buying.py``)."""
+
+    TRIGGER_DAILY = 'daily'
+    TRIGGER_LOGIN = 'login'
+    TRIGGER_BUTTON = 'button'
+    TRIGGER_CHOICES = [(TRIGGER_DAILY, 'Daily'), (TRIGGER_LOGIN, 'B-Stock login sent'), (TRIGGER_BUTTON, 'Run now')]
+
+    trigger = models.CharField(max_length=10, choices=TRIGGER_CHOICES, default=TRIGGER_DAILY)
+    started_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    started_at = models.DateTimeField(db_index=True)
+    heartbeat_at = models.DateTimeField()
+    finished_at = models.DateTimeField(null=True, blank=True)
+    steps = models.JSONField(default=dict, help_text='{step: {status, text, ...counts}}.')
+
+    class Meta:
+        ordering = ['-started_at', '-pk']
+
+    def __str__(self) -> str:
+        return f'buying run {self.pk} ({self.trigger}) {self.started_at:%Y-%m-%d %H:%M}'

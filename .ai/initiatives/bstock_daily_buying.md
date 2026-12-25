@@ -1,5 +1,5 @@
 <!-- initiative: slug=bstock-daily-buying status=active updated=2026-09-23 -->
-<!-- Last updated: 2026-09-25 (handover to buying_intelligence_v2) -->
+<!-- Last updated: 2026-12-25 (Dash #320: the daily buying round) -->
 
 # Initiative: B-Stock daily buying
 
@@ -99,7 +99,7 @@ Acceptance:
   - one live job at a time, with Stop and runner ownership;
   - the Scheduler only resumes a job whose runner died;
   - a partial download is never saved.
-- [x] The daily **Pull B-Stock manifests** routine, with the bookmark hand-off, on desk and phone.
+- [x] The daily **Pull B-Stock manifests** routine, with the bookmark hand-off, on desk and phone (switched off 2026-12-25: the daily buying round pulls).
 - [x] Each auction records its manifest source, last attempt and error. Manual CSV upload still works.
 - [x] Verified with a real B-Stock login (2026-09-23): 40 manifests, then Costco.
 - [x] Also shipped on 2026-09-23:
@@ -281,6 +281,8 @@ Built (2026-09-24, `services/won_to_po.py`, buying `0034`):
 ---
 
 ## Record
+
+**2026-12-25 — The daily round and the new page (Dash #320).** Bill ordered both on 12-24. Every morning, and whenever the login is sent, Dash adds missing B-Stock orders as POs, preprocesses them up to the price check, pulls the manifests its Auctions page wants most and reviews every live lot. The page shows one max per lot from its manifest lines. It never signs in to B-Stock by itself. Rules and numbers: [`bstock.md`](../extended/bstock.md) § The Auctions page and the daily buying round.
 
 **2026-09-25 — Handed over.** The owner's next goals (vector text, a price and speed model, the QA inbox, the self-running loop, the Buying workspace) are in [`buying_intelligence_v2`](./buying_intelligence_v2.md), which is now the compass. Open items move there: ship v2.105.0 (seller factors) and the retail-scaled similar range (R-068).
 

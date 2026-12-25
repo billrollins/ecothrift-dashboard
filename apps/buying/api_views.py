@@ -30,6 +30,9 @@ from django.db.models import (
     When,
 )
 from django.db.models.functions import Coalesce
+from django.shortcuts import get_object_or_404
+from django.utils.decorators import method_decorator
+from django.views.decorators.gzip import gzip_page
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
@@ -46,13 +49,15 @@ from apps.buying.models import (
     Auction,
     AuctionSnapshot,
     AuctionThumbsVote,
+    BuyingRun,
     CategoryMapping,
     ManifestPullJob,
     ManifestRow,
     Marketplace,
+    Outcome,
     WatchlistEntry,
 )
-from apps.buying.services.buying_settings import get_pricing_need_window_days
+from apps.buying.services.buying_settings import get_manifest_pull_max_per_run, get_pricing_need_window_days
 from apps.buying.services.bstock_token_store import (
     TokenRejected,
     clear_token,
@@ -63,7 +68,6 @@ from apps.buying.services.bstock_token_store import (
 from apps.buying.services.manifest_pull import (
     STOPPED_DISCONNECTED,
     job_payload,
-    shortlist_queryset,
     start_job,
     stop_job,
     waiting_retry_count,
@@ -92,6 +96,7 @@ from apps.buying.serializers import (
 )
 from apps.buying.services import pipeline, scraper
 from apps.buying.services.ai_key_mapping import map_one_fast_cat_batch
+from apps.buying.services.live_lots import clear_cache as clear_live_lots
 from apps.buying.services.manifest_analysis import product_sales
 from apps.buying.services.decision import decision as build_decision
 from apps.buying.services.decision import need_level
@@ -557,6 +562,7 @@ class AuctionViewSet(viewsets.ReadOnlyModelViewSet):
             )
         name = getattr(upload, 'name', '') or 'manifest.csv'
         body, code = process_manifest_upload(auction, raw, name)
+        clear_live_lots()
         return Response(body, status=code)
 
     @action(detail=True, methods=['post'], url_path='map_fast_cat_batch')
@@ -603,6 +609,7 @@ class AuctionViewSet(viewsets.ReadOnlyModelViewSet):
             )
         auction.refresh_from_db()
         recompute_auction_valuation(auction)
+        clear_live_lots()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=['post', 'delete'], url_path='watchlist')
@@ -623,11 +630,13 @@ class AuctionViewSet(viewsets.ReadOnlyModelViewSet):
                     'status': WatchlistEntry.STATUS_WATCHING,
                 },
             )
+            clear_live_lots()
             return Response(
                 WatchlistEntrySerializer(entry).data,
                 status=status.HTTP_200_OK,
             )
         WatchlistEntry.objects.filter(auction=auction).delete()
+        clear_live_lots()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=['get'], url_path='snapshots')
@@ -708,12 +717,17 @@ class AuctionViewSet(viewsets.ReadOnlyModelViewSet):
         Read B-Stock's shipping quote for this listing with the owner's handed-over login
         (one direct call). B-Stock only has a quote once the owner opened the listing there.
         """
+        from apps.buying.services.manifest_requests import paused_reason
+
         auction = self.get_object()
+        why = paused_reason()
+        if why:
+            return Response({'detail': why, 'code': 'paused'}, status=status.HTTP_409_CONFLICT)
         login = current_token()
         if not login:
             return Response(
                 {
-                    'detail': 'Send your B-Stock login from the Pull B-Stock manifests routine first.',
+                    'detail': 'Send your B-Stock login first.',
                     'code': 'no_login',
                 },
                 status=status.HTTP_409_CONFLICT,
@@ -724,7 +738,7 @@ class AuctionViewSet(viewsets.ReadOnlyModelViewSet):
             clear_token(login)
             return Response(
                 {
-                    'detail': 'B-Stock refused the login. Send it again from the Pull B-Stock manifests routine.',
+                    'detail': 'B-Stock refused the login. Send it again.',
                     'code': 'login_refused',
                 },
                 status=status.HTTP_409_CONFLICT,
@@ -751,6 +765,7 @@ class AuctionViewSet(viewsets.ReadOnlyModelViewSet):
             )
         auction.refresh_from_db()
         recompute_auction_valuation(auction)
+        clear_live_lots()
         auction.refresh_from_db()
         serializer = AuctionDetailSerializer(auction, context={'request': request})
         return Response(serializer.data)
@@ -832,28 +847,73 @@ class AuctionViewSet(viewsets.ReadOnlyModelViewSet):
 
     @action(detail=True, methods=['patch'], url_path='buyer', permission_classes=[IsAuthenticated, IsStaff])
     def buyer(self, request, pk=None):
-        """The buyer's own max bid (blank clears it) and notes."""
+        """
+        The buyer's marks on a lot, any of: ``max_bid`` and ``freight`` (blank clears either; freight is what B-Stock
+        shows him, and beats our estimate), ``buyer_notes``, ``watch`` (true / false), ``passed`` (true hides it from
+        the shortlist, false brings it back), ``result`` ('won', 'lost', or '' to undo; a win is a manager's to record
+        or undo, as on ``won/``).
+        """
         auction = self.get_object()
+        if 'result' in request.data and not manager_or(request.user, 'buying.wins:record') and (
+            request.data['result'] == 'won' or Outcome.objects.filter(auction=auction, win=True).exists()
+        ):
+            return Response({'detail': 'A manager records wins.'}, status=status.HTTP_403_FORBIDDEN)
         fields = []
-        if 'max_bid' in request.data:
-            raw = request.data.get('max_bid')
-            if raw in (None, ''):
-                auction.max_bid = None
-            else:
+        for key, field, least in (('max_bid', 'max_bid', Decimal('0.01')), ('freight', 'shipping_override', Decimal('0'))):
+            if key not in request.data:
+                continue
+            raw = request.data.get(key)
+            value = None
+            if raw not in (None, ''):
                 try:
-                    value = Decimal(str(raw))
-                except Exception:
-                    return Response({'detail': 'max_bid must be a number.'}, status=status.HTTP_400_BAD_REQUEST)
-                if value <= 0:
-                    return Response({'detail': 'max_bid must be above 0.'}, status=status.HTTP_400_BAD_REQUEST)
-                auction.max_bid = value.quantize(Decimal('0.01'))
-            fields.append('max_bid')
+                    value = Decimal(str(raw)).quantize(Decimal('0.01'))
+                    fits = least <= value < Decimal('10000000')
+                except InvalidOperation:  # not a number, or NaN
+                    fits = False
+                if not fits:
+                    return Response({'detail': f'{key} must be a dollar amount.'}, status=status.HTTP_400_BAD_REQUEST)
+            setattr(auction, field, value)
+            fields.append(field)
         if 'buyer_notes' in request.data:
             auction.buyer_notes = str(request.data.get('buyer_notes') or '')[:5000]
             fields.append('buyer_notes')
         if fields:
             auction.save(update_fields=fields)
+            if 'max_bid' in fields and auction.max_bid is not None:
+                # A lot with a max is one he is bidding on, also when he had passed on it: its price is checked often.
+                WatchlistEntry.objects.update_or_create(
+                    auction=auction, defaults={'status': WatchlistEntry.STATUS_WATCHING}
+                )
+        self._mark(auction, request.data)
+        clear_live_lots()
         return Response({'max_bid': auction.max_bid, 'buyer_notes': auction.buyer_notes})
+
+    @staticmethod
+    def _mark(auction, data) -> None:
+        entry = WatchlistEntry.objects.filter(auction=auction)
+        if 'watch' in data or data.get('passed') is False:
+            if data.get('watch'):
+                WatchlistEntry.objects.update_or_create(
+                    auction=auction, defaults={'status': WatchlistEntry.STATUS_WATCHING}
+                )
+            elif auction.max_bid is not None:
+                entry.update(status=WatchlistEntry.STATUS_WATCHING)  # his max still needs a fresh price
+            else:
+                entry.delete()
+        if data.get('passed') is True:
+            WatchlistEntry.objects.update_or_create(auction=auction, defaults={'status': WatchlistEntry.STATUS_PASSED})
+        if 'result' in data and not auction.purchase_order_id:
+            from apps.buying.services import live_lots, won_to_po
+
+            price = live_lots.price_of(auction)
+            price = Decimal(str(price)) if price else None
+            if data['result'] == 'won':
+                won_to_po.record_win(auction, hammer_price=price)
+            elif data['result'] == 'lost':
+                won_to_po.mark_lost(auction, hammer_price=price)
+            else:
+                Outcome.objects.filter(auction=auction).delete()
+                entry.update(status=WatchlistEntry.STATUS_WATCHING)
 
     @action(detail=True, methods=['post'], url_path='won', permission_classes=[IsAuthenticated, IsStaff])
     def won(self, request, pk=None):
@@ -1052,10 +1112,17 @@ class BstockLoginView(APIView):
             save_token(str(data.get('token') or ''), user=request.user)
         except TokenRejected as e:
             return Response({'detail': str(e), 'code': 'token_rejected'}, status=400)
-        # Get manifest requests waiting for this login start now (Dash #76).
-        from apps.buying.services import manifest_requests
+        # The login lasts about an hour, so the whole round starts now: new orders, preprocessing, manifests
+        # (waiting Get manifest taps first, Dash #76) and the lots. While one runs no second one starts: the taps
+        # do, and that round does another with this login when its own Orders step found none. With the daily round
+        # switched off only the taps run.
+        from apps.buying.services import daily_buying, manifest_requests
 
-        manifest_requests.kick(user=request.user)
+        only_taps = daily_buying.is_off() or daily_buying.running() is not None
+        if not daily_buying.is_off():
+            daily_buying.start(BuyingRun.TRIGGER_LOGIN, user=request.user)
+        if only_taps:
+            manifest_requests.kick(user=request.user)
         return Response(token_status().as_dict())
 
     def delete(self, request):
@@ -1066,7 +1133,7 @@ class BstockLoginView(APIView):
 
 class ManifestPullView(APIView):
     """
-    Superuser: the shortlist manifest pull.
+    Superuser: the shortlist manifest pull, of the lots the Auctions page wants most (``live_lots.lots_to_pull``).
 
     GET [?job=<id>]: that job (default the latest), login status, the shortlist size now,
     and how many auctions are only waiting out a failed attempt.
@@ -1077,11 +1144,17 @@ class ManifestPullView(APIView):
 
     permission_classes = [IsAuthenticated, IsSuperAdmin]
 
+    @staticmethod
+    def _wanted(*, use_cache: bool) -> list[int]:
+        from apps.buying.services.live_lots import lots_to_pull
+
+        return lots_to_pull(get_manifest_pull_max_per_run(), use_cache=use_cache)
+
     def _payload(self, job):
         return {
             'job': job_payload(job),
             'login': token_status().as_dict(),
-            'shortlist_count': shortlist_queryset().count(),
+            'shortlist_count': len(self._wanted(use_cache=True)),
             'waiting_retry_count': waiting_retry_count(),
         }
 
@@ -1099,7 +1172,9 @@ class ManifestPullView(APIView):
                 {'detail': 'Send your B-Stock login first.', 'code': 'no_login'},
                 status=409,
             )
-        job = start_job(user=request.user)
+        wanted = self._wanted(use_cache=False)
+        kind = ManifestPullJob.KIND_SHORTLIST if wanted else ManifestPullJob.KIND_REQUESTS  # none: only the waiting taps
+        job = start_job(user=request.user, kind=kind, auction_ids=wanted)
         payload = self._payload(job)
         if payload['job'] and payload['job']['status'] in ManifestPullJob.LIVE_STATUSES:
             # A resumed job was just handed to a new runner; it is not stalled any more.
@@ -1277,18 +1352,97 @@ class EstimateProfitView(APIView):
             logger.exception('estimate-profit: could not save the estimate log')
 
 
+@method_decorator(gzip_page, name='dispatch')
 class LiveLotsView(APIView):
     """
-    GET: the rebuilt auction list (buying rebuild step 1): every live lot with what it should bring in during its
-    first 90 days, landed now, the most to bid at 20% landed and the room left. Staff. Table math, cached a minute.
+    GET: the Auctions page: every live lot with what it sells for, the max (half of that, landed), the verdict and
+    why, plus lots he set a max on that ended in the last days. Staff. Table math, cached a minute. While the page is
+    open, the lots he cares about are priced again in their last 15 minutes (``price_now``).
+    ``?listing=<B-Stock's id>``: only ``{id}``, of any lot in Dash (a pasted link), or null.
     """
 
     permission_classes = [IsAuthenticated, IsStaff]
 
     def get(self, request):
         from apps.buying.services.live_lots import live_lots
+        from apps.buying.services.price_now import watch_last_minutes
 
-        return Response(live_lots(use_cache=request.query_params.get('fresh') != '1'))
+        listing = str(request.query_params.get('listing') or '').strip().lower()
+        if listing:
+            return Response({'id': Auction.objects.filter(external_id=listing).values_list('pk', flat=True).first()})
+        data = live_lots(use_cache=request.query_params.get('fresh') != '1')
+        watch_last_minutes(data['lots'], shortlist=True)
+        return Response(data)
+
+
+@method_decorator(gzip_page, name='dispatch')
+class LotDetailView(APIView):
+    """
+    GET: one lot's window: the money and every manifest line at what it should sell for. Staff.
+    POST: reads the price from B-Stock first (public calls, at most one look a minute: ``price_now``) and returns only
+    what moves with it, without the lines.
+    """
+
+    permission_classes = [IsAuthenticated, IsStaff]
+
+    def get(self, request, pk: int):
+        from apps.buying.services.live_lots import lot_detail
+
+        return Response(lot_detail(get_object_or_404(Auction, pk=pk)))
+
+    def post(self, request, pk: int):
+        from apps.buying.services.live_lots import lot_detail
+        from apps.buying.services.price_now import look_at
+
+        auction = get_object_or_404(Auction.objects.select_related('marketplace'), pk=pk)
+        look_at(auction)
+        return Response(lot_detail(auction, lines=False))
+
+
+class ManifestDropView(APIView):
+    """
+    POST (multipart ``file``, optional ``auction``): one B-Stock manifest CSV. Dash finds its lot by the file's name and
+    totals, saves the lines and prices them in the background. Staff. ``status``: ok, choose (several lots fit), none.
+    """
+
+    permission_classes = [IsAuthenticated, IsStaff]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request):
+        from apps.buying.services.manifest_drop import MAX_BYTES, DropError, drop
+
+        upload = request.FILES.get('file')
+        if upload is None:
+            return Response({'detail': 'Drop a manifest CSV.', 'code': 'missing_file'}, status=status.HTTP_400_BAD_REQUEST)
+        if upload.size > MAX_BYTES:
+            return Response({'detail': 'That file is over 20 MB.', 'code': 'too_big'}, status=status.HTTP_400_BAD_REQUEST)
+        auction = None
+        if request.data.get('auction'):
+            pk = str(request.data['auction'])
+            auction = get_object_or_404(Auction.objects.select_related('marketplace'), pk=int(pk) if pk.isdigit() else 0)
+        try:
+            return Response(drop(upload.read(), upload.name or 'manifest.csv', auction))
+        except DropError as e:
+            return Response({'detail': str(e), 'code': 'bad_file'}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class DailyBuyingView(APIView):
+    """GET: the newest buying round and the B-Stock login (staff). POST: run the round now (superuser)."""
+
+    permission_classes = [IsAuthenticated, IsStaff]
+
+    def get(self, request):
+        from apps.buying.services import daily_buying
+
+        return Response(daily_buying.payload())
+
+    def post(self, request):
+        from apps.buying.services import daily_buying
+
+        if not request.user.is_superuser:
+            return Response({'detail': 'Only the owner runs this.'}, status=status.HTTP_403_FORBIDDEN)
+        daily_buying.start(BuyingRun.TRIGGER_BUTTON, user=request.user)
+        return Response(daily_buying.payload())
 
 
 class EstimateScoresView(APIView):

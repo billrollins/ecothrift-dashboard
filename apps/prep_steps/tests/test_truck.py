@@ -1,4 +1,6 @@
 """Prep page (Dash #247): the order picker's prep status and the Raw view (the manifest exactly as uploaded)."""
+from unittest.mock import patch
+
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -109,6 +111,37 @@ class FinalTests(TestCase):
         PreprocessingRow.objects.create(purchase_order=other, row_number=1, raw_row={'Qty': '1'})
         with self.assertRaises(T.FinalError):
             T.start_final(other)
+
+    def test_two_starts_at_once_are_one(self):
+        """The daily buying round and a person, in the same minute."""
+        from django.db import connection
+
+        other = connection.copy()
+        try:
+            with other.cursor() as cur:
+                cur.execute('SELECT pg_advisory_lock(%s, %s)', [T._START_LOCK, self.po.pk])
+            with self.assertRaisesMessage(T.FinalError, 'starting on this truck now'):
+                T.start_final(self.po)
+        finally:
+            other.close()
+        self.assertEqual(T.start_final(self.po).lines.count(), 2)
+
+    def test_a_start_that_fails_halfway_leaves_nothing_and_can_be_done_again(self):
+        from apps.prep_steps.models import PrepRun
+        from apps.prep_steps.services import steps as S
+
+        real, calls = S.run_rule, []
+
+        def second_fails(run, name, *args, **kw):
+            calls.append(name)
+            if len(calls) == 2:
+                raise RuntimeError('odd line')
+            return real(run, name, *args, **kw)
+
+        with patch.object(S, 'run_rule', side_effect=second_fails), self.assertRaises(RuntimeError):
+            T.start_final(self.po)
+        self.assertFalse(PrepRun.objects.filter(purchase_order=self.po).exists())
+        self.assertEqual(T.start_final(self.po).lines.count(), 2)
 
     def test_a_price_set_by_hand_is_marked_person_and_undoable(self):
         self._start()

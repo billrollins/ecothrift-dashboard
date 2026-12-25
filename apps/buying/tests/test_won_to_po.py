@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.contrib.auth.models import Group
 from django.test import TestCase, override_settings
@@ -123,6 +124,29 @@ class WonToPoTests(TestCase):
         self.assertEqual(card['actual']['sell_through_pct'], 75.0)
         self.assertEqual(card['revenue_vs_predicted_pct'], 50.0)
         self.assertEqual(card['predicted']['revenue'], '3000.00')
+
+    def test_the_card_judges_the_number_he_bought_on(self):
+        """The Auctions page's own, kept at the win; the old valuation's estimate only tunes the old valuation."""
+        mark_won(self.auction, hammer_price=Decimal('1000'), user=self.boss)
+        outcome = Outcome.objects.get(auction=self.auction)
+        self.assertTrue({'brings', 'max', 'my_max', 'freight', 'freight_basis', 'rough'} <= set(outcome.prediction))
+        self.assertEqual((outcome.prediction['freight'], outcome.prediction['rough']), (None, True))
+        self.auction.refresh_from_db()
+        self.assertEqual(report_card(self.auction)['predicted']['revenue'], '3000.00')  # a guess from the title is not a promise
+        outcome.prediction = {**outcome.prediction, 'brings': 2000.5, 'rough': False}
+        outcome.save()
+        Item.objects.create(
+            sku='RC9', product=Product.objects.create(title='Lamp'), purchase_order=self.auction.purchase_order, price=Decimal('30'),
+            retail=Decimal('40'), status='sold', sold_at=timezone.now(), sold_for=Decimal('1000.25'),
+        )
+        self.auction.refresh_from_db()
+        card = report_card(self.auction)
+        self.assertEqual((card['predicted']['revenue'], card['revenue_vs_predicted_pct'], card['revenue_vs_estimate_pct']), ('2000.50', 50.0, 33.3))
+
+    def test_a_win_is_recorded_when_the_page_numbers_fail(self):
+        with patch('apps.buying.services.live_lots.row_of', side_effect=ValueError('odd lot')):
+            po = mark_won(self.auction, hammer_price=Decimal('1000'), user=self.boss)
+        self.assertEqual(PurchaseOrder.objects.get(), po)
 
     def test_a_loss_is_recorded(self):
         mark_lost(self.auction, hammer_price=Decimal('1400'))

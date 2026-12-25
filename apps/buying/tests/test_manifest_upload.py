@@ -133,7 +133,7 @@ class ManifestUploadProcessTests(TestCase):
             marketplace=self.marketplace,
             header_signature=sig,
             display_name='Unreviewed',
-            column_map={},
+            column_map={'title': 'X'},  # a person began it: the AI never overwrites that
             category_fields=[],
             is_reviewed=False,
         )

@@ -204,14 +204,14 @@ export default function ReportCardsPage() {
     <Box>
       <Typography variant="h5" component="h1" sx={{ fontWeight: 800 }}>Report cards</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        Every truck won with &quot;We won it&quot;: what we predicted, and what it has sold for so far.
+        Every truck we won: what we predicted, and what it has sold for so far.
       </Typography>
       {query.isError ? <Alert severity="error">Could not load the report cards.</Alert> : null}
       {query.isLoading ? <Skeleton variant="rounded" height={120} /> : null}
       {data ? <Check data={data} /> : null}
       {data && data.results.length === 0 ? (
         <Alert severity="info">
-          No won trucks yet. On a closed auction, &quot;We won it&quot; creates the PO and starts its report card.
+          No won trucks yet. A B-Stock order starts its report card.
         </Alert>
       ) : null}
       {data && data.results.length > 0 ? (

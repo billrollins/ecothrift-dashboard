@@ -113,6 +113,8 @@ Vendor → PurchaseOrder → CSV upload (S3) → Standardize (expression formula
 Each truck's pallets are `TruckPallet` rows (number 1..N, `code`, arrived / started / done stamps), seeded by
 `services/truck_pallets.ensure_truck_pallets`: one per manifest pallet id (`ManifestRow.tracking.pallet_id`, in
 manifest order), then blanks up to the larger of `PurchaseOrder.pallet_count` and the receiving pallet count.
+  A pallet id equal to the line's lot id does not count: Costco repeats the lot number in its Pallet ID column
+  (`pallet_code_of`, 12-25), so its trucks get blank pallets, named from the labels at arrival.
 
 - **Arrival:** each Receiving pallet card has **Label no.** (scan or type; manifest ids are offered). Enter marks the
   pallet arrived. A label that is another slot's manifest id swaps the two codes (refused once either has items).

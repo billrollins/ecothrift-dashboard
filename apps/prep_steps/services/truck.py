@@ -5,6 +5,7 @@ values. Nothing is standardized or changed here; it only reads.
 """
 from __future__ import annotations
 
+from django.db import connection, transaction
 from django.db.models import Count
 from django.utils import timezone
 
@@ -224,6 +225,9 @@ START_RULES = ('clean_titles', 'brands', 'category_rule', 'packs_rule', 'retail_
 _SOURCE_FIELD = {'pack': 'unit_count', 'ext': 'retail'}
 
 
+_START_LOCK = 804_217_321  # with the order's id: one start per truck at a time
+
+
 class FinalError(ValueError):
     """The request can't be done; the message is for the person."""
 
@@ -290,14 +294,20 @@ def final_manifest(order, columns: dict[str, str] | None = None) -> dict:
                        'priced': sum(1 for x in lines if x.price is not None), 'lines': len(lines)}}
 
 
+@transaction.atomic
 def start_final(order, *, user=None, columns: dict[str, str] | None = None):
-    """Make the truck's Preprocessing run from the manifest and run the Standard rules, retail and price on it."""
+    """Make the truck's Preprocessing run from the manifest and run the Standard rules, retail and price on it. All of it
+    or none: a run that stopped halfway would have no prices, and nothing would start it again."""
     from django.utils import timezone
 
     from apps.prep_steps.models import PrepRun
     from apps.prep_steps.services import load as L
     from apps.prep_steps.services import steps as S
 
+    with connection.cursor() as cur:  # the daily round and a person can start the same truck in the same minute
+        cur.execute('SELECT pg_try_advisory_xact_lock(%s, %s)', [_START_LOCK, order.pk])
+        if not cur.fetchone()[0]:
+            raise FinalError('Final is starting on this truck now.')
     if PrepRun.objects.filter(purchase_order=order).exists():
         raise FinalError('Final is already started on this truck.')  # Load would wipe the run: never here
     if order.finalized_at:

@@ -1,5 +1,6 @@
 """Hourly: the week's supply order once its count deadline passes (``apps.supplies``), then the discovery sweep
-+ lightweight valuation for active non-archived auctions."""
++ lightweight valuation for active non-archived auctions, then the daily buying round (``daily_buying``: once a day the
+orders, preprocessing and manifests, every hour the lots)."""
 
 from __future__ import annotations
 
@@ -39,6 +40,11 @@ class Command(BaseCommand):
             action='store_true',
             help="Skip building the week's supply order (apps.supplies) that runs first.",
         )
+        parser.add_argument(
+            '--skip-daily',
+            action='store_true',
+            help='Skip the buying round that runs last (also skipped with --marketplace and --dry-run).',
+        )
 
     def handle(self, *args, **options):
         slug = options.get('marketplace')
@@ -53,6 +59,23 @@ class Command(BaseCommand):
             except Exception as exc:  # noqa: BLE001
                 logger.exception('Supply order build failed')
                 self.stderr.write(f'Supply order skipped: {exc}')
+        try:
+            self._sweep(slug, dry)
+        finally:
+            # Last, and even when B-Stock's search failed: the orders and trucks do not wait for it.
+            if not dry and not slug and not options.get('skip_daily'):
+                self._daily()
+
+    def _daily(self) -> None:
+        try:
+            from apps.buying.services import daily_buying
+
+            self.stdout.write(daily_buying.run_due())
+        except Exception as exc:  # noqa: BLE001 - never fails the sweep
+            logger.exception('Daily buying failed')
+            self.stderr.write(f'Daily buying skipped: {exc}')
+
+    def _sweep(self, slug: str | None, dry: bool) -> None:
         try:
             summary = pipeline.run_discovery(
                 marketplace_slug=slug,

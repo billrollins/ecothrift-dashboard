@@ -1,7 +1,10 @@
+import BoltRounded from '@mui/icons-material/BoltRounded';
 import GavelRounded from '@mui/icons-material/GavelRounded';
 import HelpOutlineRounded from '@mui/icons-material/HelpOutlineRounded';
 import { Box, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
+import { roomText } from '../../hooks/useBuyingAlarm';
+import { usd } from '../../pages/buying/auctions/lots';
 import type { BuyingNags } from '../../types/buying.types';
 import { formatCurrencyWhole } from '../../utils/format';
 import { dutyColors } from '../duty/tokens';
@@ -41,27 +44,33 @@ function NagRow({ color, icon, title, body, onOpen }: { color: string; icon: Rea
 }
 
 /**
- * The buyer's nags in the drawer: bid on a watched lot that ends within the hour and is still
- * under the max (red in the last 15 minutes), and say whether we won the ones that ended. The
- * app never bids; these are the moments it has to say so.
+ * The buyer's cards in the bell: his lots about to end (red in the last 15 minutes), new Buy Now lots worth taking, and
+ * the ones that ended without a result. Dash never bids; a card opens the lot.
  */
 export function BuyingNagCards({ nags, onOpen }: { nags: BuyingNags; onOpen: (auctionId: number) => void }) {
   if (nags.count === 0) return null;
   return (
     <Box sx={{ mx: 1.5, mb: 1 }}>
-      {nags.ending.map((lot) => {
-        const room = lot.room != null ? `${formatCurrencyWhole(lot.room)} under your max` : 'No max set yet';
-        return (
-          <NagRow
-            key={`ending-${lot.id}`}
-            color={lot.tone === 'red' ? dutyColors.red : NAG_AMBER}
-            icon={<GavelRounded />}
-            title={`Bid now: ends in ${lot.minutes_left} min`}
-            body={`${lot.marketplace} · ${lot.title} · ${room}`}
-            onOpen={() => onOpen(lot.id)}
-          />
-        );
-      })}
+      {nags.ending.map((lot) => (
+        <NagRow
+          key={`ending-${lot.id}`}
+          color={lot.tone === 'red' ? dutyColors.red : NAG_AMBER}
+          icon={<GavelRounded />}
+          title={`${lot.minutes_left ? `Ends in ${lot.minutes_left} min` : 'Ending now'} · ${roomText(lot)}`}
+          body={`${lot.marketplace} · ${lot.title}`}
+          onOpen={() => onOpen(lot.id)}
+        />
+      ))}
+      {nags.buy_now.map((lot) => (
+        <NagRow
+          key={`buy-now-${lot.id}`}
+          color={NAG_AMBER}
+          icon={<BoltRounded />}
+          title={`Buy Now ${formatCurrencyWhole(lot.current_price)} · profit ${usd(lot.profit, lot.rough)}`}
+          body={`${lot.marketplace} · ${lot.title}`}
+          onOpen={() => onOpen(lot.id)}
+        />
+      ))}
       {nags.unrecorded.map((lot) => (
         <NagRow
           key={`ended-${lot.id}`}

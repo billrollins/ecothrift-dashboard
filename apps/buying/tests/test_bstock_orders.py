@@ -17,9 +17,9 @@ from rest_framework.test import APITestCase
 
 from apps.accounts.models import User
 from apps.buying.models import Auction, BStockCall, BStockToken
-from apps.buying.services import bstock_orders
+from apps.buying.services import bstock_calls, bstock_orders
 from apps.buying.services.bstock_token_store import save_token
-from apps.buying.services.scraper import BStockAuthError, ManifestFetch
+from apps.buying.services.scraper import BStockAuthError, BStockLotRefused, BStockUnavailable, ManifestFetch
 from apps.core.models import AppSetting
 from apps.inventory.models import PurchaseOrder, Vendor
 
@@ -184,6 +184,64 @@ class LoadBstockOrdersTests(TestCase):
         self.assertEqual(out['orders'][1]['fees'], '15.00')
         self.assertEqual(BStockCall.objects.filter(kind='orders').count(), 1)
 
+    def test_it_reads_on_until_the_last_60_days_are_in(self):
+        """B-Stock lists an order four times, so 50 records are about 12 orders."""
+        save_token(_jwt())
+        day = lambda n: (timezone.now() - timedelta(days=n)).isoformat()  # noqa: E731
+        pages = [
+            [_order(f'C5TC0-AAA-{n:04d}', 'Costco lot', 100, 10, 113, f'l{n}', fee=3, created=day(n // 10)) for n in range(50)],
+            [_order(f'C5TC0-BBB-{n:04d}', 'Costco lot', 100, 10, 113, f'm{n}', fee=3, created=day(20 + n)) for n in range(50)],
+        ]
+        with patch.object(bstock_orders, 'PAGE_GAP_SECONDS', 0), \
+                patch('apps.buying.services.bstock_orders.requests.get', side_effect=[_Resp(200, {'orders': p}) for p in pages]) as get:
+            records, unread = bstock_orders.fetch_orders(bstock_orders.current_token())
+        self.assertEqual([c.kwargs['params']['offset'] for c in get.call_args_list], [0, 50])
+        self.assertEqual((len(records), unread), (100, ''))  # the second page went past 60 days: nothing is cut
+        self.assertEqual(BStockCall.objects.filter(kind='orders').count(), 2)
+
+    def test_when_it_stops_early_the_last_order_is_left_for_the_next_time(self):
+        save_token(_jwt())
+        page = [_order(f'C5TC0-AAA-{n // 4:04d}', 'x', 100, 10, 113, 'l', fee=3, created=timezone.now().isoformat()) for n in range(50)]
+        with patch.object(bstock_orders, 'MAX_ORDER_PAGES', 1), \
+                patch('apps.buying.services.bstock_orders.requests.get', return_value=_Resp(200, {'orders': page})) as get:
+            records, unread = bstock_orders.fetch_orders(bstock_orders.current_token())
+        self.assertEqual(get.call_count, 1)
+        self.assertEqual({r['formattedPrettyId'] for r in records}, {f'C5TC0-AAA-{n:04d}' for n in range(12)})  # 12 is cut in half
+        self.assertIn('Older orders', unread)
+
+    def test_a_later_page_that_fails_keeps_the_orders_already_read(self):
+        now = timezone.now().isoformat()
+        page = [_order(f'C5TC0-AAA-{n // 4:04d}', 'x', 100, 10, 113, 'l', fee=3, retail=500, created=now) for n in range(50)]
+        for status, left in ((500, 'did not return the older orders'), (429, None), (401, None)):
+            with self.subTest(status=status), patch.object(bstock_orders, 'PAGE_GAP_SECONDS', 0), \
+                    patch('apps.buying.services.bstock_orders.requests.get', side_effect=[_Resp(200, {'orders': page}), _Resp(status, {})]):
+                save_token(_jwt())
+                if left:
+                    out = bstock_orders.preview()
+                    self.assertEqual(len(out['orders']), 12)
+                    self.assertIn(left, out['unread'])
+                else:  # refused: nothing more may go out, so nothing goes on
+                    with self.assertRaises(bstock_orders.OrdersError):
+                        bstock_orders.preview()
+
+    def test_an_open_po_without_its_manifest_gets_it_and_a_finished_one_is_left_alone(self):
+        save_token(_jwt())
+        PurchaseOrder.objects.update(status='ordered')
+        with patch('apps.buying.services.bstock_orders.requests.get', return_value=_Resp(200, ORDERS)):
+            self.assertNotIn('no_manifest', bstock_orders.preview())
+            out = bstock_orders.preview(missing=True)
+        self.assertEqual([o['order_number'] for o in out['no_manifest']], ['C5TC0-OAA-AGGH'])
+        fetch = ManifestFetch(items=[_api_line(1)], total=1, api_calls=1, complete=True)
+        with patch('apps.buying.services.bstock_orders.scraper.fetch_manifest_items', return_value=fetch) as pull:
+            self.assertEqual(bstock_orders.add_manifest(out['no_manifest'][0], user=self.owner), '')
+            self.assertEqual(bstock_orders.add_manifest(out['no_manifest'][0], user=self.owner), '')  # it has one now
+        self.assertEqual(pull.call_count, 1)
+        self.assertEqual(PurchaseOrder.objects.get().manifest_row_count, 1)
+        for change in ({'finalized_at': timezone.now()}, {'status': 'complete'}):
+            PurchaseOrder.objects.update(**{'manifest': None, 'manifest_row_count': None, 'finalized_at': None, 'status': 'ordered', **change})
+            with patch('apps.buying.services.bstock_orders.requests.get', return_value=_Resp(200, ORDERS)):
+                self.assertEqual(bstock_orders.preview(missing=True)['no_manifest'], [])
+
     def test_old_orders_are_history_not_new_wins(self):
         save_token(_jwt())
         old = (timezone.now() - timedelta(days=90)).isoformat()
@@ -282,6 +340,38 @@ class LoadBstockOrdersTests(TestCase):
         self.assertIsNone(po.manifest_id)
         self.assertEqual(po.total_cost, Decimal('1036.22'))
         self.assertFalse(BStockToken.objects.exists())
+
+    def test_a_429_on_a_manifest_pauses_the_calls_and_the_other_orders_still_become_pos(self):
+        save_token(_jwt())
+        out, _ = self._preview()
+        limited = BStockUnavailable('B-Stock is rate limiting right now.')
+        with patch('apps.buying.services.bstock_orders.scraper.fetch_manifest_items', side_effect=limited) as pull:
+            notes = [bstock_orders.create_po(o, user=self.owner)['manifest_note'] for o in out['orders']]
+        self.assertEqual(pull.call_count, 1)  # the second order's manifest is not asked for
+        self.assertIsNotNone(bstock_calls.backoff_until())
+        self.assertEqual(BStockCall.objects.get(kind='order_manifest').status, '429')
+        self.assertIn('slow down', notes[1])
+        self.assertEqual(PurchaseOrder.objects.filter(manifest__isnull=True, status='ordered').count(), 2)
+
+    def test_a_refused_lot_stops_nothing_else(self):
+        save_token(_jwt())
+        out, _ = self._preview()
+        fetch = ManifestFetch(items=[_api_line(1)], total=1, api_calls=1, complete=True)
+        with patch('apps.buying.services.bstock_orders.scraper.fetch_manifest_items', side_effect=[BStockLotRefused('HTTP 403'), fetch]):
+            notes = [bstock_orders.create_po(o, user=self.owner)['manifest_note'] for o in out['orders']]
+        self.assertIn('HTTP 403', notes[0])
+        self.assertEqual(notes[1], '')
+        self.assertIsNone(bstock_calls.backoff_until())
+
+    def test_a_manifest_dash_cannot_write_keeps_the_po(self):
+        save_token(_jwt())
+        out, _ = self._preview()
+        fetch = ManifestFetch(items=[_api_line(1)], total=1, api_calls=1, complete=True)
+        with patch('apps.buying.services.bstock_orders.scraper.fetch_manifest_items', return_value=fetch), \
+                patch.object(bstock_orders, 'manifest_csv_from_items', side_effect=ZeroDivisionError('division by zero')):
+            result = bstock_orders.create_po(out['orders'][0], user=self.owner)
+        self.assertIn('did not save', result['manifest_note'])
+        self.assertTrue(PurchaseOrder.objects.filter(pk=result['po_id']).exists())
 
     def test_target_card_fee_lands_in_fees(self):
         save_token(_jwt())
