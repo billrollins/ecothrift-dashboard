@@ -245,9 +245,11 @@ describe('the list', () => {
   it('keeps every row in its place while he reads', () => {
     const shown = [lots[1], lots[0]];
     const moved = [lot(1, { price: 9999 }), lots[3]];
-    const next = steady(shown, moved, moved);
-    expect(ids(next)).toEqual([2, 1, 4]); // 2 is gone from the list (it closed, sold or was withdrawn) and stays; 4 is new
-    expect(next.map((x) => x.closed)).toEqual([true, false, false]);
+    const next = steady(shown, moved, moved, [2, 77]);
+    expect(ids(next)).toEqual([2, 1, 4]); // 2 left the list and stays; 4 is new
+    expect(next.map((x) => x.closed)).toEqual([true, false, false]); // B-Stock sold or withdrew 2
+    // Out of the list, but not gone at B-Stock (no login since yesterday): it stays open.
+    expect(steady(shown, moved, moved, []).map((x) => x.closed)).toEqual([false, false, false]);
     expect(next[1].price).toBe(9999);
     expect(steady(next, lots, lots)[0].closed).toBe(false); // back on the list: open again
   });

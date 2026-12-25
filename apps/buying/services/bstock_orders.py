@@ -60,6 +60,7 @@ RECENT_DAYS = 60
 
 NO_LOGIN = 'No fresh B-Stock login. Send your login from B-Stock, then load again.'
 NOTHING_MADE = 'Nothing was created.'
+LOT_UNREAD = 'B-Stock did not return its lot this time; the next round asks again.'
 
 # B-Stock order numbers start with the seller's code; our vendors by that code.
 ORDER_PREFIX_VENDOR = {
@@ -513,21 +514,26 @@ def _no_manifest(numbers: list[str]) -> set[str]:
 
 
 def _fill_lots(token: str, pairs: list[tuple[dict[str, Any], BStockOrder]]) -> list[dict[str, Any]]:
-    """Each order with its lot facts: one details call where the list left them out (one time budget for all), then Dash's own."""
+    """
+    Each order with its lot facts: one details call where the list left them out, then Dash's own. The first call
+    that fails, the time budget, or a pause (the off switch, B-Stock's "slow down") ends them for all the rest: no
+    retry, no spray. ``lot_unread``: this order's lot is not known because its details were not read.
+    """
     out = []
-    details_ok = True
+    asking = True
     budget_ends = time.monotonic() + DETAILS_BUDGET_SECONDS
     for r, o in pairs:
         order_id = _text(r.get('_id'))
-        if details_ok and time.monotonic() >= budget_ends:
-            details_ok = False  # time is up: the rest show with their money only
-        if details_ok and PLAIN_ID.match(order_id) and _lacks_lot(o):
-            details = fetch_order_details(token, order_id)
-            if details is not None:
-                o = merge_details(o, details)
+        unread = False
+        if PLAIN_ID.match(order_id) and _lacks_lot(o):
+            asking = asking and time.monotonic() < budget_ends and not paused_reason()
+            details = fetch_order_details(token, order_id) if asking else None
+            if details is None:
+                asking, unread = False, True
             else:
-                details_ok = False  # one failed details call ends them for this load: no retry, no spray
-        out.append(fill_lot_from_listing(r, o).as_dict())
+                o = merge_details(o, details)
+        row = fill_lot_from_listing(r, o).as_dict()
+        out.append({**row, 'lot_unread': unread and not row['lot_id']})
     return out
 
 
@@ -557,14 +563,16 @@ def preview(*, missing: bool = False) -> dict[str, Any]:
     fresh = [(r, o) for r, o in recent if o.order_number.lower() not in known]
     bare = _no_manifest([o.order_number.lower() for _, o in recent]) if missing else set()
     cap = max_per_load()
+    new = fresh[:cap]
+    rows = _fill_lots(token, new + [(r, o) for r, o in recent if o.order_number.lower() in bare][:cap])
     out = {
-        'orders': _fill_lots(token, fresh[:cap]),
+        'orders': rows[:len(new)],
         'already_pos': len(known),
         'more': max(len(fresh) - cap, 0),
         'unread': unread,
     }
     if missing:
-        out['no_manifest'] = _fill_lots(token, [(r, o) for r, o in recent if o.order_number.lower() in bare][:cap])
+        out['no_manifest'] = rows[len(new):]
     return out
 
 
@@ -632,10 +640,10 @@ def _attach_manifest(po: PurchaseOrder, order: dict[str, Any], token: str, user)
     """
     lot_id = str(order.get('lot_id') or '').strip()
     if not lot_id:
-        return 'B-Stock gave no lot id for this order; upload its manifest by hand.'
+        return LOT_UNREAD if order.get('lot_unread') else 'B-Stock gave no lot id for this order; upload its manifest by hand.'
     why = paused_reason()
     if why:
-        return f'{why} Manifest not loaded; upload it by hand or load again later.'
+        return f'{why} The next round gets its manifest.'
     started = time.monotonic()
     try:
         fetched = scraper.fetch_manifest_items(lot_id, bearer=token, page_delay_seconds=0.5)
@@ -690,12 +698,47 @@ def create_po(order: dict[str, Any], *, user) -> dict[str, Any]:
 
 
 def add_manifest(order: dict[str, Any], *, user) -> str:
-    """The manifest of one ``no_manifest`` order onto its PO. '' when it is on; else why not."""
+    """
+    The manifest of one ``no_manifest`` order onto its PO, with the lot facts that PO was made without.
+    '' when it is on; else why not.
+    """
     number = str(order.get('order_number') or '').strip()
     po = PurchaseOrder.objects.filter(order_number__iexact=number).first() if number else None
     if po is None or po.manifest_id:
         return ''
-    return _attach_manifest(po, order, _live_token(), user)
+    token = current_token()
+    if not token:
+        raise OrdersError(NO_LOGIN, code='no_login', status=409)
+    _fill_po(po, order)
+    link_order(po, lot_id=str(order.get('lot_id') or '').strip())
+    return _attach_manifest(po, order, token, user)
+
+
+def _lot_facts(order: dict[str, Any]) -> dict[str, Any]:
+    """What a previewed order says of its lot, as PO fields."""
+    condition = str(order.get('condition') or '')
+    pallets = order.get('pallets')
+    try:
+        pallets = int(pallets) if pallets not in (None, '') else None
+    except (TypeError, ValueError):
+        pallets = None
+    return {
+        'retail_value': _money(order.get('retail')),
+        'condition': condition if condition in dict(PurchaseOrder.CONDITION_CHOICES) else 'mixed',
+        'description': str(order.get('title') or '').strip()[:500],
+        'pallet_count': pallets,
+    }
+
+
+def _fill_po(po: PurchaseOrder, order: dict[str, Any]) -> None:
+    """Lot facts for a PO made while B-Stock did not return them (it has no description). What a person wrote stays."""
+    facts = _lot_facts(order)
+    if po.description or not facts['description']:
+        return
+    new = {field: value for field, value in facts.items() if value and getattr(po, field) in (None, '', 0, 'mixed')}
+    for field, value in new.items():
+        setattr(po, field, value)
+    po.save(update_fields=[*new, 'search_text'])
 
 
 def make_po(order: dict[str, Any], *, user, note: str = '') -> tuple[PurchaseOrder | None, bool]:
@@ -720,14 +763,6 @@ def make_po(order: dict[str, Any], *, user, note: str = '') -> tuple[PurchaseOrd
     vendor = vendor or vendor_named(seller or str(order.get('vendor_name') or ''))
     ordered = _date_or_today(order.get('ordered_date'))
     paid = _date_or_today(order.get('paid_date') or order.get('ordered_date'))
-    title = str(order.get('title') or '').strip()
-    retail = _money(order.get('retail'))
-    condition = str(order.get('condition') or '')
-    pallets = order.get('pallets')
-    try:
-        pallets = int(pallets) if pallets not in (None, '') else None
-    except (TypeError, ValueError):
-        pallets = None
     try:
         with transaction.atomic():
             po = PurchaseOrder.objects.create(
@@ -742,11 +777,8 @@ def make_po(order: dict[str, Any], *, user, note: str = '') -> tuple[PurchaseOrd
                 fees=fees,
                 shipping_cost=shipping,
                 total_cost=total,
-                retail_value=retail,
-                condition=condition if condition in dict(PurchaseOrder.CONDITION_CHOICES) else 'mixed',
-                description=title[:500],
-                pallet_count=pallets,
                 notes=note or f'Loaded from B-Stock order {number}.',
+                **_lot_facts(order),
             )
     except IntegrityError:
         return PurchaseOrder.objects.filter(order_number__iexact=number).first(), False

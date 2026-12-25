@@ -16,7 +16,7 @@ from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from apps.accounts.models import User
-from apps.buying.models import Auction, BStockCall, BStockToken
+from apps.buying.models import Auction, BStockCall, BStockToken, Marketplace
 from apps.buying.services import bstock_calls, bstock_orders
 from apps.buying.services.bstock_token_store import save_token
 from apps.buying.services.scraper import BStockAuthError, BStockLotRefused, BStockUnavailable, ManifestFetch
@@ -491,6 +491,61 @@ class LoadBstockOrdersTests(TestCase):
         self.assertEqual(len(out['orders']), 2)  # the rows still show with their money
         self.assertEqual(out['orders'][0]['total'], '1553.44')
         self.assertTrue(BStockToken.objects.exists())
+
+    def test_no_details_call_while_calls_are_paused(self):
+        """Not after the off switch went on while the list was read, nor for the second list after a 429 in the first."""
+        PurchaseOrder.objects.update(status='ordered')
+        body = {'orders': [
+            self._bare('C5TC0-OE0-KPFE', 1000, 523.44, 1553.44, 30, 'uuid-owa'),
+            self._bare('C5TC0-OAA-AGGH', 1500, 400, 2005.65, 45, 'uuid-old-po'),
+        ]}
+        save_token(_jwt())
+        with self._routed(body, {}, {'uuid-owa': 429}) as get:
+            out = bstock_orders.preview(missing=True)
+        self.assertEqual([c.args[0].rsplit('/', 1)[-1] for c in get.call_args_list], ['orders', 'uuid-owa'])
+        self.assertEqual([len(out['orders']), len(out['no_manifest'])], [1, 1])
+        self.assertIsNotNone(bstock_calls.backoff_until())
+        bstock_calls._clear_backoff()
+        read = bstock_orders.fetch_orders
+
+        def then_off(token):
+            got = read(token)
+            AppSetting.objects.update_or_create(key='buying_bstock_calls_off', defaults={'value': True})
+            return got
+
+        with self._routed(body, {}) as get, patch.object(bstock_orders, 'fetch_orders', side_effect=then_off):
+            bstock_orders.preview(missing=True)
+        self.assertEqual(get.call_count, 1)  # the list only
+
+    def test_a_po_made_without_its_lot_gets_it_the_next_time(self):
+        save_token(_jwt())
+        body = {'orders': [self._bare('C5TC0-OE0-KPFE', 1000, 523.44, 1553.44, 30, 'uuid-owa')]}
+        won = Auction.objects.create(
+            marketplace=Marketplace.objects.get_or_create(slug='costco', defaults={'name': 'Costco'})[0], external_id='l1', lot_id='lot-owa',
+            title='', end_time=timezone.now() - timedelta(days=1),
+        )
+        with self._routed(body, {}, {'uuid-owa': 500}):
+            [order] = bstock_orders.preview()['orders']
+        made = bstock_orders.create_po(order, user=self.owner)
+        self.assertEqual(made['manifest_note'], bstock_orders.LOT_UNREAD)  # not "B-Stock gave no lot id"
+        po = PurchaseOrder.objects.get(pk=made['po_id'])
+        self.assertEqual((po.description, po.condition, po.pallet_count, po.total_cost), ('', 'mixed', None, Decimal('1553.44')))
+        PurchaseOrder.objects.filter(pk=po.pk).update(pallet_count=2)  # someone counted them
+        details = {'uuid-owa': self._details('C5TC0-OE0-KPFE', OWA_TITLE, 'lot-owa', 'OWA-7219704', 9826.69, 'SALVAGE')}
+        with self._routed(body, details):
+            [order] = bstock_orders.preview(missing=True)['no_manifest']
+        with patch('apps.buying.services.bstock_orders.scraper.fetch_manifest_items', side_effect=BStockLotRefused('HTTP 403')):
+            self.assertIn('HTTP 403', bstock_orders.add_manifest(order, user=self.owner))
+        po.refresh_from_db()
+        self.assertEqual((po.description, po.condition, po.pallet_count, po.retail_value), (OWA_TITLE, 'salvage', 2, Decimal('9826.69')))
+        self.assertIn('small kitchen', po.search_text)
+        won.refresh_from_db()
+        self.assertEqual(won.purchase_order_id, po.pk)
+        PurchaseOrder.objects.filter(pk=po.pk).update(description='Kitchen truck', condition='mixed')  # his own words stay
+        with patch('apps.buying.services.bstock_orders.scraper.fetch_manifest_items', side_effect=BStockLotRefused('HTTP 403')):
+            bstock_orders.add_manifest(order, user=self.owner)
+        po.refresh_from_db()
+        self.assertEqual((po.description, po.condition), ('Kitchen truck', 'mixed'))
 
     def test_a_refused_login_on_details_is_forgotten_and_stops(self):
         save_token(_jwt())

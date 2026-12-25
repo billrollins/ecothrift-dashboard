@@ -207,7 +207,7 @@ export default function LoadBstockOrdersDialog({ open, onClose }: { open: boolea
           </Box>
         ) : orders.length === 0 ? (
           <Box sx={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <Typography color="text.secondary">Every B-Stock order is already a PO.</Typography>
+            <Typography color="text.secondary">{preview?.unread ? 'No new orders found.' : 'Every B-Stock order is already a PO.'}</Typography>
           </Box>
         ) : (
           <Box sx={{ flex: 1, overflow: 'auto' }}>
@@ -271,6 +271,7 @@ export default function LoadBstockOrdersDialog({ open, onClose }: { open: boolea
             ? [
                 preview.already_pos ? `${preview.already_pos} already POs` : '',
                 preview.more ? `${preview.more} more next load` : '',
+                preview.unread ?? '',
               ]
                 .filter(Boolean)
                 .join(' · ')

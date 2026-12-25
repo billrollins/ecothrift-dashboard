@@ -331,12 +331,12 @@ export function sortLots(lots: Lot[], { key, dir }: Sort): Lot[] {
 
 /**
  * The rows on screen, kept where they are while he reads: prices and ranks move under a row, the row does not. What is
- * new goes to the end. A lot that closes stays (as "Closed", also one that sold or was withdrawn before its end), and so
- * does one he passes or stops watching, with the way back beside it, until the list is built again.
+ * new goes to the end. A lot that closes stays (as "Closed"; `gone` = sold or withdrawn before its end), and so does one
+ * he passes or stops watching, with the way back beside it, until the list is built again.
  */
-export function steady(shown: Lot[], fresh: Lot[], all: Lot[]): Lot[] {
+export function steady(shown: Lot[], fresh: Lot[], all: Lot[], gone: number[] = []): Lot[] {
   const now = new Map(all.map((lot) => [lot.id, lot]));
-  const kept = shown.map((lot) => now.get(lot.id) ?? { ...lot, closed: true });
+  const kept = shown.map((lot) => now.get(lot.id) ?? (gone.includes(lot.id) ? { ...lot, closed: true } : lot));
   const have = new Set(kept.map((lot) => lot.id));
   return [...kept, ...fresh.filter((lot) => !have.has(lot.id))];
 }

@@ -310,12 +310,16 @@ export interface BstockOrder {
   condition: string;
   vendor_code: string;
   vendor_name: string;
+  /** Its lot is not known: B-Stock did not return the order's details. */
+  lot_unread?: boolean;
 }
 
 export interface BstockOrdersPreview {
   orders: BstockOrder[];
   already_pos: number;
   more: number;
+  /** '' or why older orders are not in the list. */
+  unread?: string;
 }
 
 export interface BstockOrderCreated {
@@ -710,6 +714,8 @@ export interface LiveLots {
   lots: Lot[];
   /** His lots that ended in the last 7 days, newest first. */
   ended: Lot[];
+  /** Lots B-Stock sold or withdrew before their end. */
+  gone?: number[];
   contract_count: number;
   categories: CategoryFact[];
 }

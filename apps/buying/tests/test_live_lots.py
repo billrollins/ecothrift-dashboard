@@ -78,6 +78,22 @@ class LiveTests(_Base):
         lot(costco, 'fresh', listed_ago=timedelta(hours=1))
         lot(costco, 'dropped', listed_ago=timedelta(hours=9))  # in this morning's look, not in the last one
         self.assertEqual(set(self.rows()), {'here', 'blink', 'offer', 'fresh'})
+        self.assertEqual(self.gone(), {'sold', 'bought', 'dropped'})
+
+    def gone(self):
+        return set(Auction.objects.filter(pk__in=live_lots.build()['gone']).values_list('external_id', flat=True))
+
+    def test_only_a_lot_b_stock_took_down_is_gone_not_one_dash_has_not_read_for_long(self):
+        """A page that still shows a lot closes it by this list, so an open lot must never be on it."""
+        window = {'price': 0, 'buy_now_ends_at': timezone.now() + timedelta(hours=9)}
+        lot(self.mp, 'offer', hours=40, listed_ago=timedelta(hours=5), buy_now_price=Decimal('1500'), **window)
+        lot(self.mp, 'ended', hours=-1, listed_ago=timedelta(hours=5))
+        lot(self.mp, 'pulled', hours=40, listed_ago=timedelta(hours=5), status=Auction.STATUS_CANCELLED)
+        costco = seller('costco', 'Costco', requires_login=True)
+        lot(costco, 'yesterday', hours=40, listed_ago=timedelta(hours=24, minutes=1))  # no login since
+        lot(costco, 'starred', hours=40, listed_ago=timedelta(hours=50))  # and he took the star off
+        self.assertEqual(set(self.rows()), set())
+        self.assertEqual(self.gone(), {'pulled'})
 
     def test_an_old_list_keeps_its_lots_for_a_day_but_not_its_buy_now_ones(self):
         window = {'price': 0, 'buy_now_ends_at': timezone.now() + timedelta(hours=9)}

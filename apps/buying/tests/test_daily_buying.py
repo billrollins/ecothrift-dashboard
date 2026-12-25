@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
 from django.core.cache import cache
 from django.core.management import call_command
-from django.db.models import Q
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APITestCase
@@ -18,7 +18,7 @@ from apps.buying.models import (
 )
 from apps.buying.services import bstock_calls, bstock_orders, daily_buying, live_lots, lot_review, manifest_pull
 from apps.buying.services.bstock_token_store import save_token
-from apps.buying.services.scraper import ManifestFetch
+from apps.buying.services.scraper import BStockUnavailable, ManifestFetch
 from apps.buying.tests.test_bstock_orders import ORDERS, _api_line, _jwt, _Resp
 from apps.buying.tests.test_bstock_orders import _order as _list_order
 from apps.buying.tests.test_intake import IntakeBase, _order, _owner, _staff
@@ -285,7 +285,9 @@ class OrderStepTests(IntakeBase):
     def test_a_manifest_that_came_after_its_order_goes_on_the_po(self):
         self.send_orders([_order(), _order('C5TC0-OEN-0QGE', listing_id='other')])
         first = daily_buying.step_orders(self.owner)
-        self.assertEqual((len(first['added']), len(first['notes'])), (2, 2))  # two POs, two missing manifests
+        self.assertEqual(len(first['added']), 2)
+        [note] = first['notes']  # the same reason for both: one line
+        self.assertRegex(note, r'^C5TC0-OE[0N]-\w{4}, C5TC0-OE[0N]-\w{4}: ')
         self.assertEqual(daily_buying.step_prep(self.owner)['text'], 'Nothing to preprocess')
         self.send_manifest()
         out = daily_buying.step_orders(self.owner)
@@ -352,6 +354,22 @@ class OrderStepTests(IntakeBase):
         self.assertEqual(daily_buying.step_orders(self.owner)['manifests'], [])
         self.assertEqual(bstock_orders._no_manifest(['c5tc0-oe0-kpfe']), set())
 
+    def test_paused_half_way_every_order_still_comes_in_and_the_reason_is_said_once(self):
+        save_token(_jwt())
+        now = timezone.now().isoformat()
+        orders = [_list_order(f'C5TC0-AAA-{n:04d}', f'2 Pallets of Toys {n}', 100, 10, 113, f'lot-{n}', fee=3, retail=500, created=now) for n in range(5)]
+        got = {'orders': orders + orders[:1] * 45}  # a full page, so there is a second one
+        limited = BStockUnavailable('B-Stock is rate limiting right now.')
+        with patch.object(bstock_orders, 'PAGE_GAP_SECONDS', 0), \
+                patch('apps.buying.services.bstock_orders.requests.get', side_effect=[_Resp(200, got), _Resp(500, {})]), \
+                patch('apps.buying.services.bstock_orders.scraper.fetch_manifest_items', side_effect=limited) as pull:
+            out = daily_buying.step_orders(self.owner)
+        self.assertEqual(pull.call_count, 1)
+        self.assertEqual((out['status'], out['text']), ('ok', '4 orders added'))  # the page's last order waits for its other records
+        self.assertEqual(len(out['notes']), 3, out['notes'])
+        self.assertIn('did not return the older orders', out['notes'][0])
+        self.assertTrue(out['notes'][2].startswith('C5TC0-AAA-0002, C5TC0-AAA-0003, C5TC0-AAA-0004: '), out['notes'])
+
     def test_a_refused_login_says_so(self):
         save_token(_jwt())
         with patch.object(bstock_orders, 'preview', side_effect=bstock_orders.OrdersError('Send it again.', code='no_login')):
@@ -406,50 +424,114 @@ class ManifestStepTests(TestCase):
     def test_costco_is_read_then_the_pages_own_list_is_pulled(self):
         save_token(_jwt())
 
-        def ran(job_id, **kw):
-            ManifestPullJob.objects.filter(pk=job_id).update(ok_count=2, status='done')
-            return ManifestPullJob.objects.get(pk=job_id)
-
-        with patch('apps.buying.services.pipeline.run_discovery') as search, \
-                patch('apps.buying.services.lot_review.review_live', return_value={'failed': 0}), \
-                patch.object(live_lots, 'lots_to_pull', return_value=[7, 8]), \
-                patch.object(manifest_pull, 'run_job', side_effect=ran):
-            out = daily_buying.step_manifests(None)
+        lots = [self.lot('a'), self.lot('b')]
+        with patch('apps.buying.services.pipeline.run_discovery') as search, self.b_stock() as asked:
+            out = self.step(lots)
         search.assert_called_once_with('costco')
-        self.assertEqual((out['status'], out['text']), ('ok', '2 manifests pulled'))
-        self.assertEqual(ManifestPullJob.objects.get().auction_ids, [7, 8])
+        self.assertEqual((out['status'], out['text'], out['notes']), ('ok', '2 manifests pulled', []))
+        self.assertEqual(asked, ['lot-a', 'lot-b'])
+        self.assertEqual(ManifestPullJob.objects.get().auction_ids, [a.pk for a in lots])
 
-    def _behind(self, *, wait):
-        """The manifests step while a Get manifest tap's pull is at work."""
-        save_token(_jwt())
+    def lot(self, name):
         now = timezone.now()
-        tap = ManifestPullJob.objects.create(
-            kind=ManifestPullJob.KIND_REQUESTS, status='running', runner='tap', started_at=now, heartbeat_at=now, auction_ids=[3],
+        return Auction.objects.create(
+            marketplace=Marketplace.objects.get(slug='target'), external_id=name, lot_id=f'lot-{name}', title=f'Lot {name}',
+            url=f'https://bstock.com/x/{name}', status='open', end_time=now + timedelta(hours=9), last_listed_at=now, last_updated_at=now,
         )
 
-        def ran(job_id, **kw):
-            if job_id != tap.pk:
-                ManifestPullJob.objects.filter(pk=job_id).update(ok_count=2, status='done')
-            return ManifestPullJob.objects.get(pk=job_id)
+    @contextmanager
+    def b_stock(self, *, slow_after=None):
+        """B-Stock as the real pull sees it: one line for each lot, no quote, no AI. Gives the lots it was asked for."""
+        asked = []
 
-        with patch('apps.buying.services.pipeline.run_discovery'), \
-                patch('apps.buying.services.lot_review.review_live', return_value={'failed': 0}), \
-                patch.object(live_lots, 'lots_to_pull', return_value=[7, 8]), \
-                patch.object(manifest_pull, 'run_job', side_effect=ran), \
-                patch.object(daily_buying, 'PULL_WAIT_SECONDS', 0), patch.object(manifest_pull, '_claimable_q', return_value=Q(pk=0)), \
-                patch.object(daily_buying.time, 'sleep', side_effect=lambda s: wait(tap)):
+        def fetch(lot_id, *, on_page=None, **kw):
+            asked.append(lot_id)
+            if slow_after is not None and len(asked) > slow_after:
+                raise manifest_pull.JobDeadline()
+            return ManifestFetch(items=[_api_line(1)], total=1, api_calls=1, complete=True)
+
+        with patch.object(manifest_pull.scraper, 'fetch_manifest_items', side_effect=fetch), \
+                patch.object(manifest_pull, 'try_refresh_shipping_quote', return_value=None), \
+                patch.object(manifest_pull, 'map_categories_and_value', return_value=0):
+            yield asked
+
+    def step(self, wanted, *, sleep=lambda n: None):
+        """The real manifests step and the real pull; ``sleep(n)`` is what happens while it waits the nth time."""
+        naps = []
+
+        def nap(seconds):
+            if seconds == daily_buying.PULL_WAIT_SECONDS:
+                naps.append(seconds)
+                sleep(len(naps))
+                self.assertLess(len(naps), 50, 'it never stops waiting')
+
+        with patch('apps.buying.services.lot_review.review_live', return_value={'failed': 0}), \
+                patch.object(live_lots, 'lots_to_pull', return_value=[a.pk for a in wanted]), \
+                patch('time.sleep', side_effect=nap):
             return daily_buying.step_manifests(None)
 
-    def test_a_tapped_pull_goes_first_then_the_rounds_own_list(self):
-        out = self._behind(wait=lambda tap: ManifestPullJob.objects.filter(pk=tap.pk).update(status='done', ok_count=1))
-        self.assertEqual((out['status'], out['text'], out['notes']), ('ok', '2 manifests pulled', []))
-        self.assertEqual(ManifestPullJob.objects.latest('created_at').auction_ids, [7, 8])
+    def tap(self, lot, **kw):
+        """A Get manifest tap's pull at work on another dyno."""
+        now = timezone.now()
+        return ManifestPullJob.objects.create(**{
+            'kind': ManifestPullJob.KIND_REQUESTS, 'status': 'running', 'runner': 'web', 'started_at': now, 'heartbeat_at': now,
+            'auction_ids': [lot.pk], **kw,
+        })
 
-    def test_a_pull_that_never_ends_is_said(self):
-        with patch.object(daily_buying, 'PULL_MINUTES', 0):
-            out = self._behind(wait=lambda tap: None)
-        self.assertEqual((out['status'], out['text'], out['notes']), ('failed', 'No manifests pulled', ['Another pull was still at work.']))
+    def came_in(self, job, *lots):
+        Auction.objects.filter(pk__in=[a.pk for a in lots]).update(manifest_pulled_at=timezone.now(), manifest_source='auto')
+        ManifestPullJob.objects.filter(pk=job.pk).update(status='done', ok_count=len(lots), finished_at=timezone.now())
+
+    def test_tapped_pulls_go_first_then_the_rounds_own_list(self):
+        """Also one tapped while the round waits: it is newer than the round's start, but it is not the round's list."""
+        save_token(_jwt())
+        a, b, c, d = (self.lot(x) for x in 'abcd')
+        taps = [self.tap(c)]
+
+        def while_waiting(n):
+            if n == 1:
+                self.came_in(taps[0], c)
+                taps.append(self.tap(d))
+            else:
+                self.came_in(taps[1], d)
+
+        with patch('apps.buying.services.pipeline.run_discovery'), self.b_stock() as asked:
+            out = self.step([a, b], sleep=while_waiting)
+        self.assertEqual(asked, ['lot-a', 'lot-b'])
+        self.assertEqual((out['status'], out['text'], out['notes']), ('ok', '4 manifests pulled', []))
+
+    def test_an_older_list_it_finishes_first_counts_too(self):
+        save_token(_jwt())
+        a, b, c = (self.lot(x) for x in 'abc')
+        ManifestPullJob.objects.create(status='queued', auction_ids=[c.pk], total=1)  # yesterday's, out of time
+        with patch('apps.buying.services.pipeline.run_discovery'), self.b_stock() as asked:
+            out = self.step([a, b])
+        self.assertEqual(asked, ['lot-c', 'lot-a', 'lot-b'])
+        self.assertEqual((out['status'], out['text'], out['notes']), ('ok', '3 manifests pulled', []))
+
+    def test_a_pull_that_never_ends_is_said_and_what_came_in_counts(self):
+        save_token(_jwt())
+        a, c = self.lot('a'), self.lot('c')
+        self.tap(c)
+        with patch('apps.buying.services.pipeline.run_discovery'), self.b_stock() as asked, patch.object(daily_buying, 'PULL_MINUTES', 0):
+            out = self.step([a])
+            self.assertEqual((out['status'], out['text'], out['notes']), ('failed', 'No manifests pulled', ['Another pull was still at work.']))
+            with patch.object(daily_buying.timezone, 'now', return_value=timezone.now() - timedelta(minutes=1)):
+                Auction.objects.filter(pk=c.pk).update(manifest_pulled_at=timezone.now(), manifest_source='auto')
+                out = self.step([a])
+        self.assertEqual((out['status'], out['text']), ('ok', '1 manifest pulled'))
+        self.assertEqual(out['notes'], ['Another pull was still at work.'])
+        self.assertEqual(asked, [])
         self.assertEqual(ManifestPullJob.objects.count(), 1)
+
+    def test_a_list_cut_short_says_what_is_left(self):
+        save_token(_jwt())
+        lots = [self.lot(x) for x in 'abc']
+        with patch('apps.buying.services.pipeline.run_discovery'), self.b_stock(slow_after=1):
+            out = self.step(lots)
+        self.assertEqual((out['status'], out['text']), ('ok', '1 manifest pulled'))
+        self.assertEqual(out['notes'], ['2 manifests still to pull; Dash goes on while the login lasts.'])
+        self.assertEqual(ManifestPullJob.objects.get().status, 'queued')
 
     def test_calls_switched_off_is_a_failed_step_with_its_reason(self):
         save_token(_jwt())

@@ -130,15 +130,6 @@ export const SETTINGS_LAYOUT: SettingsTabDef[] = [
     access: 'all',
     sections: [
       {
-        id: 'valuation',
-        title: 'Valuation',
-        help: 'How much revenue to expect from a lot, by condition.',
-        keys: [
-          'pricing_shrinkage_factor', 'buying_shrink_new', 'buying_shrink_like_new', 'buying_shrink_used_good',
-          'buying_shrink_used_fair', 'buying_shrink_damaged',
-        ],
-      },
-      {
         id: 'costs',
         title: 'Costs',
         help: 'PO shrink drives item cost allocation on new orders.',
@@ -150,14 +141,7 @@ export const SETTINGS_LAYOUT: SettingsTabDef[] = [
         keys: ['buying_shipping_per_pallet', 'buying_shipping_typical_miles'],
         custom: ['shipping-formula'],
       },
-      {
-        id: 'need',
-        title: 'Need and priority',
-        keys: [
-          'category_from_profile', 'pricing_need_window_days', 'buying_target_cover_weeks', 'buying_priority_profit_weight',
-          'buying_priority_speed_weight', 'buying_pipeline_max_age_days',
-        ],
-      },
+      { id: 'categories', title: 'Categories', keys: ['category_from_profile'] },
       {
         id: 'daily-round',
         title: 'Daily round',
@@ -167,7 +151,7 @@ export const SETTINGS_LAYOUT: SettingsTabDef[] = [
       {
         id: 'bstock-calls',
         title: 'B-Stock calls',
-        help: 'Public B-Stock search and auction state: the kill switch and the hourly cap.',
+        help: 'The kill switch for every B-Stock call, and the hourly cap of the public ones.',
         keys: ['buying_bstock_calls_off', 'buying_bstock_calls_per_hour'],
       },
       {

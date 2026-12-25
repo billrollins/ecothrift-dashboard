@@ -37,7 +37,7 @@ from django.db import close_old_connections, connections, transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from apps.buying.models import BStockToken, BuyingRun, ManifestPullJob, ManifestRequest, Marketplace
+from apps.buying.models import Auction, BStockToken, BuyingRun, ManifestPullJob, ManifestRequest, Marketplace
 from apps.buying.services import bstock_calls
 from apps.buying.services.bstock_token_store import current_token, token_status
 
@@ -138,7 +138,10 @@ def step_orders(user) -> dict[str, Any]:
             notes.append(str(exc))
     for number, why in intake.attach_lot_manifests(user=user):
         got_file(number, why)
-    notes += [f'{number}: {why}' for number, why in no_manifest.items()]
+    by_why: dict[str, list[str]] = {}
+    for number, why in no_manifest.items():
+        by_why.setdefault(why, []).append(number)
+    notes += [f'{", ".join(who) if len(who) < 4 else _n(len(who), "order")}: {why}' for why, who in by_why.items()]
     added = [po['order_number'] for po in made_pos]
     missed -= set(added)  # one Dash could not make from Grok's file, B-Stock's own list may have made
     if missed and status == OK:
@@ -215,18 +218,24 @@ def step_manifests(user) -> dict[str, Any]:
     while True:
         job = manifest_pull.start_job(user=user, background=False, kind=kind, auction_ids=wanted)
         job = manifest_pull.run_job(job.pk, deadline=ends) or job
-        own = job.created_at >= since
         # One pull at a time: after another one (a Get manifest tap, or one whose runner died) comes the round's own list.
-        if own or not wanted or time.monotonic() >= ends:
+        own = not wanted or (job.created_at >= since and job.auction_ids[:len(wanted)] == wanted)
+        if own or time.monotonic() >= ends:
             break
         if job.status in ManifestPullJob.LIVE_STATUSES:
             time.sleep(PULL_WAIT_SECONDS)
-    if wanted and not own:
-        return {'status': FAILED, 'text': NOT_PULLED, 'pulled': 0, 'notes': [*notes, 'Another pull was still at work.']}
-    pulled = job.ok_count
-    if job.error:
-        notes.append(job.error)
-    return {'status': FAILED if job.error and not pulled else OK, 'text': f'{_n(pulled, "manifest")} pulled', 'pulled': pulled, 'notes': notes}
+    # What came in meanwhile, whichever pull it was on.
+    pulled = Auction.objects.filter(manifest_source=Auction.MANIFEST_SOURCE_AUTO, manifest_pulled_at__gte=since).count()
+    trouble = job.error if own else 'Another pull was still at work.'
+    left = len(job.auction_ids) - job.done_count if own and job.status in ManifestPullJob.LIVE_STATUSES else 0
+    if trouble:
+        notes.append(trouble)
+    elif left > 0:
+        notes.append(f'{_n(left, "manifest")} still to pull; Dash goes on while the login lasts.')
+    return {
+        'status': FAILED if trouble and not pulled else OK, 'text': f'{_n(pulled, "manifest")} pulled' if pulled else NOT_PULLED,
+        'pulled': pulled, 'notes': notes,
+    }
 
 
 def step_lots(user=None) -> dict[str, Any]:

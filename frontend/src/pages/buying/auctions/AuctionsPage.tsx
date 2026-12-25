@@ -46,13 +46,13 @@ function useReturns(readAgain: () => Promise<unknown>, builtAt: string | undefin
 }
 
 /** Rows keep their places while he reads (`steady`); a new `key` builds the list again. */
-function useSteady(fresh: Lot[], all: Lot[], key: string): Lot[] {
+function useSteady(fresh: Lot[], all: Lot[], gone: number[] | undefined, key: string): Lot[] {
   const shown = useRef<{ key: string; lots: Lot[] }>({ key: '', lots: [] });
   return useMemo(() => {
-    const lots = shown.current.key === key ? steady(shown.current.lots, fresh, all) : fresh;
+    const lots = shown.current.key === key ? steady(shown.current.lots, fresh, all, gone) : fresh;
     shown.current = { key, lots };
     return lots;
-  }, [fresh, all, key]);
+  }, [fresh, all, gone, key]);
 }
 
 interface Choice { file: File; lots: ManifestDropLot[] }
@@ -164,7 +164,7 @@ export default function AuctionsPage() {
 
   const everything = useMemo(() => (data ? [...data.lots, ...data.ended] : NO_LOTS), [data]);
   const fresh = useMemo(() => sortLots(pickLots(data?.lots ?? NO_LOTS, filters), sort), [data, filters, sort]);
-  const lots = useSteady(fresh, everything, [
+  const lots = useSteady(fresh, everything, data?.gone, [
     view, picked.seller, picked.category, picked.text, sort.key, sort.dir, returns, daily.brought, data ? 1 : 0,
   ].join('|'));
   const ended = useMemo(() => {

@@ -106,30 +106,30 @@ def _freight(a: Auction, miles: dict[str, int], formula: dict) -> tuple[float | 
     return (float(est['amount']), 'estimate') if est else (None, '')
 
 
-def _on_the_list(now) -> Q:
-    """What each seller's newest look still showed (see **Live** above)."""
+def _on_the_list(now) -> tuple[Q, Q]:
+    """What each seller's newest look still showed, and what a newer look no longer had (see **Live** above)."""
     looks = (
         Auction.objects.filter(last_listed_at__gte=now - KEPT_WITHIN).order_by()
         .values_list('marketplace_id', 'marketplace__requires_login').annotate(Max('last_listed_at'))
     )
-    out = Q(pk__in=[])
+    on, gone = Q(pk__in=[]), Q(pk__in=[])
     for seller, signed_in, newest in looks:
         if signed_in:
-            out |= Q(marketplace_id=seller, last_listed_at__gte=max(now - KEPT_WITHIN, newest - LIVE_WITHIN))
+            on |= Q(marketplace_id=seller, last_listed_at__gte=max(now - KEPT_WITHIN, newest - LIVE_WITHIN))
+            gone |= Q(marketplace_id=seller, last_listed_at__lt=newest - LIVE_WITHIN)
             continue
         seen = Q(marketplace_id=seller, last_listed_at__gte=newest - MISSED)
-        gone = Q(buy_now_ends_at__gt=now) & (
-            Q(buy_now_price__isnull=False, last_listed_at__lt=newest - BUY_NOW_MISSED) | Q(last_listed_at__lt=now - LIVE_WITHIN)
-        )
-        out |= seen & ~gone
-    return out
+        sold = Q(buy_now_ends_at__gt=now, buy_now_price__isnull=False, last_listed_at__lt=newest - BUY_NOW_MISSED)
+        on |= seen & ~(sold | Q(buy_now_ends_at__gt=now, last_listed_at__lt=now - LIVE_WITHIN))
+        gone |= Q(marketplace_id=seller) & (Q(last_listed_at__lt=newest - MISSED) | sold)
+    return on, gone
 
 
 def live_queryset() -> QuerySet[Auction]:
     now = timezone.now()
     his = (Q(max_bid__isnull=False) | Q(watchlist_entry__isnull=False)) & ~Q(watchlist_entry__status=WatchlistEntry.STATUS_PASSED)
     return Auction.objects.filter(
-        _on_the_list(now) | his,
+        _on_the_list(now)[0] | his,
         Q(end_time__gt=now) | (his & Q(end_time__gt=now - PAST_END)),
         status__in=OPEN,
         archived_at__isnull=True,
@@ -406,6 +406,10 @@ def build() -> dict[str, Any]:
         .exclude(watchlist_entry__status=WatchlistEntry.STATUS_PASSED, purchase_order__isnull=True, outcome__isnull=True)
         .exclude(pk__in=[a.pk for a in live])
     )
+    # Sold or withdrawn before their end, not just unread for long: a page that still shows one says Closed.
+    gone = Auction.objects.filter(
+        _on_the_list(now)[1] | ~Q(status__in=OPEN), end_time__gt=now, last_listed_at__gte=now - KEPT_WITHIN,
+    ).exclude(pk__in=[a.pk for a in live])
     last_listed = Auction.objects.filter(last_listed_at__isnull=False).order_by('-last_listed_at').values_list(
         'last_listed_at', flat=True
     ).first()
@@ -414,6 +418,7 @@ def build() -> dict[str, Any]:
         'last_listed_at': last_listed.isoformat() if last_listed else None,
         'lots': rows,
         'ended': sorted(rows_for(ended), key=lambda r: r['ends'] or '', reverse=True),
+        'gone': list(gone.values_list('pk', flat=True)),
         'contract_count': sum(1 for a in live if is_contract(a)),
         'categories': category_facts(rows),
     }
